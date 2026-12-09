@@ -3,8 +3,11 @@ import { RENDER_CONFIG, WORLD_CONFIG } from '../config/GameConfig';
 import { Random } from '../core/random';
 import { CollisionWorld } from './Collision';
 import { PropFactory } from './props';
+import { MAPS, MapDef } from './maps/MapDefs';
+import { buildFactory } from './maps/Factory';
+import { buildHospital } from './maps/Hospital';
 import { StaticBatch, worldUV } from './StaticBatch';
-import { asphaltTexture, concreteTexture, decalTexture, facadeTexture, roughnessNoise } from './textures';
+import { asphaltTexture, concreteTexture, decalTexture, facadeTexture, roughnessNoise, setTextureSink } from './textures';
 
 /** 카메라 시야를 가릴 수 있는 건물. GameCamera 가 투명도를 조절한다. */
 export interface Occluder {
@@ -25,14 +28,18 @@ const WALK = ROAD + WORLD_CONFIG.sidewalkWidth;
  */
 export class World {
   readonly root = new THREE.Group();
-  readonly collision = new CollisionWorld();
+  readonly collision: CollisionWorld;
   readonly occluders: Occluder[] = [];
   readonly sun: THREE.DirectionalLight;
   readonly spawnPoint = new THREE.Vector3(0, 0, 4);
-  private readonly rng = new Random(WORLD_CONFIG.seed);
-  private readonly batch = new StaticBatch();
-  private readonly props: PropFactory;
-  private readonly disposables: { dispose(): void }[] = [];
+  /** 맵 정의 (9단계) */
+  readonly def: MapDef;
+  /** 환경 이벤트 발생 지점 (x, z, 방향) — 맵 빌더가 등록 */
+  readonly eventSites: { x: number; z: number; yaw: number }[] = [];
+  readonly rng = new Random(WORLD_CONFIG.seed);
+  readonly batch = new StaticBatch();
+  readonly props: PropFactory;
+  readonly disposables: { dispose(): void }[] = [];
   /** 판정 없는 장식(잔해 · 쓰레기 · 얼룩)을 24m 구역별로 묶은 것 → 품질에 따라 표시 거리 조절 */
   private readonly decorCells = new Map<string, { batch: StaticBatch; group: THREE.Group; x: number; z: number }>();
   private readonly skyline = new THREE.Group();
@@ -50,31 +57,57 @@ export class World {
   /**
    * @param reserved 소품을 두지 않을 자리 (x, z, 반경): 시작 지점 · 표적 위치 등
    */
-  constructor(scene: THREE.Scene, private readonly reserved: [number, number, number][] = []) {
-    this.root.name = 'world';
+  /**
+   * @param collision 공유 충돌 세계 (맵이 바뀌면 비우고 다시 채운다 → 투사체 · AI 가 같은 객체를 계속 참조)
+   * @param def 맵 정의 (없으면 폐허 도시)
+   * @param reserved 소품을 두지 않을 자리 (x, z, 반경)
+   */
+  constructor(scene: THREE.Scene, collision: CollisionWorld = new CollisionWorld(), def: MapDef = MAPS.city, private readonly reserved: [number, number, number][] = []) {
+    this.def = def;
+    this.collision = collision;
+    this.root.name = `world-${def.id}`;
     scene.add(this.root);
-    this.collision.bound = HALF - WORLD_CONFIG.boundaryThickness;
+    this.collision.clear();
+    this.collision.bound = def.size / 2 - WORLD_CONFIG.boundaryThickness;
+    this.spawnPoint.set(def.spawn[0], 0, def.spawn[1]);
+    // 이 맵이 만드는 모든 캔버스 텍스처를 기록 (정리 시 빠짐없이 해제)
+    setTextureSink(this.textures);
     this.props = new PropFactory(this.batch, this.collision, this.rng);
 
     this.sun = this.buildLighting(scene);
-    this.buildGround();
-    this.buildMarkings();
-    this.buildBoundary();
-    this.buildBuildings();
-    this.buildStreetFurniture();
-    this.buildObstacles();
-    this.buildDecals();
-    this.buildSkyline();
+    if (def.id === 'city') {
+      this.buildGround();
+      this.buildMarkings();
+      this.buildBoundary();
+      this.buildBuildings();
+      this.buildStreetFurniture();
+      this.buildObstacles();
+      this.buildDecals();
+      this.buildSkyline();
+    } else if (def.id === 'factory') {
+      buildFactory(this);
+    } else {
+      buildHospital(this);
+    }
 
     this.batch.build(this.root, 'props');
     for (const [key, c] of this.decorCells) { c.group.name = `decor-${key}`; c.batch.build(c.group, 'decor'); this.root.add(c.group); }
     this.skyline.name = 'skyline';
     this.root.add(this.skyline);
     this.buildAsh();
+    setTextureSink(null);
+  }
+
+  /** 이 맵이 만든 텍스처 (정리용) */
+  private readonly textures: THREE.Texture[] = [];
+
+  /** 정리 전에 이 맵의 텍스처 목록 복사 (맵 전환 직후 한 번 더 해제하는 데 사용) */
+  ownedTextures(): THREE.Texture[] {
+    return this.textures.slice();
   }
 
   /** (x, z) 가 속한 장식 구역 묶음 */
-  private decorBatch(x: number, z: number): StaticBatch {
+  decorBatch(x: number, z: number): StaticBatch {
     const cx = Math.floor(x / 24);
     const cz = Math.floor(z / 24);
     const key = `${cx},${cz}`;
@@ -139,7 +172,7 @@ export class World {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const m = new THREE.PointsMaterial({ color: 0xd8c8b8, size: 0.06, transparent: true, opacity: 0.55, depthWrite: false });
+    const m = new THREE.PointsMaterial({ color: this.def.lighting.particles, size: 0.06, transparent: true, opacity: 0.55, depthWrite: false });
     this.ash = new THREE.Points(g, m);
     this.ash.frustumCulled = false;
     this.ash.name = 'ash';
@@ -147,7 +180,7 @@ export class World {
   }
 
   /** 불타는 드럼통: 드럼 위 불꽃(가산 혼합 원뿔 3개) + 따뜻한 점광원 (품질에 따라 수 조절) */
-  private addFire(x: number, z: number): void {
+  addFire(x: number, z: number): void {
     const mats = [0xff6a1a, 0xffa030, 0xffe080].map((c, i) => new THREE.MeshBasicMaterial({
       color: c, transparent: true, opacity: 0.85 - i * 0.15, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
     }));
@@ -179,10 +212,12 @@ export class World {
     this.sun.target.updateMatrixWorld();
   }
 
+  /** 맵 정리: 메시 · 재질 · 텍스처 · 조명 · 충돌 데이터 제거 (다른 맵을 불러오기 전에 호출) */
   dispose(): void {
     this.root.traverse((o) => {
+      // 메시 · 점(재) · 선 모두: 지오메트리 · 재질 · 텍스처 정리
       const m = o as THREE.Mesh;
-      if (m.isMesh) {
+      if (m.isMesh || (o as THREE.Points).isPoints || (o as THREE.Line).isLine) {
         m.geometry.dispose();
         const mats = Array.isArray(m.material) ? m.material : [m.material];
         for (const mat of mats) {
@@ -192,11 +227,21 @@ export class World {
       }
     });
     for (const d of this.disposables) d.dispose();
+    this.props.dispose();
+    for (const t of this.textures) t.dispose();
+    this.textures.length = 0;
     this.root.removeFromParent();
+    this.collision.clear();
+    this.occluders.length = 0;
+    this.eventSites.length = 0;
   }
 
   /** 해 질 녘: 낮게 깔린 해 (그림자가 길어지되, 화면을 덮을 만큼 길지는 않게) */
-  private readonly sunDirection = new THREE.Vector3(-0.7, 0.8, 0.5).normalize();
+  private get sunDirection(): THREE.Vector3 {
+    const d = this.def.lighting.sunDir;
+    return this._sunDir.set(d[0], d[1], d[2]).normalize();
+  }
+  private readonly _sunDir = new THREE.Vector3();
 
   /**
    * 해 질 녘 폐허 도시 조명:
@@ -206,13 +251,14 @@ export class World {
    * - 안개: 지평선 색과 맞춰 먼 곳만 흐리게
    */
   private buildLighting(scene: THREE.Scene): THREE.DirectionalLight {
-    const sky = skyTexture();
+    const L = this.def.lighting;
+    const sky = skyTexture(L.sky);
     scene.background = sky;
     this.disposables.push(sky);
-    scene.fog = new THREE.Fog(0x6c6466, 44, 110);
-    const hemi = new THREE.HemisphereLight(0xa4b4cc, 0x5e4c3e, 1.75);
+    scene.fog = new THREE.Fog(L.fog, L.fogNear, L.fogFar);
+    const hemi = new THREE.HemisphereLight(L.hemiSky, L.hemiGround, L.hemiIntensity);
     scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xffbe86, 3.1);
+    const sun = new THREE.DirectionalLight(L.sun, L.sunIntensity);
     sun.castShadow = true;
     sun.shadow.mapSize.set(RENDER_CONFIG.shadowMapSize, RENDER_CONFIG.shadowMapSize);
     const r = RENDER_CONFIG.shadowRadius;
@@ -383,7 +429,7 @@ export class World {
    * 파손된 건물: 폭 방향을 여러 기둥으로 나눠 높이를 다르게 → 무너진 윤곽.
    * 각 건물은 자기 재질을 가져서 카메라를 가릴 때 개별로 반투명 처리된다.
    */
-  private building(x: number, z: number, w: number, d: number, h: number, damage: number, colors: [string, string], seed: number): void {
+  building(x: number, z: number, w: number, d: number, h: number, damage: number, colors: [string, string], seed: number): void {
     const rng = new Random(seed);
     const facade = facadeTexture(seed, colors[0], colors[1]);
     const facadeMat = new THREE.MeshStandardMaterial({
@@ -448,7 +494,7 @@ export class World {
   }
 
   /** 무너진 건물 터: 높이가 제각각인 벽 조각 + 잔해 */
-  private ruin(x: number, z: number, w: number, d: number): void {
+  ruin(x: number, z: number, w: number, d: number): void {
     const mat = this.props.mats.concrete;
     const box = new THREE.BoxGeometry(1, 1, 1);
     const walls: [number, number, number, number][] = [
@@ -475,6 +521,14 @@ export class World {
   }
 
   private streetLights: THREE.PointLight[] = [];
+
+  /** 그림자 없는 점광원 (가로등 · 작업등). 품질 설정의 가로등 수만큼만 켜진다 */
+  addLamp(x: number, y: number, z: number, color = this.def.lighting.lamp, intensity = 18, distance = 13): void {
+    const l = new THREE.PointLight(color, intensity, distance, 1.6);
+    l.position.set(x, y, z);
+    this.root.add(l);
+    this.streetLights.push(l);
+  }
 
   /** 그래픽 품질 적용: 그림자 해상도(0 = 끔) · 가로등 점광원 수. 오브젝트는 다시 만들지 않는다 */
   /**
@@ -509,10 +563,13 @@ export class World {
         const state = states[k++ % states.length];
         // X축 도로
         const p1 = this.props.streetLight(along, off, side > 0 ? -Math.PI / 2 : Math.PI / 2, state);
+        // 전기 스파크: 파손 · 꺼진 가로등 밑동 (도로 쪽으로 1.2m)
+        if (state !== 'on') this.eventSites.push({ x: along, z: off - Math.sign(off) * 1.2, yaw: 0 });
         if (p1) lightPositions.push(p1);
         const state2 = states[(k + 3) % states.length];
         // Z축 도로
         const p2 = this.props.streetLight(off, along, side > 0 ? Math.PI : 0, state2);
+        if (state2 !== 'on') this.eventSites.push({ x: off - Math.sign(off) * 1.2, z: along, yaw: 0 });
         if (p2) lightPositions.push(p2);
       }
     }
@@ -577,7 +634,7 @@ export class World {
     }
   }
 
-  private isReserved(x: number, z: number, margin: number): boolean {
+  isReserved(x: number, z: number, margin: number): boolean {
     if (Math.hypot(x - this.spawnPoint.x, z - this.spawnPoint.z) < 5 + margin) return true;
     return this.reserved.some(([rx, rz, r]) => Math.hypot(x - rx, z - rz) < r + margin);
   }
@@ -599,7 +656,7 @@ export class World {
   }
 
   /** 맵 밖 먼 건물 실루엣 (충돌 없음, 안개 속 배경) */
-  private buildSkyline(): void {
+  buildSkyline(): void {
     const mat = new THREE.MeshStandardMaterial({ color: 0x3e4245, roughness: 1 });
     const box = new THREE.BoxGeometry(1, 1, 1);
     const skyBatch = new StaticBatch();
@@ -618,16 +675,16 @@ export class World {
 }
 
 /** 하늘 그라데이션 (화면 고정 배경): 위 차가운 청회색 → 지평선 주황빛 */
-function skyTexture(): THREE.CanvasTexture {
+function skyTexture(stops: [string, string, string, string]): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 4;
   c.height = 256;
   const g = c.getContext('2d')!;
   const grad = g.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, '#3e4a5c');
-  grad.addColorStop(0.55, '#6a6670');
-  grad.addColorStop(0.85, '#94705a');
-  grad.addColorStop(1, '#a87a58');
+  grad.addColorStop(0, stops[0]);
+  grad.addColorStop(0.55, stops[1]);
+  grad.addColorStop(0.85, stops[2]);
+  grad.addColorStop(1, stops[3]);
   g.fillStyle = grad;
   g.fillRect(0, 0, 4, 256);
   const tex = new THREE.CanvasTexture(c);

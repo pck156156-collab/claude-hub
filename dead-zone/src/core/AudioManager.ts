@@ -446,6 +446,54 @@ export class AudioManager {
     this.tone(t + 0.7, 'sine', 50, 25, 0.8, 1.2);
   }
 
+  // ───────────────────────────────────────── 9단계: 환경 이벤트
+
+  /** 환경 이벤트 경고 (스파크: 지직거림 · 증기: 파이프 쿵쿵 · 가스: 낮은 경보) */
+  envWarn(kind: string, duration: number): void {
+    const c = this.gate(`envWarn:${kind}`, duration, 0.5, 1, true);
+    if (!c) return;
+    const t = c.currentTime;
+    if (kind === 'spark') {
+      for (let i = 0; i < 6; i++) this.noiseBurst(t + i * duration / 6, 0.05, 3500 + Math.random() * 2000, 0.25, 'bandpass', 4);
+      this.tone(t, 'square', 60, 60, 0.05, duration);
+    } else if (kind === 'steam') {
+      for (let i = 0; i < 3; i++) this.tone(t + i * 0.35, 'sine', 120, 70, 0.3, 0.2);
+    } else {
+      this.tone(t, 'triangle', 440, 330, 0.06, 0.4);
+      this.tone(t + 0.5, 'triangle', 440, 330, 0.06, 0.4);
+    }
+  }
+
+  /** 전기 방출 */
+  sparkZap(): void {
+    const c = this.gate('zap', 0.4, 0.2, 1, true);
+    if (!c) return;
+    const t = c.currentTime;
+    this.noiseBurst(t, 0.3, 5000, 0.7, 'highpass', 0.5);
+    this.tone(t, 'sawtooth', 120, 40, 0.3, 0.3);
+  }
+
+  /** 증기 · 가스가 뿜어지는 소리 (지속 시간 동안) */
+  hiss(kind: string, duration: number): void {
+    const c = this.gate(`hiss:${kind}`, duration, 0.5, 1, true);
+    if (!c) return;
+    const t = c.currentTime;
+    const src = this.noiseSource(c);
+    src.loop = true;
+    const f = c.createBiquadFilter();
+    f.type = kind === 'steam' ? 'highpass' : 'bandpass';
+    f.frequency.value = kind === 'steam' ? 2500 : 700;
+    const g = c.createGain();
+    const vol = kind === 'steam' ? 0.35 : 0.18;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.15);
+    g.gain.setValueAtTime(vol, t + Math.max(0.2, duration - 0.3));
+    g.gain.linearRampToValueAtTime(0.0001, t + duration);
+    src.connect(f).connect(g).connect(this.sfxBus!);
+    src.start(t);
+    src.stop(t + duration + 0.05);
+  }
+
   // ───────────────────────────────────────── 배경음 · 환경음
 
   private startMusic(): void {

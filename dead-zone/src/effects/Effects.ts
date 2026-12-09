@@ -338,6 +338,62 @@ export class Effects {
     this.burstLight(center.x, 1, center.z, 0xffa060, 18, 0.18);
   }
 
+  // ── 9단계: 환경 이벤트
+  /** 전기 스파크 방출: 푸른 불꽃 + 섬광 + 충격파 (반경 = 실제 피해 반경) */
+  electricBurst(x: number, z: number, radius: number): void {
+    for (let i = 0; i < 36; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * radius;
+      const sp = 3 + Math.random() * 6;
+      this.sparks.spawn({
+        x: x + Math.cos(a) * r * 0.3, y: 0.3 + Math.random() * 1.5, z: z + Math.sin(a) * r * 0.3,
+        vx: Math.cos(a) * sp, vy: 1 + Math.random() * 4, vz: Math.sin(a) * sp,
+        life: 0.25 + Math.random() * 0.2, size: 1, endScale: 0.2, drag: 3, gravity: 8, stretch: 0.05, shape: [0.04, 0.04, 0.14],
+        color: tmpColor.setRGB(0.8, 1.4, 2.2),
+      }, i < 10);
+    }
+    this.shockwave(x, z, radius, 0x6fd8ff, 0.3, 0.9);
+    this.burstLight(x, 1.2, z, 0x80d8ff, 30, 0.2);
+  }
+
+  /** 경고 중 작은 전기 튐 (전기 설비가 지직거림) */
+  electricCrackle(x: number, z: number): void {
+    for (let i = 0; i < 3; i++) {
+      const a = Math.random() * Math.PI * 2;
+      this.sparks.spawn({
+        x, y: 0.6 + Math.random() * 2, z, vx: Math.cos(a) * 2.5, vy: 1.5, vz: Math.sin(a) * 2.5,
+        life: 0.12, size: 1, endScale: 0.2, drag: 3, stretch: 0.03, shape: [0.03, 0.03, 0.09], color: tmpColor.setRGB(0.9, 1.4, 2),
+      });
+    }
+  }
+
+  /** 증기 분출: 밸브에서 진행 방향으로 흰 증기 (dirX/dirZ = 분출 방향, len = 실제 피해 길이) */
+  steamJet(x: number, z: number, dirX: number, dirZ: number, len: number, dt: number): void {
+    const n = Math.max(1, Math.round(dt * 40));
+    for (let i = 0; i < n; i++) {
+      const sp = len * (1.6 + Math.random() * 0.6);
+      const side = (Math.random() - 0.5) * 1.2;
+      this.smoke.spawn({
+        x: x + dirX * 0.3, y: 1.0 + Math.random() * 0.6, z: z + dirZ * 0.3,
+        vx: dirX * sp - dirZ * side, vy: 0.6 + Math.random() * 0.6, vz: dirZ * sp + dirX * side,
+        life: 0.55 + Math.random() * 0.2, size: 0.6, endScale: 3.4, drag: 2.6, spin: 0.6, color: tmpColor.setRGB(0.92, 0.94, 0.96),
+      }, i === 0);
+    }
+  }
+
+  /** 감염 가스: 반경 안에서 초록 연기가 낮게 피어오름 */
+  gasCloud(x: number, z: number, radius: number, dt: number): void {
+    const n = Math.max(1, Math.round(dt * 14));
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.sqrt(Math.random()) * radius * 0.9;
+      this.smoke.spawn({
+        x: x + Math.cos(a) * r, y: 0.2, z: z + Math.sin(a) * r, vx: (Math.random() - 0.5) * 0.4, vy: 0.25 + Math.random() * 0.25, vz: (Math.random() - 0.5) * 0.4,
+        life: 1.4 + Math.random() * 0.6, size: 1.2, endScale: 2.6, drag: 1.5, spin: 0.3, color: tmpColor.setRGB(0.45, 0.85, 0.35),
+      }, i === 0);
+    }
+  }
+
   /** 독성 투사체 충돌: 초록 방울 */
   toxicSplash(x: number, y: number, z: number): void {
     for (let i = 0; i < 12; i++) {

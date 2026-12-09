@@ -98,20 +98,29 @@
       <div id="debug" class="debug" hidden></div>
 
       <div id="screen-start" class="screen">
-        <div class="panel">
+        <div class="panel menu-panel">
           <p class="kicker">ZOMBIE SURVIVAL · ROGUELIKE ACTION</p>
           <h2>PROJECT <span>DEAD ZONE</span></h2>
-          <p class="lead">폐허가 된 도시. 총 두 자루와 근접 무기로 좀비를 처치하며 살아남으세요.</p>
-          <ul class="howto">
-            <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 화면 기준 이동</li>
-            <li><kbd class="wide">마우스</kbd> 조준 — 이동 방향과 상관없이 커서를 바라봅니다</li>
-            <li><kbd class="wide">좌클릭</kbd> 사격 · 누르고 있으면 연사</li>
-            <li><kbd>R</kbd> 재장전 (탄창을 다 쓰면 자동 재장전)</li>
-            <li><kbd>F</kbd> 근접 공격 · <kbd>1</kbd><kbd>2</kbd> 또는 마우스 휠로 총기 교체</li>
-          </ul>
-          <div class="quality difficulty"><span>난이도</span><div class="difficulty-group"></div></div>
-          <p class="difficulty-note" data-diffnote></p>
-          <div class="quality"><span>그래픽 품질</span><div class="quality-group"></div></div>
+          <div class="menu-grid">
+            <div class="menu-main">
+              <h3 class="menu-h">맵 선택</h3>
+              <div class="map-cards" id="map-cards"></div>
+              <h3 class="menu-h">게임 모드</h3>
+              <div class="mode-cards" id="mode-cards"></div>
+              <div class="quality difficulty"><span>난이도</span><div class="difficulty-group"></div></div>
+              <p class="difficulty-note" data-diffnote></p>
+              <p class="menu-record" id="menu-record"></p>
+              <button id="btn-start" type="button" class="btn">게임 시작</button>
+            </div>
+            <div class="menu-side">
+              <ul class="howto">
+                <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 화면 기준 이동</li>
+                <li><kbd class="wide">마우스</kbd> 조준 (이동과 독립)</li>
+                <li><kbd class="wide">좌클릭</kbd> 사격 · <kbd>R</kbd> 재장전</li>
+                <li><kbd>F</kbd> 근접 · <kbd>1</kbd><kbd>2</kbd>/휠 총기 교체</li>
+                <li><kbd>ESC</kbd> 일시정지 · <kbd>M</kbd> 소리</li>
+              </ul>
+              <div class="quality"><span>그래픽 품질</span><div class="quality-group"></div></div>
           <div class="audio-settings">
             <label><span>전체</span><input type="range" min="0" max="100" data-vol="master" /></label>
             <label><span>효과음</span><input type="range" min="0" max="100" data-vol="sfx" /></label>
@@ -122,8 +131,9 @@
             <label><span>화면 흔들림</span><input type="range" min="0" max="100" step="25" data-shake /></label>
             <label class="mute"><input type="checkbox" data-dmgnum /> <span>데미지 숫자</span></label>
           </div>
-          <p class="quality-note">프레임이 낮으면 '낮음'을 선택하세요. 30FPS 에서 멈춰 있다면 브라우저 · 노트북의 절전 모드를 확인하세요.</p>
-          <button id="btn-start" type="button" class="btn">클릭하여 시작</button>
+              <p class="quality-note">프레임이 낮으면 그래픽 '낮음'을 선택하세요.</p>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -144,6 +154,7 @@
           </div>
           <p class="quality-note">프레임이 낮으면 '낮음'을 선택하세요. 30FPS 에서 멈춰 있다면 브라우저 · 노트북의 절전 모드를 확인하세요.</p>
           <button id="btn-resume" type="button" class="btn">클릭하여 계속</button>
+          <button id="btn-menu-pause" type="button" class="btn-decline">메인 메뉴로 (이번 판 종료)</button>
         </div>
       </div>
 
@@ -160,8 +171,9 @@
 
       <div id="screen-gameover" class="screen screen-gameover" hidden>
         <div class="panel">
-          <p class="kicker">YOU DIED</p>
-          <h2 class="gameover-title">GAME OVER</h2>
+          <p class="kicker" id="go-kicker">YOU DIED</p>
+          <h2 class="gameover-title" id="go-title">GAME OVER</h2>
+          <p class="go-meta" id="go-meta"></p>
           <dl class="result">
             <div><dt>생존 시간</dt><dd id="go-time">00:00</dd><em id="go-time-new" hidden>NEW</em></div>
             <div><dt>도달 웨이브</dt><dd id="go-wave">1</dd><em id="go-wave-new" hidden>NEW</em></div>
@@ -173,9 +185,7 @@
           </dl>
           <p class="best" id="go-weapons"></p>
           <p class="best" id="go-best">최고 기록 — 생존 00:00 · 웨이브 1 · 처치 0</p>
-          <div class="quality difficulty"><span>난이도</span><div class="difficulty-group"></div></div>
-          <p class="difficulty-note" data-diffnote></p>
-          <button id="btn-restart" type="button" class="btn">다시 시작</button>
+          <div class="go-buttons"><button id="btn-restart" type="button" class="btn">다시 시작</button><button id="btn-menu" type="button" class="btn btn-ghost">메인 메뉴</button></div>
         </div>
       </div>
 

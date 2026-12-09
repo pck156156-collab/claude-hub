@@ -58,6 +58,14 @@ export class CollisionWorld {
   /** 이동 가능한 영역 경계 (원점 중심 정사각형 절반 크기) */
   bound = Infinity;
 
+  /** 모든 충돌체 제거 (맵 전환) */
+  clear(): void {
+    this.colliders.length = 0;
+    this.grid.clear();
+    this.stamp.clear();
+    this.query = 0;
+  }
+
   addBox(x: number, z: number, w: number, d: number, rot: number, height: number): BoxCollider {
     const c: BoxCollider = { kind: 'box', x, z, hx: w / 2, hz: d / 2, rot, height, cos: Math.cos(rot), sin: Math.sin(rot) };
     this.insert(c);

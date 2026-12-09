@@ -1,5 +1,7 @@
 import { DIFFICULTIES, DifficultyId, QUALITY_PRESETS, QualityLevel, WAVE_CONFIG } from '../config/GameConfig';
-import { RecordResult, RecordSet } from '../core/Records';
+import { RecordEntry, RecordResult, RecordSet } from '../core/Records';
+import { MAPS, MAP_IDS, MapId } from '../world/maps/MapDefs';
+import { MODES, MODE_IDS, ModeId } from '../core/GameModes';
 import { formatTime } from '../waves/WaveSystem';
 
 /**
@@ -81,6 +83,12 @@ export class GameUI {
   private readonly qualityButtons: HTMLButtonElement[] = [];
   onResume: (() => void) | null = null;
   onRestart: (() => void) | null = null;
+  /** 메인 메뉴 · 결과 화면 */
+  onMenu: (() => void) | null = null;
+  onMap: ((id: MapId) => void) | null = null;
+  onMode: ((id: ModeId) => void) | null = null;
+  private readonly mapCards = new Map<MapId, HTMLButtonElement>();
+  private readonly modeCards = new Map<ModeId, HTMLButtonElement>();
   /** 난이도 · 화면 흔들림 · 데미지 숫자 설정 */
   onDifficulty: ((id: DifficultyId) => void) | null = null;
   onShake: ((v: number) => void) | null = null;
@@ -94,6 +102,9 @@ export class GameUI {
     $('btn-start').addEventListener('click', () => this.onStart?.());
     $('btn-resume').addEventListener('click', () => this.onResume?.());
     $('btn-restart').addEventListener('click', () => this.onRestart?.());
+    $('btn-menu').addEventListener('click', () => this.onMenu?.());
+    $('btn-menu-pause').addEventListener('click', () => this.onMenu?.());
+    this.buildMenu();
     for (const el of document.querySelectorAll<HTMLInputElement>('[data-vol]')) {
       el.addEventListener('input', () => this.onVolume?.(el.dataset.vol as 'master' | 'sfx' | 'music', Number(el.value) / 100));
       el.addEventListener('keydown', (e) => e.stopPropagation());
@@ -143,6 +154,7 @@ export class GameUI {
   /** 난이도 버튼 · 설명 · 흔들림 · 데미지 숫자 표시 동기화 */
   setGameSettings(st: { difficulty: DifficultyId; shake: number; damageNumbers: boolean }): void {
     for (const b of this.difficultyButtons) b.setAttribute('aria-pressed', String(b.dataset.difficulty === st.difficulty));
+
     for (const el of document.querySelectorAll<HTMLElement>('[data-diffnote]')) el.textContent = DIFFICULTIES[st.difficulty].desc + (st.difficulty !== 'normal' ? ' · 최고 기록은 난이도별로 따로 저장' : '');
     for (const el of document.querySelectorAll<HTMLInputElement>('[data-shake]')) el.value = String(Math.round(st.shake * 100));
     for (const el of document.querySelectorAll<HTMLInputElement>('[data-dmgnum]')) el.checked = st.damageNumbers;
@@ -275,8 +287,75 @@ export class GameUI {
     this.banner.classList.remove('show');
   }
 
-  showGameOver(run: RecordSet, rec: RecordResult, extra: { level: number; upgrades: number; weapons?: string }): void {
-    $('go-weapons').textContent = extra.weapons ? `장착 무기 — ${extra.weapons}` : '';
+  /** 메뉴 카드 (맵 3 · 모드 3). 맵 미리보기 그림은 setMapPreview 로 채움 */
+  private buildMenu(): void {
+    const mapsEl = $('map-cards');
+    for (const id of MAP_IDS) {
+      const d = MAPS[id];
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'map-card';
+      b.dataset.map = id;
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 132;
+      cv.className = 'map-preview';
+      const name = document.createElement('b');
+      name.textContent = d.name;
+      const sub = document.createElement('span');
+      sub.className = 'map-title';
+      sub.textContent = d.title;
+      const desc = document.createElement('p');
+      desc.textContent = d.description;
+      const ul = document.createElement('ul');
+      for (const f of d.features) { const li = document.createElement('li'); li.textContent = f; ul.appendChild(li); }
+      b.append(cv, name, sub, desc, ul);
+      b.addEventListener('click', () => this.onMap?.(id));
+      mapsEl.appendChild(b);
+      this.mapCards.set(id, b);
+    }
+    const modesEl = $('mode-cards');
+    for (const id of MODE_IDS) {
+      const m = MODES[id];
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mode-card';
+      b.dataset.mode = id;
+      const name = document.createElement('b');
+      name.textContent = m.title;
+      const en = document.createElement('span');
+      en.textContent = m.name;
+      const desc = document.createElement('p');
+      desc.textContent = m.desc;
+      b.append(name, en, desc);
+      b.title = m.rules.join(' · ');
+      b.addEventListener('click', () => this.onMode?.(id));
+      modesEl.appendChild(b);
+      this.modeCards.set(id, b);
+    }
+  }
+
+  /** 맵 카드 미리보기 그림 영역 */
+  previewCanvas(id: MapId): HTMLCanvasElement | null {
+    return this.mapCards.get(id)?.querySelector('canvas') ?? null;
+  }
+
+  /** 메뉴 선택 상태 · 난이도 잠금 · 그 조합 최고 기록 */
+  setMenu(st: { map: MapId; mode: ModeId; locked: string | null; label: string; best: RecordEntry }): void {
+    for (const [id, b] of this.mapCards) b.setAttribute('aria-pressed', String(id === st.map));
+    for (const [id, b] of this.modeCards) b.setAttribute('aria-pressed', String(id === st.mode));
+    for (const b of this.difficultyButtons) b.disabled = st.locked !== null && b.dataset.difficulty !== st.locked;
+    const b = st.best;
+    const clear = st.mode === 'challenge' ? (b.cleared ? ` · 클리어 ✓ 최단 ${formatTime(b.bestClear)}` : ' · 클리어 기록 없음') : '';
+    $('menu-record').textContent = `${st.label} — 최고 생존 ${formatTime(b.time)} · 웨이브 ${b.wave} · 처치 ${b.kills} · 레벨 ${b.level}${clear}`;
+  }
+
+  showGameOver(run: RecordSet, rec: RecordResult, extra: { level: number; upgrades: number; weapons?: string; mainWeapon?: string; victory?: boolean; map?: string; mode?: string; best?: RecordEntry }): void {
+    const win = extra.victory === true;
+    $('go-kicker').textContent = win ? 'ALL CLEAR · 승리' : 'YOU DIED · 패배';
+    $('go-title').textContent = win ? 'MISSION COMPLETE' : 'GAME OVER';
+    $('screen-gameover').classList.toggle('victory', win);
+    $('go-meta').textContent = [extra.map, extra.mode].filter(Boolean).join(' · ');
+    $('go-weapons').textContent = (extra.mainWeapon ? `주무기 — ${extra.mainWeapon}` : '') + (extra.weapons ? ` · 장착 — ${extra.weapons}` : '');
     $('go-level').textContent = String(extra.level);
     $('go-upgrades').textContent = `${extra.upgrades}종`;
     $('go-time').textContent = formatTime(run.time);
@@ -285,7 +364,9 @@ export class GameUI {
     $('go-time-new').hidden = !rec.newTime;
     $('go-wave-new').hidden = !rec.newWave;
     $('go-kills-new').hidden = !rec.newKills;
-    $('go-best').textContent = `최고 기록 — 생존 ${formatTime(rec.best.time)} · 웨이브 ${rec.best.wave} · 처치 ${rec.best.kills}`;
+    const b = rec.best;
+    const clear = b.cleared ? ` · 최단 클리어 ${formatTime(b.bestClear)}${rec.newClear ? ' (NEW)' : ''}` : '';
+    $('go-best').textContent = `이 조합 최고 기록 — 생존 ${formatTime(b.time)} · 웨이브 ${b.wave} · 처치 ${b.kills} · 레벨 ${b.level}${clear}`;
     this.hideWaveBanner();
     this.showScreen('gameover');
   }

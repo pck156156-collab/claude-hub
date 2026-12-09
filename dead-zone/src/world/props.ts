@@ -242,6 +242,16 @@ export class PropFactory {
     return p;
   }
 
+  /** 기본 지오메트리 정리 (재질 · 묶인 메시는 World.dispose 가 정리) */
+  dispose(): void {
+    for (const g of Object.values(this.geo)) g.dispose();
+    // 이 맵에서 쓰이지 않은 재질 · 텍스처도 정리 (쓰인 것은 World.dispose 에서 이미 정리됨, 중복 정리는 무해)
+    for (const m of [...Object.values(this.mats), ...this.carPaints]) {
+      for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose();
+      m.dispose();
+    }
+  }
+
   /** 이 안에서 만든 지오메트리는 지정한 묶음(batch)으로 들어간다 (장식을 구역별로 나눠 표시 거리 조절) */
   withBatch<T>(batch: StaticBatch, fn: () => T): T {
     const prev = this.batch;

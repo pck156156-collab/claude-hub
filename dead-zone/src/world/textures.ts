@@ -10,8 +10,18 @@ function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContex
   return [c, c.getContext('2d')!];
 }
 
+/**
+ * 맵을 만드는 동안 생성된 텍스처 목록 (World 가 정리할 때 전부 해제 → 맵 전환 시 텍스처 누적 방지).
+ * 맵 밖(설정 화면 등)에서 만든 텍스처는 등록하지 않는다.
+ */
+let textureSink: THREE.Texture[] | null = null;
+export function setTextureSink(sink: THREE.Texture[] | null): void {
+  textureSink = sink;
+}
+
 function toTexture(c: HTMLCanvasElement, repeat = 1, srgb = true): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c);
+  textureSink?.push(t);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(repeat, repeat);
   t.anisotropy = 8;
@@ -252,6 +262,7 @@ export function decalTexture(kind: 'stain' | 'scorch' | 'blood'): THREE.CanvasTe
     ctx.fill();
   }
   const t = new THREE.CanvasTexture(c);
+  textureSink?.push(t);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }

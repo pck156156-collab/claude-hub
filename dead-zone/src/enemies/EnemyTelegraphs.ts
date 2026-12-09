@@ -50,10 +50,16 @@ export class EnemyTelegraphs {
     }
   }
 
-  update(dt: number, zombies: readonly Zombie[], ctx: ZombieContext): void {
+  update(dt: number, zombies: readonly Zombie[], ctx: ZombieContext, extra: readonly DangerZone[] = []): void {
     this.clock += dt;
     let n = 0;
     this.drawn.length = 0;
+    // 환경 이벤트 범위 (같은 표시 방식 · 같은 판정 기준)
+    for (const zn of extra) {
+      if (n >= MAX_ZONES) break;
+      this.draw(this.slots[n++], zn);
+      this.drawn.push({ ...zn });
+    }
     for (const z of zombies) {
       if (n >= MAX_ZONES) break;
       if (!dangerZone(z, ctx, this.zone)) continue;

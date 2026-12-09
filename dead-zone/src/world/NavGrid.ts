@@ -46,6 +46,19 @@ export class NavGrid {
     }
   }
 
+  /** 맵이 바뀐 뒤 막힌 칸 · 흐름장을 다시 계산 (같은 크기 맵) */
+  rebuild(collision: CollisionWorld): void {
+    this.blocked.fill(0);
+    this.dist.fill(Infinity);
+    this.targetCell = -1;
+    for (let iz = 0; iz < this.size; iz++) {
+      for (let ix = 0; ix < this.size; ix++) {
+        const [x, z] = this.center(ix, iz);
+        if (collision.overlapsCircle(x, z, NAV_CONFIG.clearance)) this.blocked[iz * this.size + ix] = 1;
+      }
+    }
+  }
+
   get freeRatio(): number {
     let free = 0;
     for (const b of this.blocked) if (!b) free++;
