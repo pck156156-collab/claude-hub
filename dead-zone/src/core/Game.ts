@@ -318,7 +318,8 @@ export class Game {
         this.shooter.moveRatio = this.player.speed / PLAYER_CONFIG.moveSpeed;
         this.player.muzzleZOffset = GUNS[this.weapons.currentId].holdZ;
         this.weapons.update(step, this.controller.fire, this.melee.busy);
-        this.melee.step(step, { x: this.player.position.x, z: this.player.position.z, yaw: this.player.aimYaw });
+        // 근접 방향: 몸 중심 → 조준점 (총구 보정 각도를 쓰면 바로 앞 적을 놓칠 수 있음)
+        this.melee.step(step, { x: this.player.position.x, z: this.player.position.z, yaw: this.player.bodyAimYaw });
         this.projectiles.step(step);
         this.zombies.step(step, this.time, this.gameCamera.camera);
         this.env.step(step, this.envTargets);

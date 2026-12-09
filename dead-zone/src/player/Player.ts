@@ -28,6 +28,11 @@ export class Player {
   prevAimYaw = 0;
   /** 조준점까지의 수평 거리 */
   aimDistance = 10;
+  /**
+   * 몸 중심에서 조준점 방향 (총구 보정 없음). 근접 공격 방향에 사용:
+   * aimYaw 는 총구선이 조준점을 지나도록 보정되어, 아주 가까운 적을 조준하면 몸 방향과 크게 달라진다
+   */
+  bodyAimYaw = 0;
   health = PLAYER_CONFIG.maxHealth;
   /** 강화로 바뀌는 능력치 (기본값은 설정 파일) */
   maxHealth: number = PLAYER_CONFIG.maxHealth;
@@ -111,6 +116,7 @@ export class Player {
     this.prevPosition.copy(this.position);
     this.velocity.set(0, 0, 0);
     this.aimYaw = this.prevAimYaw = yaw;
+    this.bodyAimYaw = yaw;
   }
 
   step(dt: number, cmd: PlayerCommand, collision: CollisionWorld): void {
@@ -162,6 +168,7 @@ export class Player {
       const dz = cmd.aimPoint.z - this.position.z;
       const d = Math.hypot(dx, dz);
       this.aimDistance = d;
+      if (d > 0.05) this.bodyAimYaw = Math.atan2(dx, dz);
       if (d > c.minAimDistance) {
         const o = WEAPON_CONFIG.muzzleOffset.x;
         const target = Math.atan2(dx, dz) - Math.asin(Math.min(0.99, o / d));
