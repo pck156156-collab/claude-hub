@@ -38,14 +38,20 @@ export class InputManager {
     });
     this.on(window, 'keyup', (e) => this.keys.delete((e as KeyboardEvent).code));
 
-    this.on(window, 'pointermove', (e) => this.updatePointer(e as PointerEvent));
+    // 손가락 터치는 마우스로 취급하지 않는다 (터치는 TouchInput 이 따로 처리).
+    // 터치 노트북에서 화면을 건드려도 마우스 조준 · 사격이 튀지 않게 한다.
+    this.on(window, 'pointermove', (e) => { if ((e as PointerEvent).pointerType !== 'touch') this.updatePointer(e as PointerEvent); });
     this.on(element, 'pointerdown', (e) => {
       const ev = e as PointerEvent;
+      if (ev.pointerType === 'touch') return;
       this.updatePointer(ev);
       if (ev.button === 0) this.leftButton = true;
     });
     this.on(window, 'pointerup', (e) => {
-      if ((e as PointerEvent).button === 0) this.leftButton = false;
+      if ((e as PointerEvent).button === 0 && (e as PointerEvent).pointerType !== 'touch') this.leftButton = false;
+    });
+    this.on(window, 'pointercancel', (e) => {
+      if ((e as PointerEvent).pointerType !== 'touch') this.leftButton = false;
     });
     this.on(element, 'contextmenu', (e) => e.preventDefault());
     this.on(element, 'wheel', (e) => {

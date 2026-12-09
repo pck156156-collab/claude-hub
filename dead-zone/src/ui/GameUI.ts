@@ -3,6 +3,7 @@ import { RecordEntry, RecordResult, RecordSet } from '../core/Records';
 import { MAPS, MAP_IDS, MapId } from '../world/maps/MapDefs';
 import { MODES, MODE_IDS, ModeId } from '../core/GameModes';
 import { formatTime } from '../waves/WaveSystem';
+import { CONTROL_MODES, ControlMode } from '../core/Platform';
 
 /**
  * DOM 기반 HUD: 체력 · 탄약 · 무기 이름 · 조준 커서 · 화면 전환.
@@ -97,6 +98,9 @@ export class GameUI {
   /** 소리 설정 변경 (슬라이더 · 음소거) */
   onVolume: ((kind: 'master' | 'sfx' | 'music', value: number) => void) | null = null;
   onMute: ((muted: boolean) => void) | null = null;
+  /** 조작 방식 선택 (자동 · 터치 · 키보드마우스) */
+  onControls: ((m: ControlMode) => void) | null = null;
+  private readonly controlButtons: HTMLButtonElement[] = [];
 
   constructor() {
     $('btn-start').addEventListener('click', () => this.onStart?.());
@@ -125,6 +129,18 @@ export class GameUI {
         b.addEventListener('click', () => this.onDifficulty?.(id as DifficultyId));
         group.appendChild(b);
         this.difficultyButtons.push(b);
+      }
+    }
+    for (const group of document.querySelectorAll('.controls-group')) {
+      for (const [id, label] of Object.entries(CONTROL_MODES)) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'q-btn';
+        b.dataset.controls = id;
+        b.textContent = label;
+        b.addEventListener('click', () => this.onControls?.(id as ControlMode));
+        group.appendChild(b);
+        this.controlButtons.push(b);
       }
     }
     for (const group of document.querySelectorAll('.quality-group')) {
@@ -369,6 +385,13 @@ export class GameUI {
     $('go-best').textContent = `이 조합 최고 기록 — 생존 ${formatTime(b.time)} · 웨이브 ${b.wave} · 처치 ${b.kills} · 레벨 ${b.level}${clear}`;
     this.hideWaveBanner();
     this.showScreen('gameover');
+  }
+
+  /** 조작 방식 버튼 · 안내 문구 (터치면 '탭', PC 면 '클릭') */
+  setControls(mode: ControlMode, touch: boolean): void {
+    for (const b of this.controlButtons) b.setAttribute('aria-pressed', String(b.dataset.controls === mode));
+    for (const el of document.querySelectorAll<HTMLElement>('[data-controlnote]')) el.textContent = touch ? '현재: 터치 조작 (왼쪽 이동 · 오른쪽 조준/사격)' : '현재: 키보드 · 마우스 조작';
+    $('btn-resume').textContent = touch ? '탭하여 계속' : '클릭하여 계속';
   }
 
   setQuality(level: QualityLevel): void {

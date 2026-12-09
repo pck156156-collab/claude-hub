@@ -404,12 +404,18 @@ export const EFFECTS_CONFIG = {
 export const QUALITY_PRESETS = {
   // particles: 시각 파티클 양 배율 · decor: 판정 없는 장식(잔해 · 얼룩 · 먼 실루엣) 표시 거리(0 = 숨김)
   // post: 화면 후처리(비네트 · 색 보정) · fireLights: 불타는 드럼통 조명 수 · damageNumbers: 동시 데미지 숫자 수
-  high: { label: '높음', shadowMapSize: 2048, streetLights: 3, maxPixelRatio: 1.5, particles: 1, decor: 80, post: true, fireLights: 3, damageNumbers: 36 },
-  medium: { label: '보통', shadowMapSize: 1024, streetLights: 1, maxPixelRatio: 1.0, particles: 0.75, decor: 45, post: true, fireLights: 2, damageNumbers: 28 },
-  low: { label: '낮음', shadowMapSize: 0, streetLights: 0, maxPixelRatio: 0.85, particles: 0.45, decor: 0, post: false, fireLights: 0, damageNumbers: 18 },
+  high: { label: '높음', shadowMapSize: 2048, streetLights: 3, maxPixelRatio: 1.5, mobilePixelRatio: 1.5, particles: 1, decor: 80, post: true, fireLights: 3, damageNumbers: 36 },
+  medium: { label: '보통', shadowMapSize: 1024, streetLights: 1, maxPixelRatio: 1.0, mobilePixelRatio: 1.25, particles: 0.75, decor: 45, post: true, fireLights: 2, damageNumbers: 28 },
+  low: { label: '낮음', shadowMapSize: 0, streetLights: 0, maxPixelRatio: 0.85, mobilePixelRatio: 1.0, particles: 0.45, decor: 0, post: false, fireLights: 0, damageNumbers: 18 },
 } as const;
 export type QualityLevel = keyof typeof QUALITY_PRESETS;
 export const DEFAULT_QUALITY: QualityLevel = 'medium';
+/**
+ * 모바일(터치) 첫 실행 품질. 그림자 · 후처리 · 장식 · 불빛을 끄고 파티클을 줄인다.
+ * 좀비 수 · 웨이브 규칙은 그대로 (성능 설정과 난이도 설정은 분리).
+ * mobilePixelRatio: 휴대폰은 화면(CSS px)이 작아 PC 보다 높은 배율이어도 픽셀 수가 훨씬 적다.
+ */
+export const MOBILE_DEFAULT_QUALITY: QualityLevel = 'low';
 
 export const AUDIO_CONFIG = {
   masterVolume: 0.35,

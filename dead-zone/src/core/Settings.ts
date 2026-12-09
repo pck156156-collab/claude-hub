@@ -1,6 +1,7 @@
 import { DifficultyId } from '../config/GameConfig';
 import type { MapId } from '../world/maps/MapDefs';
 import type { ModeId } from './GameModes';
+import type { ControlMode } from './Platform';
 
 /** 게임 설정 (소리 · 그래픽 품질은 각자 저장, 여기는 그 밖의 설정) */
 export interface GameSettings {
@@ -12,10 +13,12 @@ export interface GameSettings {
   shake: number;
   /** 데미지 숫자 표시 */
   damageNumbers: boolean;
+  /** 조작 방식 (9.5단계): 자동 판별 · 터치 · 키보드마우스 */
+  controls: ControlMode;
 }
 
 const KEY = 'project-dead-zone.settings';
-const DEFAULTS: GameSettings = { difficulty: 'normal', map: 'city', mode: 'endless', shake: 1, damageNumbers: true };
+const DEFAULTS: GameSettings = { difficulty: 'normal', map: 'city', mode: 'endless', shake: 1, damageNumbers: true, controls: 'auto' };
 
 /** 저장된 설정 읽기. 저장소를 못 쓰거나 값이 이상하면 기본값 (게임은 그대로 실행) */
 export function loadSettings(): GameSettings {
@@ -29,6 +32,7 @@ export function loadSettings(): GameSettings {
       if (v.mode === 'endless' || v.mode === 'challenge' || v.mode === 'hardcore') s.mode = v.mode;
       if (typeof v.shake === 'number' && Number.isFinite(v.shake)) s.shake = Math.max(0, Math.min(1, v.shake));
       if (typeof v.damageNumbers === 'boolean') s.damageNumbers = v.damageNumbers;
+      if (v.controls === 'auto' || v.controls === 'touch' || v.controls === 'mouse') s.controls = v.controls;
     }
   } catch { /* 저장소 접근 불가 · 손상된 값 → 기본값 */ }
   return s;

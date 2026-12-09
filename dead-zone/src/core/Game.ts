@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMERA_CONFIG, DEFAULT_QUALITY, PLAYER_CONFIG, QUALITY_PRESETS, QualityLevel, RENDER_CONFIG, SIMULATION, ZOMBIE_TYPES } from '../config/GameConfig';
+import { CAMERA_CONFIG, DEFAULT_QUALITY, MOBILE_DEFAULT_QUALITY, PLAYER_CONFIG, QUALITY_PRESETS, QualityLevel, RENDER_CONFIG, SIMULATION, ZOMBIE_TYPES } from '../config/GameConfig';
 import { GameCamera } from '../camera/GameCamera';
 import { DamageableRegistry } from '../combat/Damageable';
 import { AttackSpec, CombatSystem } from '../combat/CombatSystem';
@@ -45,6 +45,8 @@ import { LevelUpScreen, WeaponOffer } from '../ui/LevelUpScreen';
 import { AudioManager } from './AudioManager';
 import { RecordResult, RecordSet, Records } from './Records';
 import { InputManager } from './InputManager';
+import { TouchInput } from './TouchInput';
+import { isPortrait, resolveTouch, tryLockLandscape } from './Platform';
 
 /** levelup: 보상 선택 중 (강화 · 총기 · 근접 무기; 게임 로직 정지, 렌더 · UI 입력만 유지). gameover 가 항상 우선 */
 type State = 'start' | 'playing' | 'paused' | 'levelup' | 'gameover' | 'error';
@@ -78,6 +80,11 @@ export class Game {
   readonly player: Player;
   readonly model: PlayerModel;
   readonly controller: PlayerController;
+  /** 모바일 터치 조작 (조이스틱 · 버튼). 키보드 · 마우스와 같은 명령을 만든다 */
+  readonly touch: TouchInput;
+  /** 지금 터치 조작을 쓰는지 (기기 판별 + 설정) */
+  touchMode = false;
+  private readonly aimScreen = new THREE.Vector3();
   /** 무기 슬롯 (총기 2 · 근접 1) · 숙련도 */
   readonly weapons: WeaponSystem;
   /** 공통 피해 처리 (총기 · 근접) */
@@ -170,6 +177,7 @@ export class Game {
   private gameOverDelay = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
+    this.touchMode = resolveTouch(this.settings.controls);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -188,6 +196,8 @@ export class Game {
     this.model = new PlayerModel();
     this.scene.add(this.model.root);
     this.controller = new PlayerController(this.input);
+    this.touch = new TouchInput(document.getElementById('app') ?? document.body);
+    this.controller.touch = this.touch;
     this.weapons = new WeaponSystem(this.player);
     this.projectiles = new ProjectileSystem(this.scene, this.world.collision, this.registry);
     this.shooter = new GunShooter(this.projectiles, this.combat);
@@ -223,7 +233,8 @@ export class Game {
     this.wireEvents();
     this.upgrades.reset(); // 기본 능력치를 각 시스템에 적용
     this.gpuName = detectGpu(this.renderer);
-    this.setQuality(loadQuality());
+    this.applyControlMode();
+    this.setQuality(loadQuality(this.touchMode));
     this.gameCamera.snap(this.player.position);
     this.world.updateShadow(this.player.position);
     this.ui.showScreen('start');
@@ -296,7 +307,7 @@ export class Game {
         if (m) (Array.isArray(m) ? m : [m]).forEach((x) => (x.needsUpdate = true));
       });
     }
-    this.maxRatio = Math.min(window.devicePixelRatio, q.maxPixelRatio);
+    this.maxRatio = this.ratioCap();
     this.applyPixelRatio(this.maxRatio);
     this.resLock = 0;
     this.ui.setQuality(level);
@@ -309,7 +320,7 @@ export class Game {
     let alpha = 1;
     if (this.state === 'playing') {
       const step = SIMULATION.fixedTimeStep;
-      const cmd = this.controller.update(this.gameCamera.camera);
+      const cmd = this.controller.update(this.gameCamera.camera, this.player.position);
       this.accumulator += dt;
       while (this.accumulator >= step && this.state === 'playing') {
         this.player.step(step, cmd, this.world.collision);
@@ -621,6 +632,47 @@ export class Game {
     this.setState('paused', reason);
   }
 
+  // ── 조작 동작 (키보드 · 터치 버튼 공통)
+
+  /** 재장전 (R · 재장전 버튼) */
+  actReload(): void {
+    if (this.state === 'playing' && !this.melee.busy && !this.weapons.switching) this.weapon.requestReload();
+  }
+
+  /** 근접 공격 (F · 근접 버튼) */
+  actMelee(): void {
+    if (this.state === 'playing' && !this.player.dead) this.melee.tryAttack();
+  }
+
+  /** 총기 슬롯 선택 (1 · 2 · 슬롯 버튼) */
+  actSlot(n: 0 | 1): void {
+    if (this.state === 'playing' && this.weapons.selectSlot(n, this.melee.busy)) this.audio.weaponSwitch();
+  }
+
+  /** 조작 방식(자동 · 터치 · 키보드마우스) 적용: 화면 구성 · 커서 · 해상도 상한 */
+  applyControlMode(): void {
+    this.touchMode = resolveTouch(this.settings.controls);
+    this.touch.setEnabled(this.touchMode);
+    this.touch.setVisible(this.touchMode && this.state === 'playing');
+    document.getElementById('app')?.classList.toggle('touch', this.touchMode);
+    document.body.classList.toggle('touch', this.touchMode);
+    this.ui.setControls(this.settings.controls, this.touchMode);
+    this.input.reset();
+    if (this.quality) {
+      this.maxRatio = this.ratioCap();
+      this.applyPixelRatio(Math.min(this.pixelRatio, this.maxRatio));
+    }
+  }
+
+  /**
+   * 렌더 배율 상한. 모바일은 화면(CSS px)이 작아 같은 배율에서 픽셀 수가 PC 의 1/4~1/6 이므로
+   * 너무 흐려지지 않게 품질별 모바일 상한을 따로 쓴다.
+   */
+  private ratioCap(): number {
+    const q = QUALITY_PRESETS[this.quality];
+    return Math.min(window.devicePixelRatio, this.touchMode ? q.mobilePixelRatio : q.maxPixelRatio);
+  }
+
   dispose(): void {
     this.stop();
     for (const fn of this.cleanups) fn();
@@ -692,6 +744,8 @@ export class Game {
     this.state = next;
     // 상태가 바뀔 때마다 눌려 있던 입력을 버리고, 쌓인 시간을 비운다 (재개 시 순간이동 방지)
     this.input.reset();
+    this.touch.reset();
+    this.touch.setVisible(next === 'playing');
     this.weapon.releaseTrigger();
     this.accumulator = 0;
     this.lastFrame = -1;
@@ -850,11 +904,14 @@ export class Game {
     };
 
     this.input.onPointerMove = (x, y) => this.ui.moveCursor(x, y);
-    this.input.onPress('KeyR', () => {
-      if (this.state === 'playing' && !this.melee.busy && !this.weapons.switching) this.weapon.requestReload();
-    });
+    // 조작 동작은 키보드와 터치 버튼이 같은 함수를 부른다 (규칙 중복 없음)
+    this.input.onPress('KeyR', () => this.actReload());
     // 근접 공격: 누를 때마다 한 번 (키 반복은 InputManager 가 무시)
-    this.input.onPress('KeyF', () => { if (this.state === 'playing' && !this.player.dead) this.melee.tryAttack(); });
+    this.input.onPress('KeyF', () => this.actMelee());
+    this.touch.onReload = () => this.actReload();
+    this.touch.onMelee = () => this.actMelee();
+    this.touch.onSlot = (i) => this.actSlot(i);
+    this.touch.onPause = () => this.pause('일시정지했습니다.');
     this.input.onWheel = () => {
       if (this.state === 'playing' && this.weapons.cycle(this.melee.busy)) this.audio.weaponSwitch();
     };
@@ -867,7 +924,7 @@ export class Game {
       const n = Number(code.slice(-1)) - 1;
       this.input.onPress(code, () => {
         if (this.state === 'levelup') this.levelUp.select(n);
-        else if (this.state === 'playing' && n < 2 && this.weapons.selectSlot(n as 0 | 1, this.melee.busy)) this.audio.weaponSwitch();
+        else if (n < 2) this.actSlot(n as 0 | 1);
       });
     });
     this.levelUp.onChoose = (choice) => this.chooseUpgrade(choice.def.id);
@@ -879,7 +936,12 @@ export class Game {
     };
     this.input.onPress('KeyM', () => { this.audio.muted = !this.audio.muted; this.ui.setAudioSettings(this.audio.settings); this.ui.toast(this.audio.muted ? '소리 끔' : '소리 켬'); });
 
-    this.ui.onStart = () => this.startRun();
+    this.ui.onStart = () => {
+      // 모바일: 시작 버튼을 누른 순간(사용자 입력 중)에 가로 고정 시도. 실패해도 진행
+      if (this.touchMode) void tryLockLandscape();
+      this.startRun();
+    };
+    this.ui.onControls = (m) => { this.settings.controls = m; saveSettings(this.settings); this.applyControlMode(); };
     this.ui.onMenu = () => this.goToMenu();
     this.ui.onMap = (id) => { if (this.state !== 'start') return; this.settings.map = id; saveSettings(this.settings); this.loadMap(id); this.refreshMenu(); };
     this.ui.onMode = (id) => { if (this.state !== 'start' && this.state !== 'gameover') return; this.settings.mode = id; saveSettings(this.settings); this.refreshMenu(); };
@@ -900,7 +962,9 @@ export class Game {
     const onBlur = () => this.pause('게임 창이 포커스를 잃어 일시정지했습니다.');
     const onVisibility = () => { if (document.hidden) this.pause('탭이 숨겨져 일시정지했습니다.'); };
     const onResize = () => {
-      this.maxRatio = Math.min(window.devicePixelRatio, QUALITY_PRESETS[this.quality].maxPixelRatio);
+      // 모바일에서 세로로 돌리면 일시정지 (회전 안내 화면이 덮음)
+      if (this.touchMode && isPortrait()) this.pause('화면을 가로로 돌린 뒤 계속하세요.');
+      this.maxRatio = this.ratioCap();
       this.pixelRatio = Math.min(this.pixelRatio, this.maxRatio);
       this.renderer.setPixelRatio(this.pixelRatio);
       this.renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -1222,7 +1286,17 @@ export class Game {
       health: p.health, maxHealth: p.maxHealth, ammo: cur.ammo, magazineSize: cur.stats.magazineSize, weaponName: cur.stats.name,
       reloading: cur.reloading, reloadProgress: cur.reloadProgress, spread: this.spread,
     });
-    this.ui.setLoadout(this.loadoutSlots(), this.meleeSlot());
+    const slots = this.loadoutSlots();
+    const meleeSlot = this.meleeSlot();
+    this.ui.setLoadout(slots, meleeSlot);
+    this.touch.setVisible(this.state === 'playing');
+    if (this.touchMode && this.state === 'playing') {
+      // 재장전 버튼 강조: 탄창이 1/4 이하로 남았을 때
+      this.touch.setLoadout(slots, meleeSlot, !cur.reloading && cur.ammo <= cur.stats.magazineSize * 0.25);
+      // 터치: 조준점(플레이어 앞)을 화면에 십자선으로 표시
+      this.aimScreen.copy(this.controller.command.aimPoint).project(this.gameCamera.camera);
+      this.ui.moveCursor((this.aimScreen.x + 1) * 0.5 * window.innerWidth, (1 - this.aimScreen.y) * 0.5 * window.innerHeight);
+    }
 
     this.damageNumbers.update(dt, this.gameCamera.camera, window.innerWidth, window.innerHeight);
     if (draw) {
@@ -1302,12 +1376,13 @@ const QUALITY_KEY = 'project-dead-zone.quality';
 /** 흡혈 초당 최대 회복량 */
 const LIFESTEAL_PER_SEC = 12;
 
-function loadQuality(): QualityLevel {
+/** 저장된 그래픽 품질. 없으면 PC 는 '보통', 모바일(터치)은 '낮음' 으로 시작 */
+function loadQuality(touch: boolean): QualityLevel {
   try {
     const v = localStorage.getItem(QUALITY_KEY);
     if (v && v in QUALITY_PRESETS) return v as QualityLevel;
   } catch { /* 저장소 접근 불가 */ }
-  return DEFAULT_QUALITY;
+  return touch ? MOBILE_DEFAULT_QUALITY : DEFAULT_QUALITY;
 }
 
 /** 브라우저가 실제로 쓰는 그래픽 장치 이름 (소프트웨어 렌더링 여부 진단용) */
