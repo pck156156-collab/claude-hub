@@ -1,0 +1,24 @@
+// dist/ 빌드 결과를 단일 HTML 파일 하나로 합친다 (JS · CSS · 아이콘 인라인).
+// 서버 없이 파일만으로 실행하거나 공유할 때 사용. 서비스 워커(PWA)는 http(s) 배포에서만 동작하므로 이 파일에서는 뺀다.
+// 사용: npm run build:single  →  dist-single/project-dead-zone.html
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const dist = join(root, 'dist');
+const out = process.argv[2] ?? join(root, 'dist-single', 'project-dead-zone.html');
+let html = readFileSync(join(dist, 'index.html'), 'utf8');
+const file = (p) => join(dist, p.replace(/^\.?\//, ''));
+
+html = html.replace(/<script type="module" crossorigin src="([^"]+)"><\/script>/g, (_, src) =>
+  `<script type="module">${readFileSync(file(src), 'utf8').replace(/<\/script/g, '<\\/script')}</script>`);
+html = html.replace(/<link rel="stylesheet" crossorigin href="([^"]+)">/g, (_, href) => `<style>${readFileSync(file(href), 'utf8')}</style>`);
+// 매니페스트 · PNG 아이콘 링크 제거 (외부 파일), SVG 아이콘은 data URI 로
+html = html.replace(/\s*<link rel="manifest"[^>]*>/, '').replace(/\s*<link rel="(?:apple-touch-icon|icon)" type="image\/png"[^>]*>/g, '').replace(/\s*<link rel="apple-touch-icon"[^>]*>/g, '');
+html = html.replace(/<link rel="icon" type="image\/svg\+xml" href="([^"]+)"/, (_, href) =>
+  `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,${readFileSync(file(href)).toString('base64')}"`);
+if (/(?:src|href)="\.\/(?:assets|icons)\//.test(html)) throw new Error('인라인되지 않은 리소스 참조가 남아 있습니다');
+mkdirSync(dirname(out), { recursive: true });
+writeFileSync(out, html);
+console.log(`${out} ${Math.round(html.length / 1024)} KB`);

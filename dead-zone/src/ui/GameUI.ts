@@ -109,6 +109,7 @@ export class GameUI {
     $('btn-restart').addEventListener('click', () => this.onRestart?.());
     $('btn-menu').addEventListener('click', () => this.onMenu?.());
     $('btn-menu-pause').addEventListener('click', () => this.onMenu?.());
+    document.getElementById('btn-reload')?.addEventListener('click', () => location.reload());
     this.buildMenu();
     for (const el of document.querySelectorAll<HTMLInputElement>('[data-vol]')) {
       el.addEventListener('input', () => this.onVolume?.(el.dataset.vol as 'master' | 'sfx' | 'music', Number(el.value) / 100));
@@ -404,6 +405,13 @@ export class GameUI {
   showError(text: string): void {
     $('error-text').textContent = text;
     this.showScreen('error');
+  }
+
+  /** 일시정지 화면의 '계속' 버튼 사용 가능 여부 (그래픽 장치 복구 중에는 막음) */
+  setResumeEnabled(on: boolean, label?: string): void {
+    const b = $('btn-resume') as HTMLButtonElement;
+    b.disabled = !on;
+    if (label) b.textContent = label;
   }
 
   /** 피격 표시 (명중 · 파괴) */

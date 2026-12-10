@@ -87,29 +87,45 @@ export class AudioManager {
 
   /** 사용자 입력 안에서 호출 (시작 · 재개 버튼). 처음이면 AudioContext 생성, 멈춰 있으면 다시 켬 */
   unlock(): void {
+    if (this.failed) return;
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      // iOS 는 전화 · 다른 앱 소리로 'interrupted' 상태가 될 수 있음 → 사용자 입력 시 다시 켬
+      if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') this.ctx.resume().catch(() => { /* 다음 입력에서 재시도 */ });
       return;
     }
     const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return;
-    this.ctx = new Ctx();
-    this.master = this.ctx.createGain();
-    this.sfxBus = this.ctx.createGain();
-    this.musicBus = this.ctx.createGain();
-    this.sfxBus.connect(this.master);
-    this.musicBus.connect(this.master);
-    this.master.connect(this.ctx.destination);
-    this.applyVolumes();
-    const len = this.ctx.sampleRate * 2;
-    this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-    const data = this.noise.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-    this.startMusic();
+    if (!Ctx) { this.failed = true; return; }
+    try {
+      this.ctx = new Ctx();
+      this.master = this.ctx.createGain();
+      this.sfxBus = this.ctx.createGain();
+      this.musicBus = this.ctx.createGain();
+      this.sfxBus.connect(this.master);
+      this.musicBus.connect(this.master);
+      this.master.connect(this.ctx.destination);
+      this.applyVolumes();
+      const len = this.ctx.sampleRate * 2;
+      this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = this.noise.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      this.startMusic();
+    } catch (err) {
+      // 오디오 장치를 쓸 수 없어도 게임은 소리 없이 계속한다
+      console.warn('오디오를 사용할 수 없습니다:', err);
+      this.failed = true;
+      try { void this.ctx?.close(); } catch { /* 무시 */ }
+      this.ctx = null;
+      this.onUnavailable?.();
+    }
   }
 
+  /** 오디오 초기화 실패 (이후 소리 없이 진행) */
+  failed = false;
+  /** 오디오를 쓸 수 없을 때 한 번 알림 */
+  onUnavailable: (() => void) | null = null;
+
   suspend(): void {
-    if (this.ctx && this.ctx.state === 'running') void this.ctx.suspend();
+    if (this.ctx && this.ctx.state === 'running') this.ctx.suspend().catch(() => { /* 무시 */ });
   }
 
   private applyVolumes(): void {

@@ -2,11 +2,16 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="theme-color" content="#1a1c1d" />
+    <meta name="description" content="PROJECT DEAD ZONE — 3D 쿼터뷰 로그라이크 좀비 서바이벌 슈팅 (PC · 모바일 웹)" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <title>PROJECT DEAD ZONE</title>
   </head>
   <body>
@@ -104,7 +109,7 @@
       <div id="screen-start" class="screen">
         <div class="panel menu-panel">
           <p class="kicker">ZOMBIE SURVIVAL · ROGUELIKE ACTION</p>
-          <h2>PROJECT <span>DEAD ZONE</span></h2>
+          <h2>PROJECT <span>DEAD ZONE</span> <small class="app-version" data-version></small></h2>
           <div class="menu-grid">
             <div class="menu-main">
               <h3 class="menu-h">맵 선택</h3>
@@ -207,6 +212,7 @@
         <div class="panel">
           <h2>실행할 수 없습니다</h2>
           <p class="lead" id="error-text"></p>
+          <button id="btn-reload" class="btn" type="button">새로고침</button>
         </div>
       </div>
     </div>

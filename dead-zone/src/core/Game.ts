@@ -21,7 +21,7 @@ import { CollisionWorld } from '../world/Collision';
 import { MAPS, MAP_IDS, MapId } from '../world/maps/MapDefs';
 import { drawMapPreview } from '../ui/MapPreview';
 import { EnvironmentEvents } from '../world/EnvironmentEvents';
-import { MODES, RunRules, resolveRules } from './GameModes';
+import { MODES, RunRules, isFinalBossSpawn, isVictoryKill, resolveRules } from './GameModes';
 import { DangerZone } from '../enemies/Zombie';
 import { DIFFICULTIES } from '../config/GameConfig';
 import { slamRadius } from '../enemies/EnemyBehaviors';
@@ -265,9 +265,33 @@ export class Game {
       this.rafId = requestAnimationFrame(loop);
       const dt = this.lastFrame < 0 ? 0 : Math.min((now - this.lastFrame) / 1000, SIMULATION.maxFrameDelta);
       this.lastFrame = now;
-      this.advance(dt);
+      try {
+        this.advance(dt);
+        this.frameErrors = 0;
+      } catch (err) {
+        this.onFrameError(err);
+      }
     };
     this.rafId = requestAnimationFrame(loop);
+  }
+
+  /** 연속으로 실패한 프레임 수 (한두 번은 기록만 하고 계속, 계속 실패하면 오류 화면) */
+  private frameErrors = 0;
+  /** 그래픽 장치(WebGL 컨텍스트)를 잃은 상태: 그리기를 멈추고 복구를 기다린다 */
+  contextLost = false;
+  private contextTimer = 0;
+
+  private onFrameError(err: unknown): void {
+    this.frameErrors++;
+    if (this.frameErrors <= 3) console.error('프레임 처리 오류:', err);
+    if (this.frameErrors >= 30) {
+      // 매 프레임 실패 → 복구 불가로 보고 멈춘 뒤 안내 (새로고침 버튼)
+      this.stop();
+      this.state = 'error';
+      this.touch.setVisible(false);
+      this.audio.suspend();
+      this.ui.showError(`게임 실행 중 오류가 발생했습니다: ${(err as Error)?.message ?? String(err)}. 새로고침하면 다시 시작합니다.`);
+    }
   }
 
   stop(): void {
@@ -366,6 +390,12 @@ export class Game {
 
   beginPlay(): void {
     this.audio.unlock();
+    if (this.contextLost) {
+      // 그래픽 장치 복구 전에는 진행하지 않음 (복구되면 '계속' 버튼이 다시 켜짐)
+      this.setState('paused', '그래픽 장치를 복구하는 중입니다...');
+      this.ui.setResumeEnabled(false, '복구 중...');
+      return;
+    }
     this.setState('playing');
     if (!this.runStarted) {
       this.runStarted = true;
@@ -603,6 +633,7 @@ export class Game {
 
   private resumeFromLevelUp(): void {
     this.levelUp.hide();
+    if (this.contextLost) { this.setState('paused', '그래픽 장치를 복구하는 중입니다...'); this.ui.setResumeEnabled(false, '복구 중...'); return; }
     this.setState('playing');
   }
 
@@ -731,7 +762,11 @@ export class Game {
   private applyPixelRatio(r: number): void {
     this.pixelRatio = r;
     this.renderer.setPixelRatio(r);
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    // 버퍼 크기는 반드시 캔버스 실제 표시 크기(카메라 종횡비와 같은 값)로.
+    // window.innerWidth/innerHeight 는 모바일 브라우저 주소창 등으로 표시 영역과 다를 수 있어 화면이 늘어난다
+    const w = this.viewW || Math.round(this.canvas.clientWidth || window.innerWidth);
+    const h = this.viewH || Math.round(this.canvas.clientHeight || window.innerHeight);
+    this.renderer.setSize(w, h, false);
   }
 
   /** 1초마다 평균 FPS 를 보고 렌더 배율을 조절한다 */
@@ -890,7 +925,7 @@ export class Game {
       if (z.stats.elite) { this.ui.toast(`⚠ ${z.stats.name} 출현!`); this.audio.eliteStinger(); }
     };
     this.bosses.onSpawn = (boss, wave, index) => {
-      const final = this.rules.finalWave !== null && wave >= this.rules.finalWave && this.finalBossId < 0;
+      const final = isFinalBossSpawn(this.rules.finalWave, wave, this.finalBossId);
       if (final) this.finalBossId = boss.id;
       this.ui.showAlert(boss.stats.name, final ? `WAVE ${wave} · 최종 보스 — 처치하면 승리` : index > 1 ? `WAVE ${wave} · 강화 보스 (${index}번째)` : `WAVE ${wave} · 보스 등장`, 'boss');
       this.audio.bossAppear();
@@ -971,12 +1006,13 @@ export class Game {
     this.ui.onMenu = () => this.goToMenu();
     this.ui.onMap = (id) => { if (this.state !== 'start') return; this.settings.map = id; saveSettings(this.settings); this.loadMap(id); this.refreshMenu(); };
     this.ui.onMode = (id) => { if (this.state !== 'start' && this.state !== 'gameover') return; this.settings.mode = id; saveSettings(this.settings); this.refreshMenu(); };
-    this.ui.onResume = () => this.beginPlay();
+    this.ui.onResume = () => { if (this.state === 'paused' && !this.contextLost) this.beginPlay(); };
     this.ui.onRestart = () => this.restart();
     this.ui.onQuality = (level) => this.setQuality(level);
     this.ui.onVolume = (kind, v) => this.audio.setVolume(kind, v);
     this.ui.onMute = (m) => { this.audio.muted = m; };
     this.ui.setAudioSettings(this.audio.settings);
+    this.audio.onUnavailable = () => this.ui.toast('오디오 장치를 사용할 수 없어 소리 없이 진행합니다');
     // 설정: 난이도는 다음 판 시작부터, 흔들림 · 데미지 숫자는 즉시
     const save = () => { saveSettings(this.settings); this.ui.setGameSettings(this.settings); };
     this.ui.onDifficulty = (id) => { if (this.state === 'playing' || this.state === 'levelup') return; this.settings.difficulty = id; save(); this.refreshMenu(); };
@@ -997,21 +1033,44 @@ export class Game {
     window.addEventListener('orientationchange', onResize);
     window.visualViewport?.addEventListener('resize', onResize);
     this.cleanups.push(() => { window.removeEventListener('orientationchange', onResize); window.visualViewport?.removeEventListener('resize', onResize); });
+    // 그래픽 장치(WebGL) 손실: 게임을 일시정지하고 브라우저가 컨텍스트를 돌려줄 때까지 기다린다.
+    // three.js 가 복구 시 셰이더 · 버퍼 · 텍스처를 다시 올리므로 게임 상태는 그대로 이어서 할 수 있다.
     const onLost = (e: Event) => {
-      e.preventDefault();
-      this.stop();
-      this.ui.showError('그래픽 장치(WebGL)가 초기화되었습니다. 페이지를 새로고침해 주세요.');
-      this.state = 'error';
+      e.preventDefault(); // 복구 허용
+      this.contextLost = true;
+      this.pause('그래픽 장치가 초기화되었습니다. 복구하는 중...');
+      if (this.state === 'paused') this.ui.setResumeEnabled(false, '복구 중...');
+      window.clearTimeout(this.contextTimer);
+      this.contextTimer = window.setTimeout(() => {
+        if (!this.contextLost) return;
+        this.stop();
+        this.state = 'error';
+        this.touch.setVisible(false);
+        this.ui.showError('그래픽 장치(WebGL)를 복구하지 못했습니다. 페이지를 새로고침해 주세요. (다른 탭 · 앱을 닫으면 도움이 될 수 있습니다)');
+      }, 8000);
+    };
+    const onRestored = () => {
+      if (this.state === 'error') return;
+      this.contextLost = false;
+      window.clearTimeout(this.contextTimer);
+      this.syncViewport(true);
+      this.setQuality(this.quality); // 그림자 · 재질 상태 다시 적용
+      this.ui.setResumeEnabled(true, this.touchMode ? '탭하여 계속' : '클릭하여 계속');
+      if (this.state === 'paused') this.ui.showScreen('pause', '그래픽 장치를 복구했습니다. 계속하려면 누르세요.');
+      this.renderFrame(0, 1);
     };
     window.addEventListener('blur', onBlur);
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('resize', onResize);
     this.canvas.addEventListener('webglcontextlost', onLost);
+    this.canvas.addEventListener('webglcontextrestored', onRestored);
     this.cleanups.push(() => {
       window.removeEventListener('blur', onBlur);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('resize', onResize);
       this.canvas.removeEventListener('webglcontextlost', onLost);
+      this.canvas.removeEventListener('webglcontextrestored', onRestored);
+      window.clearTimeout(this.contextTimer);
     });
   }
 
@@ -1209,7 +1268,7 @@ export class Game {
     const healed = this.player.heal(BOSS_REWARD.heal * this.rules.bossHealMul);
     const reward: BossReward = { xp: z.stats.xp, heal: healed, items: [...BOSS_REWARD.items] };
     // 10웨이브 도전: 최종 보스 처치 = 승리 (도달만으로는 승리하지 않음)
-    if (z.id === this.finalBossId && !this.player.dead) {
+    if (isVictoryKill(z.id, this.finalBossId, this.player.dead)) {
       this.lastBossReward = reward;
       this.triggerVictory();
       return;
@@ -1326,7 +1385,7 @@ export class Game {
     }
 
     this.damageNumbers.update(dt, this.gameCamera.camera, window.innerWidth, window.innerHeight);
-    if (draw) {
+    if (draw && !this.contextLost) {
       this.gameCamera.applyShake();
       this.renderer.render(this.scene, this.gameCamera.camera);
       this.gameCamera.restoreShake();

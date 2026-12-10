@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="70%">
+      <stop offset="0" stop-color="#3a2a22"/>
+      <stop offset="1" stop-color="#121314"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <g fill="none" stroke="#e0452f" stroke-width="22" stroke-linecap="round">
+    <circle cx="256" cy="232" r="128"/>
+    <path d="M256 64v72M256 328v72M88 232h72M352 232h72"/>
+  </g>
+  <circle cx="256" cy="232" r="22" fill="#ffb347"/>
+  <text x="256" y="470" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="62" letter-spacing="4" fill="#f2efe8">DEAD ZONE</text>
+</svg>

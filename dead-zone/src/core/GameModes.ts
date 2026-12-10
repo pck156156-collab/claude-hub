@@ -87,3 +87,16 @@ export function resolveRules(modeId: ModeId, chosen: DifficultyId): RunRules {
     label: `${mode.title} · ${mode.difficultyLocked ? `${d.label} 고정` : d.label}`,
   };
 }
+
+/**
+ * 10웨이브 도전: 방금 등장한 보스가 최종 보스인지 (최종 웨이브 이상에서 처음 등장한 보스 1마리).
+ * @param finalBossId 이미 정해진 최종 보스 ID (-1 = 아직 없음)
+ */
+export function isFinalBossSpawn(finalWave: number | null, wave: number, finalBossId: number): boolean {
+  return finalWave !== null && wave >= finalWave && finalBossId < 0;
+}
+
+/** 승리 판정: 최종 보스를 "실제로 처치" 했고 플레이어가 살아 있을 때만 (웨이브 도달만으로는 승리 아님) */
+export function isVictoryKill(killedId: number, finalBossId: number, playerDead: boolean): boolean {
+  return finalBossId >= 0 && killedId === finalBossId && !playerDead;
+}
