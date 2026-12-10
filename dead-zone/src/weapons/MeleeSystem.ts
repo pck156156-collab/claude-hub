@@ -41,6 +41,15 @@ export class MeleeSystem {
   /** 누적 통계 (테스트) */
   swings = 0;
   lastTargets: Damageable[] = [];
+  /**
+   * 자동 타겟팅(모바일 근접 버튼): 이번 휘두르기에서 바라볼 대상 · 방향.
+   * 조준 입력(마우스 · 오른쪽 조이스틱)과는 따로 보관하고, 휘두르기가 끝나면 비운다
+   * → 공격 후에는 원래 조준 방향으로 돌아간다.
+   */
+  private lockTarget: Damageable | null = null;
+  private lockYaw: number | null = null;
+  /** 마지막 자동 타겟팅 결과 (테스트 · 디버그) */
+  lastAutoTarget: Damageable | null = null;
 
   /** 판정 순간 (이펙트: 실제 판정 범위 표시) */
   onSwingHit: ((origin: MeleeOrigin, range: number, arcDeg: number, hits: number) => void) | null = null;
@@ -80,11 +89,60 @@ export class MeleeSystem {
     this.hitDone = false;
     this.swings = 0;
     this.lastTargets = [];
+    this.lockTarget = null;
+    this.lockYaw = null;
+    this.lastAutoTarget = null;
   }
 
-  /** F 키를 누른 순간. 교체 중이거나 쿨다운이면 무시 */
-  tryAttack(): boolean {
+  /** 휘두르는 동안 몸이 바라볼 방향 (자동 타겟팅일 때만, 아니면 null = 평소 조준 방향) */
+  get facingYaw(): number | null {
+    return this.swingTime >= 0 ? this.lockYaw : null;
+  }
+
+  /**
+   * 자동 타겟팅 대상 찾기: 현재 근접 무기 사거리 안 · 살아 있음 · 벽에 가리지 않음 · 가장 가까움.
+   * 판정과 같은 거리 기준(대상 몸 표면까지)과 같은 벽 검사를 쓴다 → 고른 대상은 실제로 맞을 수 있는 대상.
+   * 사거리 밖은 고르지 않으므로, 멀리 있는 좀비 쪽으로 갑자기 돌지 않는다.
+   */
+  findTarget(x: number, z: number): Damageable | null {
+    const range = this.weapons.meleeStats.range;
+    let best: Damageable | null = null;
+    let bestD = Infinity;
+    for (const t of this.registry.all) {
+      if (!t.canBeHit() || t.health <= 0) continue;
+      const s = t.hitShape;
+      const dx = s.x - x;
+      const dz = s.z - z;
+      const dist = Math.hypot(dx, dz);
+      const surface = dist - s.radius;
+      if (surface > range || surface >= bestD) continue;
+      if (dist > 0.3) {
+        const reach = (dist - s.radius * 0.8) / dist;
+        if (this.collision.raycast(x, z, x + dx * reach, z + dz * reach, 0.9, this.ray)) continue;
+      }
+      best = t;
+      bestD = surface;
+    }
+    return best;
+  }
+
+  /**
+   * F 키 · 근접 버튼을 누른 순간. 교체 중이거나 쿨다운이면 무시.
+   * @param autoFrom 주면 그 위치 기준으로 자동 타겟팅 (모바일 근접 버튼). 대상이 없으면 평소 방향으로 공격
+   */
+  tryAttack(autoFrom?: { x: number; z: number } | null): boolean {
     if (this.busy || this.cooldown > 0 || this.weapons.switching) return false;
+    this.lockTarget = null;
+    this.lockYaw = null;
+    this.lastAutoTarget = null;
+    if (autoFrom) {
+      const t = this.findTarget(autoFrom.x, autoFrom.z);
+      if (t) {
+        this.lockTarget = t;
+        this.lastAutoTarget = t;
+        this.lockYaw = Math.atan2(t.hitShape.x - autoFrom.x, t.hitShape.z - autoFrom.z);
+      }
+    }
     const st = this.weapons.meleeStats;
     // 재장전 중이면 취소 (남은 탄약 유지)
     this.weapons.current.cancelReload();
@@ -105,11 +163,25 @@ export class MeleeSystem {
     if (this.cooldown > 0) this.cooldown = Math.max(0, this.cooldown - dt);
     if (this.swingTime < 0) return;
     this.swingTime += dt;
+    // 자동 타겟팅: 맞는 순간까지 대상(움직이는 좀비)을 계속 바라본다. 판정 방향 = 몸 방향
+    if (this.lockYaw !== null) {
+      const t = this.lockTarget;
+      if (!this.hitDone && t && t.canBeHit() && t.health > 0) {
+        const dx = t.hitShape.x - origin.x;
+        const dz = t.hitShape.z - origin.z;
+        if (dx * dx + dz * dz > 1e-4) this.lockYaw = Math.atan2(dx, dz);
+      }
+      origin.yaw = this.lockYaw;
+    }
     if (!this.hitDone && this.swingTime >= this.swingHitTime) {
       this.hitDone = true;
       this.resolve(origin);
     }
-    if (this.swingTime >= this.swingDuration) this.swingTime = -1;
+    if (this.swingTime >= this.swingDuration) {
+      this.swingTime = -1;
+      this.lockTarget = null;
+      this.lockYaw = null;
+    }
   }
 
   /** 타격 판정: 범위 안 대상을 골라 공통 피해 처리로 넘긴다 */

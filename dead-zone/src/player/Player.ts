@@ -33,6 +33,11 @@ export class Player {
    * aimYaw 는 총구선이 조준점을 지나도록 보정되어, 아주 가까운 적을 조준하면 몸 방향과 크게 달라진다
    */
   bodyAimYaw = 0;
+  /**
+   * 근접 자동 타겟팅 중 몸이 바라볼 방향 (null = 조준 입력대로).
+   * 조준 입력(조준점)은 건드리지 않으므로 공격이 끝나면 바로 원래 조준 방향으로 돌아간다.
+   */
+  facingOverride: number | null = null;
   health = PLAYER_CONFIG.maxHealth;
   /** 강화로 바뀌는 능력치 (기본값은 설정 파일) */
   maxHealth: number = PLAYER_CONFIG.maxHealth;
@@ -175,6 +180,11 @@ export class Player {
         const k = c.aimTurnSharpness > 0 ? damp(c.aimTurnSharpness, dt) : 1;
         this.aimYaw = wrapAngle(this.aimYaw + wrapAngle(target - this.aimYaw) * k);
       }
+    }
+    if (this.facingOverride !== null) {
+      // 즉시 회전 (보간은 interpolatedYaw 가 짧은 쪽으로) · 위치는 그대로
+      this.aimYaw = this.facingOverride;
+      this.bodyAimYaw = this.facingOverride;
     }
   }
 

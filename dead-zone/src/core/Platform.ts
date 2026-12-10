@@ -52,31 +52,3 @@ export function resolveTouch(mode: ControlMode): boolean {
   if (m === 'mouse') return false;
   return detectTouchDevice();
 }
-
-/** 세로 화면인지 (모바일 회전 안내용) */
-export function isPortrait(): boolean {
-  return window.innerHeight > window.innerWidth;
-}
-
-/**
- * 가로 화면 고정 시도. 지원하지 않는 브라우저(iPhone Safari 등)에서는 조용히 실패한다.
- * Android Chrome 은 전체 화면일 때만 방향 고정을 허용하므로 전체 화면을 먼저 요청한다.
- * 반드시 사용자 입력(탭) 처리 중에 호출해야 한다.
- */
-export async function tryLockLandscape(): Promise<boolean> {
-  try {
-    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };
-    if (!document.fullscreenElement) {
-      if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions);
-      else if (el.webkitRequestFullscreen) await el.webkitRequestFullscreen();
-    }
-  } catch { /* 전체 화면 불가 → 방향 고정만 시도 */ }
-  try {
-    const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
-    if (o?.lock) {
-      await o.lock('landscape');
-      return true;
-    }
-  } catch { /* 지원 안 함 → 회전 안내 화면으로 대체 */ }
-  return false;
-}

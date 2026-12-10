@@ -375,6 +375,10 @@ export const CAMERA_CONFIG = {
   /** 월드 기준 고정 방위각 (도). 45 = 대각선 쿼터뷰 */
   yawDeg: 45,
   distance: 17.5,
+  /** 세로 화면(모바일): 최대 세로 FOV · 최대 거리 · 짧은 변에 보이는 길이 배율 (1 = 가로 화면과 같음) */
+  portraitMaxFov: 58,
+  portraitMaxDistance: 28,
+  portraitShortSideScale: 0.92,
   /** 캐릭터 추적 부드러움 (클수록 즉각적) */
   followSharpness: 9,
   /** 조준 방향으로 화면을 살짝 미는 거리 (0 이면 항상 정중앙) */

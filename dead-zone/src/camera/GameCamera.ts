@@ -80,8 +80,15 @@ export class GameCamera {
     const pitch = THREE.MathUtils.degToRad(c.pitchDeg);
     const yaw = THREE.MathUtils.degToRad(c.yawDeg);
     // 초점에서 카메라까지의 방향: 방위각 yaw, 고도 pitch
-    this.offset.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(c.distance);
+    this.offsetDir.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    this.offset.copy(this.offsetDir).multiplyScalar(c.distance);
+    this.resize(aspect);
   }
+
+  /** 초점 → 카메라 방향 (단위 벡터, 쿼터뷰 각도 고정) */
+  private readonly offsetDir = new THREE.Vector3();
+  /** 현재 화면 구성 (디버그 · 테스트용) */
+  framing = { fov: CAMERA_CONFIG.fov, distance: CAMERA_CONFIG.distance, portrait: false };
 
   /** 순간 이동 (시작 · 리스폰) */
   snap(target: THREE.Vector3): void {
@@ -112,9 +119,34 @@ export class GameCamera {
     this.apply();
   }
 
+  /**
+   * 화면 비율 변경 (창 크기 · 화면 회전).
+   * 가로 화면: 기존 FOV · 거리 그대로.
+   * 세로 화면: 세로 FOV 를 그대로 두면 좌우로 6m 정도밖에 안 보이므로,
+   *   '짧은 변(가로 폭)에 보이는 월드 길이' 가 가로 화면의 짧은 변(세로 높이)과 비슷하도록
+   *   FOV 를 조금 넓히고(최대 portraitMaxFov) 나머지는 카메라 거리로 맞춘다.
+   *   → 화면 픽셀 기준 캐릭터 크기는 가로 화면과 비슷하게 유지되고, 월드 비율 · 각도는 그대로.
+   * 월드 스케일은 절대 바꾸지 않는다 (카메라 투영만 바꿈).
+   */
   resize(aspect: number): void {
+    const c = CAMERA_CONFIG;
+    let fov: number = c.fov;
+    let distance: number = c.distance;
+    if (aspect < 1) {
+      const tan0 = Math.tan(THREE.MathUtils.degToRad(c.fov / 2));
+      // 가로 화면 짧은 변에 보이는 길이 (초점 거리 기준)
+      const shortExtent = 2 * c.distance * tan0 * c.portraitShortSideScale;
+      const wantTan = tan0 / aspect; // 가로 폭을 원래 세로 FOV 만큼 확보하려면 필요한 세로 FOV
+      fov = Math.min(c.portraitMaxFov, THREE.MathUtils.radToDeg(2 * Math.atan(wantTan)));
+      const hTan = Math.tan(THREE.MathUtils.degToRad(fov / 2)) * aspect;
+      distance = Math.min(c.portraitMaxDistance, Math.max(c.distance, shortExtent / (2 * hTan)));
+    }
+    this.framing = { fov, distance, portrait: aspect < 1 };
     this.camera.aspect = aspect;
+    this.camera.fov = fov;
     this.camera.updateProjectionMatrix();
+    this.offset.copy(this.offsetDir).multiplyScalar(distance);
+    this.apply();
   }
 
   /**

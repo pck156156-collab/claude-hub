@@ -623,7 +623,7 @@ body.touch .wave-box { padding: 3px 12px; gap: 10px; }
 body.touch .wave-label b, body.touch .wave-time { font-size: 18px; }
 body.touch .objective { font-size: 10px; max-width: 280px; padding: 2px 8px; }
 body.touch .objective span:nth-child(3), body.touch .objective em { display: none; }
-body.touch .hud-tr { top: calc(var(--sat) + 8px); right: calc(var(--sar) + 60px); gap: 4px; }
+body.touch .hud-tr { top: calc(var(--sat) + 8px); bottom: auto; right: calc(var(--sar) + 60px); gap: 4px; }
 body.touch .stat { min-width: 52px; padding: 3px 8px; font-size: 9px; }
 body.touch .stat b { font-size: 16px; }
 body.touch .hud-boss { top: calc(var(--sat) + 74px); width: min(420px, 48vw); min-width: 0; }
@@ -690,17 +690,7 @@ body.touch .map-card, body.touch .mode-card { min-height: 56px; }
   .menu-grid { grid-template-columns: minmax(0, 1fr) 250px; gap: 12px; }
 }
 
-/* ── 세로 화면 안내 (터치 기기 · 세로일 때만) */
-.rotate-overlay {
-  display: none; position: fixed; inset: 0; z-index: 60; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-  padding: 24px; text-align: center; background: #121314; color: var(--ink);
-}
-.rotate-overlay p { margin: 8px 0 0; font-size: 18px; }
-.rotate-overlay b { color: var(--accent); }
-.rotate-overlay small { color: var(--ink-dim); }
-.ro-phone { width: 46px; height: 78px; border: 3px solid var(--ink); border-radius: 9px; animation: rophone 2.2s ease-in-out infinite; }
-@keyframes rophone { 0%, 20% { transform: rotate(0); } 50%, 80% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
-@media (orientation: portrait) { body.touch .rotate-overlay { display: flex; } }
+
 /* 설정 줄: 좁은 칸에서도 글자가 세로로 쪼개지지 않게 (줄 단위로 넘김) */
 .quality { flex-wrap: wrap; }
 .quality > span, .q-btn { white-space: nowrap; }
@@ -712,4 +702,40 @@ body.touch .map-card, body.touch .mode-card { min-height: 56px; }
   #btn-resume { order: -1; margin-bottom: 8px; }
   #screen-pause .quality-note { display: none; }
   .menu-side .quality-note:not(.control-note) { display: none; }
+}
+
+/* ══ 9.5 추가: 세로 화면(모바일) 지원 ══ */
+/* 캔버스는 항상 표시 영역을 비율 그대로 꽉 채움 (늘이기 · 변형 금지). 버퍼 크기 · 카메라 비율은 Game.syncViewport 가 맞춤 */
+#game-canvas { width: 100%; height: 100%; max-width: none; transform: none; object-fit: fill; }
+/* 메인 메뉴: 좁은 화면에서는 맵 · 모드 카드를 한 줄에 하나씩 (세 칸에 억지로 넣으면 카드가 세로로 길쭉해짐) */
+@media (max-width: 640px) {
+  .menu-panel { padding: 12px 12px; }
+  .map-cards, .mode-cards { grid-template-columns: 1fr; }
+  .map-card { grid-template-columns: 72px minmax(0, 1fr); }
+  .map-card .map-preview { width: 72px; height: 72px; }
+  .map-card ul { grid-column: 2; }
+  .difficulty { flex-wrap: wrap; }
+  .menu-side .audio-settings { grid-template-columns: 1fr 1fr 1fr; }
+  .game-settings { flex-wrap: wrap; }
+}
+/* 세로 화면 터치 HUD: 위쪽 두 줄 + 오른쪽 열, 조작 버튼은 아래쪽 */
+@media (orientation: portrait) {
+  body.touch .health, body.touch .hud-bc { width: min(176px, 44vw); }
+  body.touch .upgrade-list { display: none; }
+  body.touch .hud-tc { left: auto; right: calc(var(--sar) + 60px); transform: none; text-align: right; }
+  body.touch .wave-box { padding: 3px 10px; gap: 8px; }
+  body.touch .wave-label b, body.touch .wave-time { font-size: 16px; }
+  body.touch .wave-label { font-size: 10px; letter-spacing: 0.1em; }
+  body.touch .objective { display: flex; flex-direction: column; align-items: flex-end; max-width: 46vw; margin-left: auto; }
+  body.touch .objective span:nth-child(2) { display: none; }
+  body.touch .hud-tr { top: calc(var(--sat) + 100px); bottom: auto; left: calc(var(--sal) + 10px); right: auto; align-items: flex-start; }
+  body.touch .tc-slot { width: min(150px, 40vw); }
+  body.touch .tc-slot[data-slot='0'] { top: calc(var(--sat) + 100px); }
+  body.touch .tc-slot[data-slot='1'] { top: calc(var(--sat) + 150px); }
+  body.touch .hud-boss { top: calc(var(--sat) + 204px); width: calc(100vw - 24px); }
+  body.touch .debug { top: calc(var(--sat) + 260px); }
+  body.touch .tc-zone { top: 34%; }
+  body.touch .tc-zone.left { width: 50%; }
+  body.touch .tc-zone.right { width: 50%; }
+  body.touch .toast { bottom: calc(var(--sab) + 200px); }
 }

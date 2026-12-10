@@ -46,7 +46,7 @@ import { AudioManager } from './AudioManager';
 import { RecordResult, RecordSet, Records } from './Records';
 import { InputManager } from './InputManager';
 import { TouchInput } from './TouchInput';
-import { isPortrait, resolveTouch, tryLockLandscape } from './Platform';
+import { resolveTouch } from './Platform';
 
 /** levelup: 보상 선택 중 (강화 · 총기 · 근접 무기; 게임 로직 정지, 렌더 · UI 입력만 유지). gameover 가 항상 우선 */
 type State = 'start' | 'playing' | 'paused' | 'levelup' | 'gameover' | 'error';
@@ -323,6 +323,7 @@ export class Game {
       const cmd = this.controller.update(this.gameCamera.camera, this.player.position);
       this.accumulator += dt;
       while (this.accumulator >= step && this.state === 'playing') {
+        this.player.facingOverride = this.melee.facingYaw;
         this.player.step(step, cmd, this.world.collision);
         this.lifestealBudget = Math.min(LIFESTEAL_PER_SEC, this.lifestealBudget + LIFESTEAL_PER_SEC * step);
         // 이동 중 퍼짐: 기본 이동 속도 대비 현재 속도
@@ -330,7 +331,7 @@ export class Game {
         this.player.muzzleZOffset = GUNS[this.weapons.currentId].holdZ;
         this.weapons.update(step, this.controller.fire, this.melee.busy);
         // 근접 방향: 몸 중심 → 조준점 (총구 보정 각도를 쓰면 바로 앞 적을 놓칠 수 있음)
-        this.melee.step(step, { x: this.player.position.x, z: this.player.position.z, yaw: this.player.bodyAimYaw });
+        this.melee.step(step, { x: this.player.position.x, z: this.player.position.z, yaw: this.melee.facingYaw ?? this.player.bodyAimYaw });
         this.projectiles.step(step);
         this.zombies.step(step, this.time, this.gameCamera.camera);
         this.env.step(step, this.envTargets);
@@ -639,14 +640,42 @@ export class Game {
     if (this.state === 'playing' && !this.melee.busy && !this.weapons.switching) this.weapon.requestReload();
   }
 
-  /** 근접 공격 (F · 근접 버튼) */
-  actMelee(): void {
-    if (this.state === 'playing' && !this.player.dead) this.melee.tryAttack();
+  /**
+   * 근접 공격 (F · 근접 버튼)
+   * @param auto 자동 타겟팅 (모바일 근접 버튼 + 설정 켬). PC F 키는 마우스 조준 방향 그대로
+   */
+  actMelee(auto = false): void {
+    if (this.state === 'playing' && !this.player.dead) this.melee.tryAttack(auto ? this.player.position : null);
   }
 
   /** 총기 슬롯 선택 (1 · 2 · 슬롯 버튼) */
   actSlot(n: 0 | 1): void {
     if (this.state === 'playing' && this.weapons.selectSlot(n, this.melee.busy)) this.audio.weaponSwitch();
+  }
+
+  /** 마지막으로 렌더러 · 카메라에 적용한 표시 크기 (CSS px) */
+  private viewW = 0;
+  private viewH = 0;
+
+  /**
+   * 렌더러 버퍼 크기 · 카메라 종횡비를 캔버스의 실제 표시 크기에 맞춘다.
+   * 캔버스 CSS 는 화면을 꽉 채우므로(100%) 버퍼와 카메라 비율이 같으면 늘어나지 않는다.
+   * 크기가 그대로면 아무것도 하지 않음 (매 프레임 호출해도 비용 없음).
+   */
+  syncViewport(force = false): void {
+    const c = this.canvas;
+    const w = Math.round(c.clientWidth || window.innerWidth);
+    const h = Math.round(c.clientHeight || window.innerHeight);
+    if (w <= 0 || h <= 0) return;
+    if (!force && w === this.viewW && h === this.viewH) return;
+    this.viewW = w;
+    this.viewH = h;
+    this.maxRatio = this.ratioCap();
+    this.pixelRatio = Math.min(this.pixelRatio, this.maxRatio);
+    this.renderer.setPixelRatio(this.pixelRatio);
+    this.renderer.setSize(w, h, false);
+    this.gameCamera.resize(w / h); // 종횡비 · 세로 화면 구성 · updateProjectionMatrix
+    if (this.state !== 'playing') this.renderFrame(0, 1);
   }
 
   /** 조작 방식(자동 · 터치 · 키보드마우스) 적용: 화면 구성 · 커서 · 해상도 상한 */
@@ -909,7 +938,7 @@ export class Game {
     // 근접 공격: 누를 때마다 한 번 (키 반복은 InputManager 가 무시)
     this.input.onPress('KeyF', () => this.actMelee());
     this.touch.onReload = () => this.actReload();
-    this.touch.onMelee = () => this.actMelee();
+    this.touch.onMelee = () => this.actMelee(this.settings.meleeAutoTarget);
     this.touch.onSlot = (i) => this.actSlot(i);
     this.touch.onPause = () => this.pause('일시정지했습니다.');
     this.input.onWheel = () => {
@@ -936,11 +965,8 @@ export class Game {
     };
     this.input.onPress('KeyM', () => { this.audio.muted = !this.audio.muted; this.ui.setAudioSettings(this.audio.settings); this.ui.toast(this.audio.muted ? '소리 끔' : '소리 켬'); });
 
-    this.ui.onStart = () => {
-      // 모바일: 시작 버튼을 누른 순간(사용자 입력 중)에 가로 고정 시도. 실패해도 진행
-      if (this.touchMode) void tryLockLandscape();
-      this.startRun();
-    };
+    // 모바일은 가로 · 세로 모두 지원 (방향을 고정하지 않음)
+    this.ui.onStart = () => this.startRun();
     this.ui.onControls = (m) => { this.settings.controls = m; saveSettings(this.settings); this.applyControlMode(); };
     this.ui.onMenu = () => this.goToMenu();
     this.ui.onMap = (id) => { if (this.state !== 'start') return; this.settings.map = id; saveSettings(this.settings); this.loadMap(id); this.refreshMenu(); };
@@ -955,22 +981,22 @@ export class Game {
     const save = () => { saveSettings(this.settings); this.ui.setGameSettings(this.settings); };
     this.ui.onDifficulty = (id) => { if (this.state === 'playing' || this.state === 'levelup') return; this.settings.difficulty = id; save(); this.refreshMenu(); };
     this.ui.onShake = (v) => { this.settings.shake = v; this.gameCamera.shakeScale = v; save(); };
+    this.ui.onMeleeAuto = (on) => { this.settings.meleeAutoTarget = on; save(); };
     this.ui.onDamageNumbers = (on) => { this.settings.damageNumbers = on; if (!on) this.damageNumbers.clear(); save(); };
     this.gameCamera.shakeScale = this.settings.shake;
     this.ui.setGameSettings(this.settings);
 
     const onBlur = () => this.pause('게임 창이 포커스를 잃어 일시정지했습니다.');
     const onVisibility = () => { if (document.hidden) this.pause('탭이 숨겨져 일시정지했습니다.'); };
+    // 화면 회전 직후 일부 모바일 브라우저는 resize 시점에 이전 크기를 알려 주므로
+    // 즉시 + 조금 뒤에 다시 맞추고, 매 프레임에도 캔버스 실제 표시 크기와 비교한다 (syncViewport)
     const onResize = () => {
-      // 모바일에서 세로로 돌리면 일시정지 (회전 안내 화면이 덮음)
-      if (this.touchMode && isPortrait()) this.pause('화면을 가로로 돌린 뒤 계속하세요.');
-      this.maxRatio = this.ratioCap();
-      this.pixelRatio = Math.min(this.pixelRatio, this.maxRatio);
-      this.renderer.setPixelRatio(this.pixelRatio);
-      this.renderer.setSize(window.innerWidth, window.innerHeight, false);
-      this.gameCamera.resize(window.innerWidth / window.innerHeight);
-      if (this.state !== 'playing') this.renderFrame(0, 1);
+      this.syncViewport(true);
+      window.setTimeout(() => this.syncViewport(), 250);
     };
+    window.addEventListener('orientationchange', onResize);
+    window.visualViewport?.addEventListener('resize', onResize);
+    this.cleanups.push(() => { window.removeEventListener('orientationchange', onResize); window.visualViewport?.removeEventListener('resize', onResize); });
     const onLost = (e: Event) => {
       e.preventDefault();
       this.stop();
@@ -1240,6 +1266,7 @@ export class Game {
 
   /** 시각 계층 갱신 + 렌더 (로직 상태는 읽기만 한다) */
   private renderFrame(dt: number, alpha: number, draw = true): void {
+    if (draw) this.syncViewport();
     const p = this.player;
     const pos = p.interpolatedPosition(alpha, this.renderPos);
     const yaw = p.interpolatedYaw(alpha);
