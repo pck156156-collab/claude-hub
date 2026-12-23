@@ -27,8 +27,8 @@ import { ELITE_CONFIG } from './EnemyData';
 import { Zombie, ZombieState } from './Zombie';
 import { J, MEN_RAG, Ragdoll, ZOMBIE_RAG } from './Ragdoll';
 
-/** Polyart 좀비 교체 (작업 중: 원본 FBX 바인드 자세가 깨져 있어 꺼 둠) */
-const POLY_ZOMBIES = false;
+/** Polyart 좀비 10종 사용 (false 면 예전 Quaternius · Animated Men 좀비) */
+const POLY_ZOMBIES = true;
 /** 모델로 그리는 종류 */
 const MODELED: ReadonlySet<EnemyKind> = new Set<EnemyKind>(['walker', 'runner', 'spitter', 'exploder', 'tank', 'boss']);
 /** 보스 모델 크기 (예전 절차적 보스 키에 맞춤: HEIGHT × scale × 이 값) */
@@ -315,13 +315,17 @@ export class ZombieModels {
   /** 텍스처 모델 (보스 · Polyart 좀비): 재질은 인스턴스마다 복제해 섬광 · 어둡게 */
   private createTextured(tpl: Template, boss: boolean, speedK: number): Inst {
     const root = cloneSkinned(tpl.root);
-    let mesh!: THREE.SkinnedMesh;
-    root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) mesh = o as THREE.SkinnedMesh; });
+    // 몸 + 머리카락 · 모자 조각 (모두 같은 재질 하나)
+    const meshes: THREE.SkinnedMesh[] = [];
+    root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(o as THREE.SkinnedMesh); });
+    const mesh = meshes[0];
     const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
-    mesh.material = mat;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.frustumCulled = false;
+    for (const m of meshes) {
+      m.material = mat;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.frustumCulled = false;
+    }
     const pivot = new THREE.Group();
     pivot.add(root);
     const holder = new THREE.Group();
@@ -740,7 +744,7 @@ function buildPolyTemplates(g: { scene: THREE.Object3D }): Template[] {
     rig.traverse((o) => { o.name = o.name.replace(/_\d+$/, ''); });
     root.updateMatrixWorld(true);
     let mesh: THREE.SkinnedMesh | null = null;
-    rig.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) mesh = o as THREE.SkinnedMesh; });
+    rig.traverse((o) => { if (!mesh && (o as THREE.SkinnedMesh).isSkinnedMesh) mesh = o as THREE.SkinnedMesh; });
     if (!mesh) throw new Error('새 좀비 모델에 뼈대 메시가 없음');
     // 크기는 뼈 위치로 (Biped 뼈대는 메시 경계 상자가 실제와 달라서): 정수리 뼈 ~ 발끝 뼈 = 키
     const box = new THREE.Box3();

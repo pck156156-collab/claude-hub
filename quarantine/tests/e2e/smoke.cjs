@@ -225,7 +225,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await ctx.close();
   }
 
-  // ══ S10. 3D 모델 (Quaternius · Mixamo 동작, 단일 HTML 에 내장): 불러오기 · 주인공 소총 동작 · 좀비 종류별 동작 · 사망 · 풀 재사용
+  // ══ S10. 3D 모델 (Polyart 좀비 + 보스 동작 옮기기 · Mixamo 동작, 단일 HTML 에 내장): 불러오기 · 주인공 소총 동작 · 좀비 종류별 동작 · 사망 · 풀 재사용
   {
     const { ctx, p, errs } = await open(b, fileUrl);
     await p.waitForFunction(() => window.__game.zombieModels.ready || window.__game.zombieModels.failed, null, { timeout: 30000 });
@@ -246,12 +246,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const afterRestart = M.count;
       const z2 = g.zombies.spawnKind('walker', P.x, P.z - 8); z2.state = 'chase'; z2.stateTime = 9;
       for (let i = 0; i < 5; i++) g.advance(1 / 60, true);
-      const pooled = M['pool'].zombie.length;
+      const pooled = M['pool'].zombie.length + M['pool'].poly.reduce((n, l) => n + l.length, 0);
       const reusedRag = [...M['live'].values()].some((i) => i.ragOn);
       return { ready: M.ready, player, moving, dead, before, afterRestart, reused: M.count, pooled, reusedRag };
     });
     rec('S10', '3D 모델: 불러오기(단일 HTML 내장) · 주인공 모델(오른손 손잡이 · 소총 대기 동작) · 종류별 이동 동작(스피터는 침 뱉기) · 사망 시 래그돌(재사용 시 자세 복구) · 다시 시작 후 정리 · 풀 재사용',
-      r.ready && r.player.skinned && /^(idle|turn\w*)\/idle$/.test(r.player.anim) && r.player.gap[1] < 0.01 && r.player.gap[0] < 0.08 && r.moving.every((c, i) => /Zombie(Run|Walk)|Man_(Run|Walk)/.test(c) || (i === 2 && c === 'ZombieBite')) && r.dead.join() === 'rag,rag,rag,alive,rag' && !r.reusedRag && r.before === 5 && r.afterRestart === 0 && r.reused === 1 && r.pooled >= 3 && errs.length === 0,
+      r.ready && r.player.skinned && /^(idle|turn\w*)\/idle$/.test(r.player.anim) && r.player.gap[1] < 0.01 && r.player.gap[0] < 0.08 && r.moving.every((c, i) => /Zombie(Run|Walk)|Man_(Run|Walk)|Boss(Run|Walk)/.test(c) || (i === 2 && /ZombieBite|BossScream/.test(c))) && r.dead.join() === 'rag,rag,rag,alive,rag' && !r.reusedRag && r.before === 5 && r.afterRestart === 0 && r.reused === 1 && r.pooled >= 3 && errs.length === 0,
       `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();

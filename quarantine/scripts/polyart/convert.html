@@ -1,0 +1,55 @@
+<!-- Polyart 좀비 10종 FBX(3ds Max Biped) → 게임용 GLB. three 의 FBXLoader 가 바인드 자세를 바르게 읽어서 브라우저에서 변환한다.
+     scripts/polyart/convert.mjs 가 이 페이지를 띄워 결과를 받는다 (z.fbx · tex.png 를 같은 폴더에 두고). -->
+<html><body><script type="importmap">{"imports":{"three":"./three/build/three.module.js","three/addons/":"./three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+const g = await new FBXLoader().loadAsync('z.fbx');
+const tex = await new THREE.TextureLoader().loadAsync('tex.png');
+tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = THREE.NearestFilter; tex.flipY = true;
+const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, metalness: 0, name: 'PolyZombie' });
+g.updateMatrixWorld(true);
+const MAP = { Pelvis: 'Hips', Neck: 'Neck', Head: 'Head', HeadNub: 'HeadTop_End' };
+for (const [s, S] of [['L', 'Left'], ['R', 'Right']]) Object.assign(MAP, {
+  [`${s}_Clavicle`]: `${S}Shoulder`, [`${s}_UpperArm`]: `${S}Arm`, [`${s}_Forearm`]: `${S}ForeArm`, [`${s}_Hand`]: `${S}Hand`,
+  [`${s}_Thigh`]: `${S}UpLeg`, [`${s}_Calf`]: `${S}Leg`, [`${s}_Foot`]: `${S}Foot`, [`${s}_Toe0`]: `${S}ToeBase` });
+const order = ['lpFemale_zombie_A', 'lpFemale_zombie_B', 'lpFemale_zombie_C', 'lpFemale_zombie_D', 'lpFemale_zombie_E',
+  'lpMale_zombie_A', 'lpMale_zombie_B', 'lpMale_zombie_C', 'lpMale_zombie_D', 'lpMale_zombie_E'];
+const skinned = []; g.traverse((o) => { if (o.isSkinnedMesh) skinned.push(o); });
+const out = new THREE.Scene();
+const log = [];
+order.forEach((name, i) => {
+  const body = skinned.find((m) => m.name === name);
+  let top = body.skeleton.bones[0]; while (top.parent?.isBone) top = top.parent;
+  // FBXLoader 는 머리카락 · 모자 조각마다 같은 이름의 뼈를 따로 만들고, 몸 뼈 일부가 위계 밖에 남기도 한다
+  // → 위계 안의 뼈를 기준으로 몸과 조각 모두 이름으로 다시 묶는다
+  const hier = new Map(); top.traverse((o) => { if (o.isBone && !hier.has(o.name)) hier.set(o.name, o); });
+  const parts = skinned.filter((m) => m !== body && /^acc_/.test(m.name) && m.skeleton.bones.every((b) => hier.has(b.name)));
+  for (const m of [body, ...parts]) m.bind(new THREE.Skeleton(m.skeleton.bones.map((b) => hier.get(b.name) ?? b), m.skeleton.boneInverses), m.bindMatrix);
+  body.skeleton.pose(); // 바인드 자세 (T 자세)
+  const bones = new Set(body.skeleton.bones);
+  const rig = new THREE.Group(); rig.name = `PZRig${i}`; out.add(rig);
+  g.updateMatrixWorld(true);
+  rig.attach(top);
+  for (const m of [body, ...parts]) { rig.attach(m); m.material = mat; m.name = m === body ? `PZ${i}` : `PZ${i}_part`; }
+  // 뼈 이름: 3ds Max 이름(번호 붙음) → Mixamo 식. 척추는 번호가 이어져 위계로
+  const pelvis = [...bones].find((b) => /Pelvis/.test(b.name));
+  const spine = pelvis.children.find((c) => /Spine/.test(c.name));
+  const spine1 = spine.children.find((c) => /Spine/.test(c.name));
+  top.traverse((b) => {
+    if (b === spine) { b.name = 'Spine'; return; } if (b === spine1) { b.name = 'Spine2'; return; }
+    let base = b.name.replace(/^bip_?/, '').replace(/\d{3}$/, (m) => (i > 0 ? '' : m));
+    if (b === top) { b.name = 'PZRoot'; return; }
+    b.name = MAP[base] ?? 'PZ_' + base;
+  });
+  // 발가락은 번호 붙는 방식이 모델마다 달라 위계로
+  for (const S of ['Left', 'Right']) { const f = top.getObjectByName(`${S}Foot`); const t = f?.children.find((c) => c.isBone); if (t) t.name = `${S}ToeBase`; }
+  log.push([name, body.geometry.index ? body.geometry.index.count / 3 : body.geometry.attributes.position.count / 3, parts.length]);
+});
+window.log = log;
+for (const m of skinned) for (const k of Object.keys(m.geometry.attributes)) if (!['position', 'uv', 'skinIndex', 'skinWeight'].includes(k)) m.geometry.deleteAttribute(k);
+const glb = await new GLTFExporter().parseAsync(out, { binary: true, onlyVisible: false });
+const bytes = new Uint8Array(glb); let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+window.result = btoa(s);
+</script></body></html>
