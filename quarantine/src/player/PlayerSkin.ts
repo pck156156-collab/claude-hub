@@ -6,7 +6,7 @@
  * - 팔 · 다리: 모델 자신의 뼈 길이로 2관절 IK (손은 손잡이로, 발은 발목 위치로, 팔꿈치 · 무릎 방향은 리그를 따름)
  */
 import * as THREE from 'three';
-import { J, MEN_RAG, Ragdoll } from '../enemies/Ragdoll';
+import { J, MEN_RAG, Ragdoll, RagSpec, ZOMBIE_RAG } from '../enemies/Ragdoll';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 /** 절차적 리그가 매 프레임 넘겨주는 관절 (월드 좌표 · 회전) */
@@ -46,8 +46,58 @@ export interface AnimInput {
   dead: boolean;
 }
 
-/** 다리 그룹 뼈 (나머지는 상체) */
-const LEG_BONES = new Set(['Body', 'UpperLegL', 'LowerLegL', 'FootL', 'UpperLegR', 'LowerLegR', 'FootR']);
+/** 손 하나의 뼈: 쇄골 · 손가락(손가락마다 뿌리 → 끝 마디) · 엄지 마디 · 손끝 방향 기준 뼈(가운데 손가락 뿌리) */
+interface HandSpec {
+  clav: string; fingers: string[][]; thumb: string[]; base: string;
+  /** 손바닥 가로 방향 [엄지 쪽 뿌리, 새끼 쪽 뿌리] (없으면 엄지 위치로) */
+  across?: [string, string];
+}
+
+/** 모델 뼈대 이름 · 성질 */
+export interface SkinRig {
+  root: string;
+  torso: string;
+  head: string;
+  arm: [[string, string, string], [string, string, string]];
+  leg: [[string, string, string], [string, string, string]];
+  hand: [HandSpec, HandSpec];
+  /** 손가락 마디별 굽힘 (rad, 뿌리부터) */
+  curl: number[];
+  /** 다리 그룹 뼈 (나머지는 상체) */
+  legBones: ReadonlySet<string>;
+  rag: RagSpec;
+  /** 텍스처 모델 (아니면 정점 색: 피부 · 옷 · 바지) · 모자 · 배낭을 붙임 */
+  textured: boolean;
+  gear: boolean;
+  /** 이 체형이 든 총의 총구 - 기본 총구 (옆 · 높이 · 앞, m). 소총 동작 사격 자세에서 잰 평균 */
+  muzzleAdjust: [number, number, number];
+}
+
+/** Quaternius Animated Men (정점 색 · 손가락 한 덩어리 · IK 발) */
+export const MEN_SKIN: SkinRig = {
+  root: 'Body', torso: 'Torso', head: 'Head',
+  arm: [['UpperArmL', 'LowerArmL', 'PalmL'], ['UpperArmR', 'LowerArmR', 'PalmR']],
+  leg: [['UpperLegL', 'LowerLegL', 'FootL'], ['UpperLegR', 'LowerLegR', 'FootR']],
+  hand: (['L', 'R'] as const).map((s) => ({ clav: `Shoulder${s}`, fingers: [[`Fingers${s}`]], thumb: [`Thumb1${s}`], base: `Fingers${s}` })) as [HandSpec, HandSpec],
+  curl: [1.5],
+  legBones: new Set(['Body', 'UpperLegL', 'LowerLegL', 'FootL', 'UpperLegR', 'LowerLegR', 'FootR']),
+  rag: MEN_RAG, textured: false, gear: true, muzzleAdjust: [0, 0, 0],
+};
+
+/** Mixamo 표준 뼈대 (접두어 없는 이름 · 손가락 4개 × 3마디) */
+export const MIXAMO_SKIN: SkinRig = {
+  root: 'Hips', torso: 'Spine2', head: 'Head',
+  arm: [['LeftArm', 'LeftForeArm', 'LeftHand'], ['RightArm', 'RightForeArm', 'RightHand']],
+  leg: [['LeftUpLeg', 'LeftLeg', 'LeftFoot'], ['RightUpLeg', 'RightLeg', 'RightFoot']],
+  hand: (['Left', 'Right'] as const).map((S) => ({
+    clav: `${S}Shoulder`, base: `${S}HandMiddle1`, across: [`${S}HandIndex1`, `${S}HandPinky1`],
+    fingers: ['Index', 'Middle', 'Ring', 'Pinky'].map((f) => [1, 2, 3].map((k) => `${S}Hand${f}${k}`)),
+    thumb: [1, 2, 3].map((k) => `${S}HandThumb${k}`),
+  })) as [HandSpec, HandSpec],
+  curl: [0.85, 1.0, 0.6],
+  legBones: new Set(['Hips', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase', 'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase']),
+  rag: ZOMBIE_RAG, textured: true, gear: false, muzzleAdjust: [-0.15, -0.08, -0.19],
+};
 /** 동작별 원본 이동 속도 (m/s, 제자리로 바꾸기 전) */
 const CLIP_SPEED: Record<string, number> = {
   run: 3.24, run2: 4.34, walkFire: 2.09, walkFire2: 1.58, runFire: 4.86,
@@ -57,13 +107,15 @@ const CLIP_SPEED: Record<string, number> = {
 const ONCE = /^(raise|stop|runStop|backRunStop|backWalkStop|turn)/;
 
 /** 손 하나: 손바닥 · 손가락 · 엄지 · 쇄골 뼈와 휴식 자세 기준 */
+interface Joint { o: THREE.Object3D; rest: THREE.Quaternion }
 interface Hand {
   palm: THREE.Object3D;
+  /** 손가락 뿌리 (손끝 방향 기준) */
   fingers: THREE.Object3D;
-  thumb: THREE.Object3D;
+  /** 손가락 마디 줄 · 엄지 마디 줄 */
+  chains: Joint[][];
+  thumbs: Joint[];
   clav: THREE.Object3D;
-  restFingers: THREE.Quaternion;
-  restThumb: THREE.Quaternion;
   restClav: THREE.Quaternion;
   /** 휴식 자세 손 기준틀 (손끝 방향 · 손바닥 방향) → 회전 */
   restBasisInv: THREE.Quaternion;
@@ -80,8 +132,7 @@ const GRIP_FRAME = {
   left: [new THREE.Vector3(-0.75, 0, 0.66).normalize(), new THREE.Vector3(0, 1, 0)],
   leftPistol: [new THREE.Vector3(-0.2, 0.1, 1).normalize(), new THREE.Vector3(-1, 0, 0)],
 } as const;
-/** 손가락 · 엄지 굽힘 (rad) */
-const CURL = 1.5;
+/** 엄지 굽힘 (rad) */
 const THUMB_CURL = 0.7;
 
 /** 정점 색 영역 (ZombieModels 템플릿과 같은 값) */
@@ -91,11 +142,6 @@ interface SkinTemplate {
   fixed: Float32Array;
 }
 
-const B = {
-  root: 'Body', torso: 'Torso', head: 'Head',
-  arm: [['UpperArmL', 'LowerArmL', 'PalmL'], ['UpperArmR', 'LowerArmR', 'PalmR']],
-  leg: [['UpperLegL', 'LowerLegL', 'FootL'], ['UpperLegR', 'LowerLegR', 'FootR']],
-} as const;
 
 interface Limb {
   a: THREE.Object3D;
@@ -203,11 +249,18 @@ export class PlayerSkin {
    * @param rigHip 리그의 엉덩이 관절 높이
    * @param rigAnkle 리그의 서 있을 때 발목 높이
    */
-  constructor(tpl: SkinTemplate, colors: { skin: number; shirt: number; pants: number }, height: number, rigHip: number, rigAnkle: number) {
+  constructor(tpl: SkinTemplate, colors: { skin: number; shirt: number; pants: number }, height: number, rigHip: number, rigAnkle: number, readonly rig: SkinRig = MEN_SKIN) {
     this.holder.name = 'player-skin';
+    const B = rig;
     const model = cloneSkinned(tpl.root);
     let mesh!: THREE.SkinnedMesh;
     model.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) mesh = o as THREE.SkinnedMesh; });
+    if (rig.textured) {
+      // 텍스처 모델: 모델 재질 그대로 (복제)
+      const m = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
+      this.material = m.clone();
+      mesh.material = this.material;
+    } else {
     // 정점 색: 피부 · 옷 · 바지 + 고정색 (머리카락 · 신발 등)
     const src = mesh.geometry;
     const g = new THREE.BufferGeometry();
@@ -227,6 +280,7 @@ export class PlayerSkin {
     mesh.geometry = g;
     this.material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0 });
     mesh.material = this.material;
+    }
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
@@ -270,17 +324,18 @@ export class PlayerSkin {
     };
     for (const names of B.arm) this.arms.push(limb(names));
     // 손: 휴식 자세에서 손끝 방향(손바닥 → 손가락) · 손바닥 방향(엄지와 손끝으로 구함)
-    (['L', 'R'] as const).forEach((sd, i) => {
-      const palm = get(`Palm${sd}`), fingers = get(`Fingers${sd}`), thumb = get(`Thumb1${sd}`), clav = get(`Shoulder${sd}`);
+    B.hand.forEach((hs, i) => {
+      const palm = this.arms[i].c, fingers = get(hs.base), thumb = get(hs.thumb[0]), clav = get(hs.clav);
+      const joint = (n: string): Joint => { const o = get(n); return { o, rest: o.quaternion.clone() }; };
       const pp = palm.getWorldPosition(new THREE.Vector3());
       const f0 = fingers.getWorldPosition(new THREE.Vector3()).sub(pp);
       const palmLen = f0.length();
       f0.normalize();
-      const t = thumb.getWorldPosition(new THREE.Vector3()).sub(pp);
+      const t = hs.across ? get(hs.across[0]).getWorldPosition(new THREE.Vector3()).sub(get(hs.across[1]).getWorldPosition(_d)) : thumb.getWorldPosition(new THREE.Vector3()).sub(pp);
       const n0 = new THREE.Vector3().crossVectors(f0, t).multiplyScalar(i === 0 ? 1 : -1).normalize();
       this.hands.push({
-        palm, fingers, thumb, clav, palmLen,
-        restFingers: fingers.quaternion.clone(), restThumb: thumb.quaternion.clone(), restClav: clav.quaternion.clone(),
+        palm, fingers, clav, palmLen,
+        chains: hs.fingers.map((c) => c.map(joint)), thumbs: hs.thumb.map(joint), restClav: clav.quaternion.clone(),
         restBasisInv: basisQ(f0, n0, new THREE.Quaternion()).invert(),
       });
     });
@@ -289,9 +344,10 @@ export class PlayerSkin {
     this.restFootY = Math.min(this.legs[0].c.getWorldPosition(_a).y, this.legs[1].c.getWorldPosition(_b).y);
     this.restBodyP.copy(this.root.position);
     model.traverse((o) => { if ((o as THREE.Bone).isBone) this.restAll.push({ o, p: o.position.clone(), q: o.quaternion.clone() }); });
-    this.rag = Ragdoll.create(model, MEN_RAG);
+    this.rag = Ragdoll.create(model, B.rag);
 
-    this.addGear();
+    if (B.gear) this.addGear();
+    this.addHolsters();
   }
 
   /** 소총 동작 연결. 다리 · 상체를 따로 섞을 수 있게 동작마다 둘로 나눈다 */
@@ -301,7 +357,7 @@ export class PlayerSkin {
     const names = new Set<string>();
     for (const c of clips) {
       for (const leg of [true, false]) {
-        const tracks = c.tracks.filter((t) => LEG_BONES.has(t.name.slice(0, t.name.lastIndexOf('.'))) === leg);
+        const tracks = c.tracks.filter((t) => this.rig.legBones.has(t.name.slice(0, t.name.lastIndexOf('.'))) === leg);
         const sub = new THREE.AnimationClip(`${c.name}:${leg ? 'L' : 'U'}`, c.duration, tracks);
         if (!tracks.length) continue;
         const a = this.mixer.clipAction(sub);
@@ -315,7 +371,7 @@ export class PlayerSkin {
     }
     for (const n of names) {
       const bone = this.model.getObjectByName(n);
-      if (bone) this.tracked.push({ bone, leg: LEG_BONES.has(n), restQ: bone.quaternion.clone(), procQ: new THREE.Quaternion() });
+      if (bone) this.tracked.push({ bone, leg: this.rig.legBones.has(n), restQ: bone.quaternion.clone(), procQ: new THREE.Quaternion() });
     }
   }
 
@@ -399,18 +455,28 @@ export class PlayerSkin {
       this.reach(this.arms[i], H, _t);
       this.handGap[i] = this.solve(this.arms[i], _t, p.elbow[i]);
       // 손 방향
-      H.fingers.quaternion.copy(H.restFingers);
-      H.thumb.quaternion.copy(H.restThumb);
+      for (const c of H.chains) for (const j of c) j.o.quaternion.copy(j.rest);
+      for (const j of H.thumbs) j.o.quaternion.copy(j.rest);
       if (w <= 0.001) { H.palm.updateMatrixWorld(true); continue; }
       H.palm.getWorldQuaternion(_q2);
       basisQ(f1, n1, _q).multiply(H.restBasisInv).multiply(this.arms[i].restQC);
       setWorld(H.palm, _q2.slerp(_q, w), null);
       // 손가락 · 엄지 굽힘: 손끝을 손바닥 쪽으로
       const axis = _g3.crossVectors(f1, n1).normalize();
-      H.fingers.getWorldQuaternion(_q2);
-      setWorld(H.fingers, _q.setFromAxisAngle(axis, CURL * w).multiply(_q2), null);
-      H.thumb.getWorldQuaternion(_q2);
-      setWorld(H.thumb, _q.setFromAxisAngle(f1, THUMB_CURL * w * (i === 0 ? 1 : -1)).multiply(_q2), null);
+      const curl = this.rig.curl;
+      for (const c of H.chains) {
+        // 마디마다 차례로 (부모가 굽은 뒤 자식을 더 굽힘)
+        for (let k = 0; k < c.length; k++) {
+          c[k].o.getWorldQuaternion(_q2);
+          setWorld(c[k].o, _q.setFromAxisAngle(axis, (curl[k] ?? 0) * w).multiply(_q2), null);
+        }
+      }
+      H.thumbs[0].o.getWorldQuaternion(_q2);
+      setWorld(H.thumbs[0].o, _q.setFromAxisAngle(f1, THUMB_CURL * w * (i === 0 ? 1 : -1)).multiply(_q2), null);
+      for (let k = 1; k < H.thumbs.length; k++) {
+        H.thumbs[k].o.getWorldQuaternion(_q2);
+        setWorld(H.thumbs[k].o, _q.setFromAxisAngle(axis, 0.35 * w).multiply(_q2), null);
+      }
     }
   }
 
@@ -632,6 +698,42 @@ export class PlayerSkin {
     L.b.getWorldQuaternion(_q);
     _q.multiply(_pq.copy(L.restQB).invert());
     return out.addScaledVector(_c.copy(L.restDirB).applyQuaternion(_q), L.len2);
+  }
+
+  // ── 근접 무기 거는 자리 (모델 몸에 붙어 같이 움직임)
+
+  /** 칼: 오른 허벅지 바깥 · 마체테: 왼 허리 · 방망이 · 도끼: 등 (손잡이 끝 위치 · 방향, 휴식 자세 몸 기준) */
+  private readonly holsters = new Map<string, THREE.Object3D>();
+
+  holster(id: string): THREE.Object3D | null { return this.holsters.get(id) ?? null; }
+
+  private addHolsters(): void {
+    const get = (n: string) => this.model.getObjectByName(n)!;
+    const R = this.rig;
+    this.holder.updateMatrixWorld(true);
+    const hipL = get(R.leg[0][0]).getWorldPosition(new THREE.Vector3());
+    const hipR = get(R.leg[1][0]).getWorldPosition(new THREE.Vector3());
+    const kneeR = get(R.leg[1][1]).getWorldPosition(new THREE.Vector3());
+    const chest = this.torso.getWorldPosition(new THREE.Vector3());
+    const hw = Math.abs(hipL.x - hipR.x);
+    // 몸 두께 추정: 엉덩이 관절 간격 기준
+    const spots: [string, THREE.Object3D, THREE.Vector3, THREE.Euler][] = [
+      // 칼: 허벅지 바깥에 칼집, 손잡이 위 · 날 아래 (살짝 앞으로)
+      ['knife', get(R.leg[1][0]), hipR.clone().lerp(kneeR, 0.22).add(new THREE.Vector3(-hw * 0.62, 0.06, 0.01)), new THREE.Euler(Math.PI + 0.12, 0, -0.08)],
+      // 마체테: 왼 허리 옆, 날은 아래 뒤로
+      ['machete', this.root, hipL.clone().add(new THREE.Vector3(hw * 0.75, 0.1, -0.05)), new THREE.Euler(Math.PI - 0.25, 0, 0.1)],
+      // 방망이 · 도끼: 등에 비스듬히 (손잡이 끝이 위)
+      ['bat', this.torso, chest.clone().add(new THREE.Vector3(-0.07, 0.2, -hw * 1.0)), new THREE.Euler(-0.08, 0, 2.78)],
+      ['axe', this.torso, chest.clone().add(new THREE.Vector3(0.07, 0.2, -hw * 1.0)), new THREE.Euler(-0.08, 0, -2.78)],
+    ];
+    for (const [id, bone, pos, rot] of spots) {
+      const o = new THREE.Object3D();
+      o.name = `holster-${id}`;
+      _m.copy(bone.matrixWorld).invert().multiply(new THREE.Matrix4().compose(pos, new THREE.Quaternion().setFromEuler(rot), new THREE.Vector3(1, 1, 1)));
+      _m.decompose(o.position, o.quaternion, o.scale);
+      bone.add(o);
+      this.holsters.set(id, o);
+    }
   }
 
   // ── 장비: 모자 · 배낭 (뼈에 붙임)

@@ -277,7 +277,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       return { h0, fell, after: { rag: g.model.ragdolling, head: +head().y.toFixed(2) } };
     });
     rec('S11', '주인공 사망 래그돌: 맞은 방향으로 쓰러져 바닥에 누움 · 총은 손에 붙어 떨어짐 · 다시 시작하면 선 자세',
-      r.h0 > 1.4 && r.fell.rag && r.fell.state === 'gameover' && r.fell.head < 0.35 && r.fell.dx > 0.3 && r.fell.gunY < 0.5 && !r.after.rag && r.after.head > 1.4 && errs.length === 0,
+      r.h0 > 1.2 && r.fell.rag && r.fell.state === 'gameover' && r.fell.head < 0.35 && r.fell.dx > 0.3 && r.fell.gunY < 0.5 && !r.after.rag && r.after.head > 1.2 && Math.abs(r.after.head - r.h0) < 0.05 && errs.length === 0,
       `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();

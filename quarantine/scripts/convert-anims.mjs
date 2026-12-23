@@ -1,5 +1,6 @@
 // Mixamo 소총 애니메이션(FBX) → 주인공(Quaternius Animated Men) 뼈대용 동작 GLB
-// 사용: node scripts/convert-anims.mjs <프로젝트 루트> <FBX 폴더> <men.glb> <출력 GLB>
+// 사용: node scripts/convert-anims.mjs <프로젝트 루트> <FBX 폴더> <주인공 GLB> <출력 GLB> [men|survivor]
+//   men: Quaternius Animated Men (긴소매) · survivor: Mixamo 뼈대 주인공 (뼈 이름 접두어 없음)
 // - 원본 캐릭터 메시는 버리고 동작만 옮긴다 (Mixamo 원본 파일은 저장소에 넣지 않음)
 // - 휴식 자세 차이(Mixamo T 자세 ↔ 주인공 A 자세)는 뼈 방향(Y 축)을 맞추는 보정 회전으로 처리
 // - 루트 이동(앞으로 걸어가는 거리)은 지우고 제자리 동작으로 만든다
@@ -15,8 +16,9 @@ const { GLTFExporter } = await import(pathToFileURL(root + '/node_modules/three/
 console.warn = () => {};
 const buf = (f) => { const b = readFileSync(f); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
 
+const RIG = process.argv[6] ?? 'men';
 /** 주인공 뼈 ← Mixamo 뼈 (부모가 먼저 오도록) */
-const MAP = [
+const MEN_MAP = [
   ['Body', 'Hips'], ['Hips', 'Hips'], ['Abdomen', 'Spine'], ['Torso', 'Spine2'], ['Neck', 'Neck'], ['Head', 'Head'],
   ...['L', 'R'].flatMap((s) => {
     const S = s === 'L' ? 'Left' : 'Right';
@@ -25,6 +27,13 @@ const MAP = [
       [`UpperLeg${s}`, `${S}UpLeg`], [`LowerLeg${s}`, `${S}Leg`], [`Foot${s}`, `${S}Foot`]];
   }),
 ];
+const SURV_MAP = [
+  ['Hips', 'Hips'], ['Spine', 'Spine'], ['Spine1', 'Spine1'], ['Spine2', 'Spine2'], ['Neck', 'Neck'], ['Head', 'Head'],
+  ...['Left', 'Right'].flatMap((S) => ['Shoulder', 'Arm', 'ForeArm', 'Hand', 'UpLeg', 'Leg', 'Foot', 'ToeBase'].map((b) => [S + b, S + b])),
+];
+const MAP = RIG === 'survivor' ? SURV_MAP : MEN_MAP;
+/** 몸 위치를 싣는 뼈 */
+const ROOTB = RIG === 'survivor' ? 'Hips' : 'Body';
 /** 게임 이름 ← [원본 파일, 자르기('stop' 멈추는 부분 · 'turn' 제자리 돌기) 또는 null, 쓰는 부분('L' 다리 · 'U' 상체), 좌우 뒤집기] */
 const CLIPS = {
   idle: ['Rifle Idle', null, 'LU'], run: ['Rifle Run', null, 'LU'], run2: ['Rifle Run (1)', null, 'L'], walkFire: ['Shoot Rifle', null, 'L'],
@@ -37,7 +46,9 @@ const CLIPS = {
   turnL: ['Rifle Turn', 'turn', 'L'], turnR: ['Rifle Turn', 'turn', 'L', true],
   runStop: ['Rifle Run To Stop', 'stop', 'LU'], backRunStop: ['Rifle Backward Run To Stop', 'stop', 'LU'], backWalkStop: ['Rifle Backward Walk To Stop', 'stop', 'LU'],
 };
-const LEG = new Set(['Body', 'UpperLegL', 'LowerLegL', 'FootL', 'UpperLegR', 'LowerLegR', 'FootR']);
+const LEG = RIG === 'survivor'
+  ? new Set(['Hips', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase', 'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase'])
+  : new Set(['Body', 'UpperLegL', 'LowerLegL', 'FootL', 'UpperLegR', 'LowerLegR', 'FootR']);
 const swapLR = (n) => n.replace(/^Left/, '\0').replace(/^Right/, 'Left').replace(/^\0/, 'Right');
 const mirQ = (q) => new T.Quaternion(q.x, -q.y, -q.z, q.w);
 const FPS = 20;
@@ -45,14 +56,14 @@ const FPS = 20;
 // ── 주인공 뼈대 (휴식 자세)
 const men = await new GLTFLoader().parseAsync(buf(menGlb), '');
 // 게임과 같은 템플릿(긴소매)의 뼈대. 게임(ZombieModels)처럼 뼈 이름의 _숫자 꼬리를 뗀다
-const menRoot = men.scene.getObjectByName('Model_Male_LongSleeve');
-menRoot.traverse((o) => { if (!o.isMesh && o !== menRoot) o.name = o.name.replace(/_\d+$/, ''); });
+const menRoot = RIG === 'survivor' ? men.scene : men.scene.getObjectByName('Model_Male_LongSleeve');
+if (RIG !== 'survivor') menRoot.traverse((o) => { if (!o.isMesh && o !== menRoot) o.name = o.name.replace(/_\d+$/, ''); });
 men.scene.updateMatrixWorld(true);
 const mb = (n) => { const o = menRoot.getObjectByName(n); if (!o) throw new Error('뼈 없음 ' + n); return o; };
 const restMen = new Map();
 for (const [m] of MAP) { const o = mb(m); restMen.set(m, { q: o.getWorldQuaternion(new T.Quaternion()), p: o.getWorldPosition(new T.Vector3()), lq: o.quaternion.clone(), lp: o.position.clone() }); }
 const yAxis = (q) => new T.Vector3(0, 1, 0).applyQuaternion(q);
-const menHip = restMen.get('Body').p.y;
+const menHip = restMen.get(ROOTB).p.y;
 
 const files = readdirSync(dir).filter((f) => f.endsWith('.fbx'));
 const clips = [];
@@ -152,13 +163,13 @@ for (const [name, [file, cut, parts, mirror]] of Object.entries(CLIPS)) {
     else if (loop) hp.addScaledVector(new T.Vector3().subVectors(pEnd, pStart), -(t - t0) / (t1 - t0)).sub(new T.Vector3(pStart.x - restSrc.get('Hips').p.x, 0, pStart.z - restSrc.get('Hips').p.z));
     else { const e = new T.Vector3().subVectors(pEnd, restSrc.get('Hips').p); hp.x -= e.x; hp.z -= e.z; }
     hp.multiplyScalar(ratio);
-    const body = mb('Body');
-    const bw = restMen.get('Body').p.clone().add(hp);
+    const body = mb(ROOTB);
+    const bw = restMen.get(ROOTB).p.clone().add(hp);
     body.parent.worldToLocal(bw);
     bodyP.set([bw.x, bw.y, bw.z], i * 3);
   }
   const keep = (m) => parts.includes(LEG.has(m) ? 'L' : 'U');
-  const tracks = keep('Body') ? [new T.VectorKeyframeTrack('Body.position', times, bodyP)] : [];
+  const tracks = keep(ROOTB) ? [new T.VectorKeyframeTrack(`${ROOTB}.position`, times, bodyP)] : [];
   for (const [m] of MAP) if (keep(m)) tracks.push(new T.QuaternionKeyframeTrack(`${m}.quaternion`, times, qv.get(m)));
   const c = new T.AnimationClip(name, times[n - 1], tracks);
   clips.push(c);

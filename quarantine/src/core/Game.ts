@@ -7,6 +7,7 @@ import { Effects } from '../effects/Effects';
 import { Player } from '../player/Player';
 import { PlayerController } from '../player/PlayerController';
 import { PlayerModel } from '../player/PlayerModel';
+import { MIXAMO_SKIN } from '../player/PlayerSkin';
 import { Zombie, ZombieState } from '../enemies/Zombie';
 import { ZombieManager } from '../enemies/ZombieManager';
 import { ZombieRenderer } from '../enemies/ZombieRenderer';
@@ -223,10 +224,14 @@ export class Game {
     this.model.ragCollide = this.zombieModels.collide;
     // 모델 파일을 불러오면 주인공도 3D 모델(긴소매 옷)로
     void this.zombieModels.load().then(() => {
-      const tpl = this.zombieModels.menTemplate(1);
+      const hero = this.zombieModels.heroTpl;
+      const tpl = hero ?? this.zombieModels.menTemplate(1);
       if (!tpl) return;
       this.model.setGunModels((id) => this.zombieModels.gunMesh(id));
-      try { this.model.setSkin(tpl); this.model.setSkinClips(this.zombieModels.playerClips); } catch (err) { console.warn('주인공 모델을 붙이지 못해 기본 모델로 표시합니다:', err); }
+      try {
+        if (hero) { this.model.setSkin(hero, MIXAMO_SKIN); this.model.setSkinClips(this.zombieModels.heroClips); }
+        else { this.model.setSkin(tpl); this.model.setSkinClips(this.zombieModels.playerClips); }
+      } catch (err) { console.warn('주인공 모델을 붙이지 못해 기본 모델로 표시합니다:', err); }
       this.model.setSkinEnabled(this.zombieModels.enabled);
       if (this.state !== 'playing') this.renderFrame(0, 1);
     });
@@ -377,6 +382,7 @@ export class Game {
         // 이동 중 퍼짐: 기본 이동 속도 대비 현재 속도
         this.shooter.moveRatio = this.player.speed / PLAYER_CONFIG.moveSpeed;
         this.player.muzzleZOffset = GUNS[this.weapons.currentId].holdZ + this.model.gunShift(this.weapons.currentId);
+        this.model.muzzleAdjust(this.player.muzzleAdjust);
         this.weapons.update(step, this.controller.fire, this.melee.busy);
         // 근접 방향: 몸 중심 → 조준점 (총구 보정 각도를 쓰면 바로 앞 적을 놓칠 수 있음)
         this.melee.step(step, { x: this.player.position.x, z: this.player.position.z, yaw: this.melee.facingYaw ?? this.player.bodyAimYaw });

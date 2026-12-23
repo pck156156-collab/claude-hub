@@ -174,6 +174,7 @@ npm run android:apk
 | [Capacitor](https://capacitorjs.com/) 8 (core · android · app · haptics · splash-screen) | Android 앱 포장 · 뒤로 가기 · 진동 (앱 · 번들에 포함) | MIT |
 | [Quaternius](https://quaternius.com/) "Zombie" · "Animated Men Characters" | 좀비 · 주인공 3D 모델 · 애니메이션 (`src/assets/models/`, 원본 FBX 를 `scripts/convert-models.mjs` 로 줄인 GLB) | CC0 1.0 (퍼블릭 도메인) |
 | [Mixamo](https://www.mixamo.com/) (Adobe) 이동 · 소총 동작 | 주인공 대기 · 8방향 달리기 · 뒤로 걷기 · 사격 · 총 올리기 · 멈춤 · 제자리 돌기 동작 (`src/assets/models/player-anims.glb`, 사용자가 받은 FBX 를 `scripts/convert-anims.mjs` 로 주인공 뼈대에 옮긴 동작 데이터만 포함, 원본 FBX 는 넣지 않음) | Mixamo 이용 약관 (게임 안 사용 가능, 원본 파일 재배포 불가) |
+| Survivor 주인공 모델 (사용자 제공, Mixamo 뼈대 포함) | 주인공 몸 · 텍스처. Blender 로 면 수를 줄이고 눈을 합쳐 GLB 로 (scripts/hero-rig) |
 | BlindHunter 보스 모델 (사용자 제공, 상업적 이용 가능) | 보스 모델 · 텍스처. 뼈대는 Blender 자동 가중치로 직접 넣음 |
 | [Mixamo](https://www.mixamo.com/) (Adobe) 좀비 동작 (사용자 제공 Scary Zombie Pack) | 보스 대기 · 걷기 · 달리기 · 휘두르기 · 붙잡기 · 포효 동작. 원본 FBX 는 넣지 않고 옮긴 동작 데이터만 포함 |
 | [Quaternius](https://quaternius.com/) "Ultimate Gun Pack" | 주인공 총 5종 3D 모델 (`src/assets/models/guns.glb`, 원본 OBJ 를 `scripts/convert-guns.mjs` 로 변환) | CC0 1.0 (퍼블릭 도메인) |

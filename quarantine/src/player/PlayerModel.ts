@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { EFFECTS_CONFIG, PLAYER_CONFIG, WEAPON_CONFIG } from '../config/GameConfig';
 import { clamp, damp, wrapAngle } from '../core/random';
 import { GUNS, GunId, MELEE, MeleeId, MeleeStyle } from '../weapons/WeaponData';
-import { AnimInput, PlayerSkin, RigPose } from './PlayerSkin';
+import { AnimInput, PlayerSkin, RigPose, SkinRig } from './PlayerSkin';
 
 /** 애니메이션에 필요한 상태 (게임 로직 → 시각 계층, 한 방향) */
 export interface PlayerVisualState {
@@ -96,6 +96,9 @@ export class PlayerModel {
   private readonly gun = new THREE.Group();
   private readonly gunModels = {} as Record<GunId, GunModel>;
   private readonly meleeModels = {} as Record<MeleeId, MeleeModel>;
+  /** 이번 프레임 근접 무기를 허리 · 등에 걸었는지 (3D 모델이면 모델 몸에 맞춰 옮김) */
+  private holstered = true;
+  private readonly holsterM = new THREE.Matrix4();
   private shownGun: GunId = 'ar12';
   private shownMelee: MeleeId = 'knife';
   private gunMag!: THREE.Mesh;
@@ -441,14 +444,20 @@ export class PlayerModel {
   }
 
   /** 3D 모델 붙이기 (모델 파일을 불러온 뒤 호출). null 이면 떼어냄 */
-  setSkin(tpl: ConstructorParameters<typeof PlayerSkin>[0] | null): void {
+  setSkin(tpl: ConstructorParameters<typeof PlayerSkin>[0] | null, rig?: SkinRig): void {
     this.skin?.dispose();
     this.skin = null;
     if (tpl) {
-      this.skin = new PlayerSkin(tpl, { skin: COLORS.skin, shirt: COLORS.jacket, pants: COLORS.pants }, 1.8, HIP_H - 0.04, HIP_H - 0.04 - THIGH - SHIN);
+      this.skin = new PlayerSkin(tpl, { skin: COLORS.skin, shirt: COLORS.jacket, pants: COLORS.pants }, 1.8, HIP_H - 0.04, HIP_H - 0.04 - THIGH - SHIN, rig);
       this.root.add(this.skin.holder);
     }
     this.setSkinEnabled(this.skinOn);
+  }
+
+  /** 3D 모델 체형에 따른 총구 보정 (모델을 끄면 0) */
+  muzzleAdjust(out: THREE.Vector3): THREE.Vector3 {
+    const r = this.skin && this.skinOn ? this.skin.rig.muzzleAdjust : null;
+    return r ? out.set(r[0], r[1], r[2]) : out.set(0, 0, 0);
   }
 
   /** 3D 총 모델 붙이기 (모델 파일을 불러온 뒤 호출) */
@@ -687,6 +696,7 @@ export class PlayerModel {
     const grip = this.gunPoint(gm.grip.x, gm.grip.y, gm.grip.z, this.v1);
     this.solveArm(right, this.shoulder(-1, this.kShoulder), grip, -1);
     const mm = this.meleeModels[this.shownMelee];
+    this.holstered = false;
     if (meleePose !== null) {
       // 왼손이 근접 무기를 쥐고 경로를 따라 휘두름. 무기는 실제 손 위치에 붙인다
       const handPos = this.solveArm(left, this.shoulder(1, this.kShoulder), this.kMeleeHand, 1);
@@ -701,6 +711,7 @@ export class PlayerModel {
       }
       mm.group.position.copy(mm.holsterPos);
       mm.group.rotation.copy(mm.holsterRot);
+      this.holstered = true;
     }
     if (ragdoll) { this.driveRagdoll(dt, s.aimYaw); return; }
     if (this.skin && this.skinOn) {
@@ -715,6 +726,15 @@ export class PlayerModel {
       // 재장전 · 근접 · 교체 · 권총은 직접 만든 팔 동작
       A.override = Math.min(1, Math.max(this.reloadBlend * 1.3, this.meleeBlend, dip, this.shownGun === 'p9' ? 1 : 0));
       this.driveSkin();
+      // 근접 무기 거는 자리: 모델 몸(허벅지 · 허리 · 등)에 붙은 자리로
+      const spot = this.holstered ? this.skin.holster(this.shownMelee) : null;
+      if (spot) {
+        const g = this.meleeModels[this.shownMelee].group;
+        spot.updateMatrixWorld(true);
+        this.upper.updateMatrixWorld(true);
+        this.holsterM.copy(this.upper.matrixWorld).invert().multiply(spot.matrixWorld);
+        this.holsterM.decompose(g.position, g.quaternion, g.scale);
+      }
     }
   }
 
@@ -786,7 +806,8 @@ export class PlayerModel {
       this.gun.updateMatrix();
       this.gun.updateMatrixWorld(true);
       this.upper.localToWorld(this.gunPoint(gm.grip.x, gm.grip.y, gm.grip.z, P.hand[1]));
-      this.upper.localToWorld(this.gunPoint(gm.support.x, gm.support.y, gm.support.z, P.hand[0]));
+      // 왼손: 동작 가중치만큼만 총 받침으로 (근접 · 재장전으로 넘어가는 중에는 직접 만든 손 위치 쪽)
+      P.hand[0].lerp(this.upper.localToWorld(this.gunPoint(gm.support.x, gm.support.y, gm.support.z, this.v4)), w);
       this.gun.getWorldQuaternion(P.gunQ);
       for (let i = 0; i < 2; i++) P.elbow[i].lerp(skin.clipElbow[i], w);
     }

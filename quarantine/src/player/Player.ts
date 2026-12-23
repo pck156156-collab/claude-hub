@@ -88,6 +88,8 @@ export class Player {
 
   /** 들고 있는 총에 따른 총구 앞뒤 보정 (짧은 총은 몸 쪽으로 당겨 잡음) */
   muzzleZOffset = 0;
+  /** 3D 모델 체형에 따른 총구 보정 (옆 x · 높이 y · 앞 z, m): 모델이 든 총의 총구와 총알 시작점을 맞춤 */
+  readonly muzzleAdjust = new THREE.Vector3();
 
   /** 마지막으로 받은 실제 피해 (감소 적용 후) */
   lastDamage = 0;
@@ -175,7 +177,7 @@ export class Player {
       this.aimDistance = d;
       if (d > 0.05) this.bodyAimYaw = Math.atan2(dx, dz);
       if (d > c.minAimDistance) {
-        const o = WEAPON_CONFIG.muzzleOffset.x;
+        const o = WEAPON_CONFIG.muzzleOffset.x + this.muzzleAdjust.x;
         const target = Math.atan2(dx, dz) - Math.asin(Math.min(0.99, o / d));
         const k = c.aimTurnSharpness > 0 ? damp(c.aimTurnSharpness, dt) : 1;
         this.aimYaw = wrapAngle(this.aimYaw + wrapAngle(target - this.aimYaw) * k);
@@ -196,8 +198,9 @@ export class Player {
     const m = WEAPON_CONFIG.muzzleOffset;
     const s = Math.sin(this.aimYaw);
     const c = Math.cos(this.aimYaw);
-    const mz = m.z + this.muzzleZOffset;
-    outPos.set(this.position.x + m.x * c + mz * s, m.y, this.position.z - m.x * s + mz * c);
+    const mz = m.z + this.muzzleZOffset + this.muzzleAdjust.z;
+    const mx = m.x + this.muzzleAdjust.x;
+    outPos.set(this.position.x + mx * c + mz * s, m.y + this.muzzleAdjust.y, this.position.z - mx * s + mz * c);
     outDir.set(s, 0, c);
   }
 
