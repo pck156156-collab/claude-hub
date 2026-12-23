@@ -17,6 +17,7 @@ import { EnemyKind } from '../config/GameConfig';
 import { clamp, wrapAngle } from '../core/random';
 import { ELITE_CONFIG } from './EnemyData';
 import { Zombie, ZombieState } from './Zombie';
+import { J, MEN_RAG, Ragdoll, ZOMBIE_RAG } from './Ragdoll';
 
 /** 모델로 그리는 종류 */
 const MODELED: ReadonlySet<EnemyKind> = new Set<EnemyKind>(['walker', 'runner', 'spitter', 'exploder', 'tank']);
@@ -59,6 +60,11 @@ interface Inst {
   spine: THREE.Object3D | null;
   neck: THREE.Object3D | null;
   extras: THREE.Mesh[];
+  /** 사망 시 래그돌 (뼈를 못 찾으면 null → 기존 넘어짐) · 지금 래그돌 중인지 */
+  rag: Ragdoll | null;
+  ragOn: boolean;
+  /** 래그돌이 바꾼 뼈를 재사용 전에 되돌릴 원래 자세 */
+  rest: { o: THREE.Object3D; p: THREE.Vector3; q: THREE.Quaternion }[];
   extraMat: THREE.MeshBasicMaterial | null;
   bellyMat: THREE.MeshStandardMaterial | null;
 }
@@ -66,6 +72,8 @@ interface Inst {
 export class ZombieModels {
   ready = false;
   failed = false;
+  /** 래그돌 점을 장애물 밖으로 밀어냄 (y: 점 높이) */
+  collide: ((p: { x: number; z: number }, r: number, y: number) => void) | null = null;
   /** 끄면 모든 좀비를 이전(절차적) 모델로 그린다 */
   enabled = true;
   private zombie: Template | null = null;
@@ -158,6 +166,10 @@ export class ZombieModels {
     inst.cur = null;
     inst.curName = '';
     inst.mixer.stopAllAction();
+    if (inst.ragOn) {
+      for (const b of inst.rest) { b.o.position.copy(b.p); b.o.quaternion.copy(b.q); }
+      inst.ragOn = false;
+    }
     inst.pivot.rotation.set(0, 0, 0);
     inst.pivot.position.set(0, 0, 0);
     // 옷 · 피부색 (종류별 팔레트에서 좀비마다 고정 선택)
@@ -211,7 +223,10 @@ export class ZombieModels {
     const mixer = new THREE.AnimationMixer(root);
     const actions = new Map<string, THREE.AnimationAction>();
     for (const [name, clip] of tpl.clips) actions.set(name, mixer.clipAction(clip));
+    const rest: Inst['rest'] = [];
+    root.traverse((o) => { if ((o as THREE.Bone).isBone) rest.push({ o, p: o.position.clone(), q: o.quaternion.clone() }); });
     return {
+      rag: Ragdoll.create(root, men ? MEN_RAG : ZOMBIE_RAG), ragOn: false, rest,
       zid: -1, men, holder, pivot, mesh, mixer, actions, cur: null, curName: '', tpl, colors, paintKey: '',
       skin: new THREE.Color(), shirt: new THREE.Color(), pants: new THREE.Color(), hit: 0,
       spine: root.getObjectByName(men ? 'Abdomen' : 'Spine1') ?? null,
@@ -246,6 +261,7 @@ export class ZombieModels {
     const s = z.stats;
     const ap = s.appearance;
     const H = HEIGHT * ap.scale;
+    if (!z.alive && inst.rag) { this.ragdoll(inst, inst.rag, z, dt, H); return; }
     const pos = this.v.lerpVectors(z.prevPosition, z.position, alpha);
     const yaw = z.prevYaw + wrapAngle(z.yaw - z.prevYaw) * alpha;
     inst.holder.position.set(pos.x, 0, pos.z);
@@ -308,6 +324,34 @@ export class ZombieModels {
     this.placeExtras(inst, z, H);
   }
 
+  /** 사망: 마지막 자세에서 래그돌로 넘어진다 (맞은 방향으로 밀리고 바닥에서 멈춤) */
+  private ragdoll(inst: Inst, rag: Ragdoll, z: Zombie, dt: number, H: number): void {
+    if (!inst.ragOn) {
+      inst.holder.updateMatrixWorld(true);
+      const yaw = inst.holder.rotation.y;
+      const fx = Math.sin(yaw), fz = Math.cos(yaw);
+      let dx = z.lastHit.x, dz = z.lastHit.z;
+      const dl = Math.hypot(dx, dz);
+      if (dl < 1e-3) { dx = -fx; dz = -fz; } else { dx /= dl; dz /= dl; }
+      const speed = 2 + Math.min(z.lastHit.force, 10) * 0.32;
+      const seed = z.variant * 78.233;
+      rag.start((j, out) => {
+        const w = j === J.Top ? 1.2 : j <= J.RHa ? (j === J.Hips ? 0.5 : 1) : j === J.LHip || j === J.RHip ? 0.4 : j === J.LKn || j === J.RKn ? 0.15 : 0;
+        const rnd = (k: number) => ((Math.sin(j * 12.9898 + k * 4.1 + seed) * 43758.5453) % 1);
+        out.set(dx * speed * w + rnd(1) * 0.6 * w, (j <= J.RHa && j !== J.Hips ? 0.7 : 0.2) * w, dz * speed * w + rnd(2) * 0.6 * w);
+        // 달리던 힘: 앞으로 쏠림
+        const run = Math.min(z.moveSpeed, 5) * 0.3 * (w > 0 ? 1 : 0);
+        return out.set(out.x + fx * run, out.y, out.z + fz * run);
+      }, H);
+      inst.ragOn = true;
+    }
+    rag.step(dt, this.collide ?? undefined);
+    const sink = z.sinking ? clamp((z.deadTime - z.stats.corpseTime) / 1.2, 0, 1) * 0.6 : 0;
+    rag.apply(sink);
+    this.paint(inst, z);
+    this.placeExtras(inst, z, H);
+  }
+
   private play(inst: Inst, name: string, ts: number, fade: number, z: Zombie): void {
     const next = inst.actions.get(name);
     if (!next) return;
@@ -364,7 +408,7 @@ export class ZombieModels {
     this.fwd.set(0, 0, 1).applyQuaternion(inst.holder.quaternion);
     this.side.set(1, 0, 0).applyQuaternion(inst.holder.quaternion);
     // 쓰러진 몸에서는 부위 숨김 (몸과 따로 놀지 않게)
-    const down = !z.alive && !inst.men && z.deadTime > 0.15;
+    const down = !z.alive && (inst.ragOn || (!inst.men && z.deadTime > 0.15));
     let gi = 0;
     for (const e of inst.extras) {
       e.visible = inst.holder.visible && !down;

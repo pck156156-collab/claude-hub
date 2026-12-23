@@ -239,17 +239,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const T = P.constructor;
       for (const z of zs) if (z.stats.kind !== 'exploder') z.takeDamage({ damage: 1e6, point: z.position.clone(), direction: new T(0, 0, -1), sourceId: 'test', attackId: 77 });
       for (let i = 0; i < 30; i++) g.advance(1 / 60, i % 10 === 0);
-      const dead = zs.map(clip);
+      const dead = zs.map((z) => (z.alive ? 'alive' : M['live'].get(z.id)?.ragOn ? 'rag' : 'norag'));
       const before = M.count;
       g.restart(); g.stop(); for (let i = 0; i < 3; i++) g.advance(1 / 60, true);
       const afterRestart = M.count;
       const z2 = g.zombies.spawnKind('walker', P.x, P.z - 8); z2.state = 'chase'; z2.stateTime = 9;
       for (let i = 0; i < 5; i++) g.advance(1 / 60, true);
       const pooled = M['pool'].zombie.length;
-      return { ready: M.ready, moving, dead, before, afterRestart, reused: M.count, pooled };
+      const reusedRag = [...M['live'].values()].some((i) => i.ragOn);
+      return { ready: M.ready, moving, dead, before, afterRestart, reused: M.count, pooled, reusedRag };
     });
-    rec('S10', '좀비 3D 모델: 불러오기(단일 HTML 내장) · 종류별 이동 동작(스피터는 침 뱉기) · 사망(러너 쓰러짐 동작) · 다시 시작 후 정리 · 풀 재사용',
-      r.ready && r.moving.every((c, i) => /Zombie(Run|Walk)|Man_(Run|Walk)/.test(c) || (i === 2 && c === 'ZombieBite')) && /Man_Death/.test(r.dead[1]) && r.before === 5 && r.afterRestart === 0 && r.reused === 1 && r.pooled >= 3 && errs.length === 0,
+    rec('S10', '좀비 3D 모델: 불러오기(단일 HTML 내장) · 종류별 이동 동작(스피터는 침 뱉기) · 사망 시 래그돌(재사용 시 자세 복구) · 다시 시작 후 정리 · 풀 재사용',
+      r.ready && r.moving.every((c, i) => /Zombie(Run|Walk)|Man_(Run|Walk)/.test(c) || (i === 2 && c === 'ZombieBite')) && r.dead.join() === 'rag,rag,rag,alive,rag' && !r.reusedRag && r.before === 5 && r.afterRestart === 0 && r.reused === 1 && r.pooled >= 3 && errs.length === 0,
       `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();

@@ -150,6 +150,8 @@ export class Zombie implements Damageable {
   flash = 0;
   /** 피격 반동 (애니메이션용, 맞은 방향 로컬) */
   hitKick = 0;
+  /** 마지막으로 맞은 방향 · 세기 (쓰러지는 방향 연출) */
+  readonly lastHit = { x: 0, z: 0, force: 0 };
   /** 외형 변화용 시드 */
   variant = 0;
   /** 사망 후 경과 시간 */
@@ -232,6 +234,7 @@ export class Zombie implements Damageable {
     this.lastAttackLanded = false;
     this.flash = 0;
     this.hitKick = 0;
+    this.lastHit.x = this.lastHit.z = this.lastHit.force = 0;
     this.variant = Math.random();
     this.deadTime = 0;
     this.sinking = false;
@@ -287,6 +290,9 @@ export class Zombie implements Damageable {
     this.hitKick = Math.max(this.hitKick, Math.min(2, 0.7 + (hit.knockback ?? this.stats.knockback) * 0.2) * (1 - resistK * 0.7));
     const resist = Math.min(1, Math.max(0, this.stats.knockbackResistance ?? 0));
     const k = (hit.knockback ?? this.stats.knockback) * (1 - resist);
+    this.lastHit.x = hit.direction.x;
+    this.lastHit.z = hit.direction.z;
+    this.lastHit.force = k;
     this.knockX += hit.direction.x * k;
     this.knockZ += hit.direction.z * k;
     if (this.health <= 0) {

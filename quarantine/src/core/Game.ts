@@ -216,6 +216,9 @@ export class Game {
     // 주소 뒤 ?models=off 또는 설정에서 끄면 이전 모델로
     this.zombieModels.enabled = this.settings.models3d && !/[?&]models=off\b/.test(location.search);
     this.zombieRenderer.modeled = (z) => this.zombieModels.handles(z);
+    const push = { hit: false, nx: 0, nz: 0 };
+    // 쓰러지는 몸이 차 · 벽 속으로 들어가지 않게 (낮은 점만)
+    this.zombieModels.collide = (p, r, y) => { if (y < 1.1) this.collision.resolveCircle(p, r, push); };
     void this.zombieModels.load();
     this.enemyShots = new EnemyProjectiles(this.scene, this.world.collision, this.player);
     this.telegraphs = new EnemyTelegraphs(this.scene);
