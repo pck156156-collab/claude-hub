@@ -71,6 +71,11 @@ const FOREARM = 0.33;
 /** 상체 기준 소총 위치: 총구 = muzzleOffset 이 되도록 맞춘다 */
 const MUZ = WEAPON_CONFIG.muzzleOffset;
 const GUN_TIP_Z = 0.72;
+/**
+ * 권총 조준 자세 (양손 앞으로 쭉): 조준할 때 권총을 이만큼 옮긴다 (상체 좌표, +x 캐릭터 왼쪽 = 몸 가운데 쪽, +y 위, +z 앞).
+ * 총알 시작점도 같이 옮겨 총구에서 나가게 한다 (muzzleAdjust)
+ */
+const PISTOL_AIM = new THREE.Vector3(0.1, 0.09, 0.18);
 const GUN_POS = new THREE.Vector3(MUZ.x, MUZ.y - HIP_H, MUZ.z - GUN_TIP_Z);
 /** 상체 회전 (조준 자세에서 왼쪽 어깨가 앞으로) */
 const CHEST_TWIST = -0.35;
@@ -483,8 +488,12 @@ export class PlayerModel {
   /** 3D 모델 체형에 따른 총구 보정 (모델을 끄면 0) */
   muzzleAdjust(out: THREE.Vector3): THREE.Vector3 {
     const r = this.skin && this.skinOn ? this.skin.rig.muzzleAdjust : null;
-    return r ? out.set(r[0], r[1], r[2]) : out.set(0, 0, 0);
+    if (r) out.set(r[0], r[1], r[2]); else out.set(0, 0, 0);
+    // 권총 조준 자세로 앞 · 위 · 가운데로 옮긴 만큼 (총구 좌표와 같은 축: GUN_POS = MUZ 기준)
+    return out.addScaledVector(PISTOL_AIM, this.pistolAim);
   }
+  /** 권총 조준 자세 정도 0~1 */
+  private pistolAim = 0;
 
   /** 3D 총 모델 붙이기 (모델 파일을 불러온 뒤 호출) */
   setGunModels(get: (id: GunId) => THREE.Mesh | null): void {
@@ -692,10 +701,13 @@ export class PlayerModel {
     const low = Math.max(1 - this.aimBlend, this.meleeBlend);
     const rw = this.reloadBlend * envelope(rp, 0.12, 0.88);
     const mb = this.meleeBlend;
+    // 권총 조준: 몸 가운데 · 어깨 높이로 앞으로 쭉 (두 팔을 뻗어 감싸 쥠)
+    this.pistolAim = this.shownGun === 'p9' ? this.aimBlend * (1 - mb) * (1 - dip) * (1 - rw) : 0;
+    const pa = this.pistolAim;
     this.gun.position.set(
-      GUN_POS.x + low * 0.04 + rw * 0.05 - mb * 0.06,
-      GUN_POS.y - low * 0.1 - rw * 0.06 - dip * 0.28 - mb * 0.08,
-      GUN_POS.z + GUNS[this.shownGun].holdZ + this.gunModels[this.shownGun].shift - this.recoil - low * 0.05 - rw * 0.08 - dip * 0.15 - mb * 0.12,
+      GUN_POS.x + low * 0.04 + rw * 0.05 - mb * 0.06 + pa * PISTOL_AIM.x,
+      GUN_POS.y - low * 0.1 - rw * 0.06 - dip * 0.28 - mb * 0.08 + pa * PISTOL_AIM.y,
+      GUN_POS.z + GUNS[this.shownGun].holdZ + this.gunModels[this.shownGun].shift - this.recoil - low * 0.05 - rw * 0.08 - dip * 0.15 - mb * 0.12 + pa * PISTOL_AIM.z,
     );
     this.gun.rotation.set(low * 0.55 - this.recoil * 1.1 - rw * 0.2 + dip * 0.9 + mb * 0.3, low * 0.25 + rw * 0.1 + mb * 0.3, rw * 0.55 + dip * 0.4);
     let chestYaw = CHEST_TWIST * (0.55 + 0.45 * this.aimBlend);
