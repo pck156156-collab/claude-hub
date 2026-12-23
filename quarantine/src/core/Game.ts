@@ -50,6 +50,10 @@ import { InputManager } from './InputManager';
 import { TouchInput } from './TouchInput';
 import { resolveTouch } from './Platform';
 import { haptic, setHapticsEnabled, setWebHaptics } from './Haptics';
+import { Profile } from '../meta/Profile';
+import { ITEM_BY_ID, SLOTS, armorReduction, type RunReward, type SlotId } from '../meta/Equipment';
+import type { OutfitLooks } from '../player/OutfitRenderer';
+import { EquipUI } from '../ui/EquipUI';
 
 /** levelup: 보상 선택 중 (강화 · 총기 · 근접 무기; 게임 로직 정지, 렌더 · UI 입력만 유지). gameover 가 항상 우선 */
 type State = 'start' | 'playing' | 'paused' | 'levelup' | 'gameover' | 'error';
@@ -172,6 +176,15 @@ export class Game {
   get critHits(): number { return this.combat.stats.crits; }
   /** 개인 최고 기록 (localStorage) */
   readonly records = new Records();
+  /** 영구 프로필: 크레딧 · 장비 · 보급 상자 (기존 최고 웨이브를 처음 한 번 옮겨 옴) */
+  readonly profile = new Profile(undefined, this.records.maxWave());
+  /** 이번 판 고유 id (정산하면 비움 → 같은 판 중복 지급 없음) */
+  private runId = '';
+  private bossKills = 0;
+  private lastReward: RunReward | null = null;
+  /** 상점 착용 미리보기 (실제 장비 · 방어력과 무관). null = 실제 장비 */
+  private preview: Partial<Record<SlotId, string | null>> | null = null;
+  private equipUI!: EquipUI;
   /** 첫 판이 시작되었는지 (시작 화면에서 처음 누를 때만 판을 새로 시작) */
   private runStarted = false;
   private lastRun: { run: RecordSet; result: RecordResult; victory: boolean } | null = null;
@@ -267,6 +280,11 @@ export class Game {
     this.world.updateShadow(this.player.position);
     this.ui.showScreen('start');
     this.refreshMenu();
+    this.equipUI = new EquipUI(this.profile, (p) => this.setPreview(p));
+    this.ui.onTab = (t) => this.equipUI.setTab(t);
+    this.ui.onShop = () => { this.goToMenu(); this.ui.showMenuView(); this.ui.showTab('shop'); };
+    this.applyOutfit();
+    this.profile.onChange(() => this.applyOutfit());
     this.renderFrame(0, 1);
     // 맵 미리보기: 첫 화면을 그린 뒤 (각 맵을 임시로 만들어 충돌 배치를 그림 → 바로 정리)
     window.setTimeout(() => this.buildPreviews(), 60);
@@ -411,6 +429,7 @@ export class Game {
           this.ui.showGameOver(this.lastRun.run, this.lastRun.result, {
             level: this.experience.levels.level, upgrades: this.upgrades.ownedCount, weapons: this.loadoutText(), mainWeapon: this.mainWeapon(),
             victory: this.lastRun.victory, map: this.world.def.title, mode: this.rules.label, best: this.records.best,
+            reward: this.lastReward, bosses: this.bossKills, wavesDone: this.wavesDone(this.lastRun.victory), credits: this.profile.credits,
           });
         }
       }
@@ -436,11 +455,20 @@ export class Game {
       this.records.setCombo(this.world.def.id, this.rules.mode.id, this.rules.difficultyId);
       this.player.health = Math.round(this.player.maxHealth * this.rules.startHealth);
       this.waves.reset(); // 웨이브 1 알림 + 난이도 적용
+      // 장비: 미리보기를 끝내고 실제 착용 장비로 · 방어력 적용 · 판 id
+      this.preview = null;
+      this.applyOutfit();
+      this.player.armorReduction = armorReduction(this.profile.defense());
+      this.runId = `${Date.now().toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`;
+      this.bossKills = 0;
+      this.lastReward = null;
     }
   }
 
   /** 다시 시작: 페이지 새로고침 없이 이번 판 상태를 모두 초기화 */
   restart(): void {
+    // 판 중간에 다시 시작: 그때까지 번 크레딧 정산 (이미 정산했으면 무시)
+    if (this.runStarted) this.settleRun(false);
     // 강화 · 경험치 먼저 초기화 → 기본 능력치(최대 체력 100 등) 복원 뒤 부활
     this.levelUp.hide();
     this.rewards.clear();
@@ -995,6 +1023,7 @@ export class Game {
       // 결과 확정 (시간은 이 순간 멈춤) + 최고 기록 저장
       const run: RecordSet = { time: this.waves.time, wave: this.waves.wave, kills: this.zombies.kills, level: this.experience.levels.level };
       this.lastRun = { run, result: this.records.submit(run), victory: false };
+      this.settleRun(false);
       this.rewards.clear();
       this.levelUp.hide();
       this.ui.hideWaveBanner();
@@ -1208,6 +1237,8 @@ export class Game {
   /** 메인 메뉴로 (일시정지 · 결과 화면에서). 판 상태를 정리하고 시작 화면 표시 */
   goToMenu(): void {
     if (this.state === 'start') return;
+    // 판 중간에 메뉴로 나가도 그때까지 번 크레딧은 정산 (이미 정산한 판이면 무시)
+    if (this.runStarted) this.settleRun(false);
     this.levelUp.hide();
     this.rewards.clear();
     this.zombies.reset();
@@ -1233,6 +1264,42 @@ export class Game {
     this.renderFrame(0, 1);
   }
 
+  // ── 장비 · 크레딧
+
+  /** 완료한 웨이브 수: 지금 웨이브는 진행 중이므로 빼고, 승리면 마지막 웨이브까지 */
+  private wavesDone(victory: boolean): number {
+    return Math.max(0, victory ? this.waves.wave : this.waves.wave - 1);
+  }
+
+  /** 판 정산 (사망 · 승리 · 메뉴로 나가기 · 다시 시작). 판 id 로 한 번만 지급 */
+  private settleRun(victory: boolean): void {
+    if (!this.runId) return;
+    const id = this.runId;
+    this.runId = '';
+    const r = this.profile.settleRun(id, { kills: this.zombies.kills, waves: this.wavesDone(victory), bosses: this.bossKills, time: this.waves.time }, this.waves.wave);
+    if (r) this.lastReward = r;
+  }
+
+  /** 장비 id → 외형 */
+  private looksOf(eq: Partial<Record<SlotId, string | null>>): OutfitLooks {
+    const out: OutfitLooks = {};
+    for (const s of SLOTS) { const id = eq[s]; const it = id ? ITEM_BY_ID[id] : undefined; if (it && it.slot === s) out[s] = it.look; }
+    return out;
+  }
+
+  /** 주인공 외형 = 실제 착용 장비 (+ 상점 미리보기가 있으면 그 위에 덮어씀) */
+  applyOutfit(): void {
+    const eq = { ...this.profile.data.equipped, ...(this.preview ?? {}) };
+    this.model.setOutfit(this.looksOf(eq));
+    if (this.state === 'start') this.renderFrame(0, 1);
+  }
+
+  /** 상점 착용 미리보기: 실제 장비 · 방어력은 바뀌지 않는다. null 이면 해제 */
+  setPreview(p: Partial<Record<SlotId, string | null>> | null): void {
+    this.preview = p;
+    this.applyOutfit();
+  }
+
   /** 메뉴 표시 갱신 (선택한 맵 · 모드 · 난이도 · 그 조합 최고 기록) */
   refreshMenu(): void {
     const rules = resolveRules(this.settings.mode, this.settings.difficulty);
@@ -1250,6 +1317,7 @@ export class Game {
     this.levelUp.hide();
     const run: RecordSet = { time: this.waves.time, wave: this.waves.wave, kills: this.zombies.kills, level: this.experience.levels.level };
     this.lastRun = { run, result: this.records.submit(run, true), victory: true };
+    this.settleRun(true);
     this.gameOverDelay = 2.2;
     this.ui.hideWaveBanner();
     this.ui.showAlert('MISSION COMPLETE', L(`${this.world.def.title} · 최종 보스 처치`, `${this.world.def.title} · Final boss defeated`), 'defeat');
@@ -1315,6 +1383,7 @@ export class Game {
 
   /** 보스 처치 보상: 경험치(결정으로 이미 떨어짐) + 체력 회복(최대 체력까지) + 알림 + 확장 훅 */
   private rewardBoss(z: Zombie): void {
+    this.bossKills++;
     this.audio.bossDeath();
     const healed = this.player.heal(BOSS_REWARD.heal * this.rules.bossHealMul);
     const reward: BossReward = { xp: z.stats.xp, heal: healed, items: [...BOSS_REWARD.items] };
@@ -1397,12 +1466,16 @@ export class Game {
       this.gameCamera.update(dt, pos, Math.sin(yaw), Math.cos(yaw), strength);
     }
     this.model.showMarker = this.state !== 'start';
+    if (this.state !== 'start') this.world.setShowcase(0);
     if (this.state === 'start') {
       this.menuTime += dt;
       // 타이틀은 로고 오른쪽, 메인 메뉴는 메뉴 판 오른쪽 가장자리에 캐릭터가 오도록
       const portrait = this.gameCamera.framing.portrait;
       // 세로 화면: 로고 · 메뉴는 위, 캐릭터는 화면 아래쪽
-      this.gameCamera.cinematic(pos, yaw, this.menuTime, portrait ? 0 : this.ui.inMenuView ? 2.1 : 1.55, portrait ? 2.2 : 1.2);
+      const stage = this.equipUI?.stageRect;
+      this.world.setShowcase(stage && this.ui.inMenuView ? 1 : 0);
+      if (stage && this.ui.inMenuView) this.gameCamera.showcase(pos, yaw + this.equipUI.stageYaw, this.menuTime, stage, this.renderer.domElement.getBoundingClientRect(), this.equipUI.stageZoom);
+      else this.gameCamera.cinematic(pos, yaw, this.menuTime, portrait ? 0 : this.ui.inMenuView ? 2.1 : 1.55, portrait ? 2.2 : 1.2);
     }
     this.gameCamera.updateOcclusion(dt > 0 ? dt : 1, pos, this.world.occluders);
     this.world.updateShadow(this.gameCamera.focus);

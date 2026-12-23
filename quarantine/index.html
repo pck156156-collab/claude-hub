@@ -131,6 +131,9 @@
             <div class="nav-logo"><b>QUARANTINE</b><small data-version></small></div>
             <nav class="nav-list" aria-label="메인 메뉴" data-en-aria="Main menu">
               <button type="button" class="nav-item" data-tab="play" aria-pressed="true"><b data-en="Play">게임 시작</b><small data-en="Choose a zone and deploy">지역을 골라 출격</small></button>
+              <button type="button" class="nav-item" data-tab="shop" aria-pressed="false"><b data-en="Gear Shop">장비 상점</b><small data-en="Buy gear with credits">크레딧으로 장비 구매</small></button>
+              <button type="button" class="nav-item" data-tab="gear" aria-pressed="false"><b data-en="Equipment">장비 관리</b><small data-en="Equip and check defense">착용 · 방어력 확인</small></button>
+              <button type="button" class="nav-item" data-tab="crate" aria-pressed="false"><b data-en="Supply Crate">특수 보급 상자</b><small data-en="Epic · Legendary gear">영웅 · 전설 장비</small></button>
               <button type="button" class="nav-item" data-tab="settings" aria-pressed="false"><b data-en="Settings">설정</b><small data-en="Language · graphics · sound">언어 · 그래픽 · 사운드</small></button>
               <button type="button" class="nav-item" data-tab="howto" aria-pressed="false"><b data-en="How to Play">조작법</b><small data-en="Controls and the infected">조작과 감염체</small></button>
               <button type="button" class="nav-item" data-tab="credits" aria-pressed="false"><b data-en="Credits">크레딧</b><small data-en="Assets and licenses">에셋 · 라이선스</small></button>
@@ -139,6 +142,42 @@
           </aside>
 
           <section class="menu-content">
+            <div class="wallet" id="wallet" title="보유 크레딧" data-en-title="Credits"><i aria-hidden="true">CR</i><b id="wallet-credits">0</b></div>
+            <div class="equip-stage" id="equip-stage" hidden>
+              <p class="stage-hint" data-en="Drag to rotate">드래그하여 회전</p>
+              <div class="stage-def" id="stage-def"></div>
+            </div>
+
+            <div class="menu-tab eq-tab" data-panel="shop" hidden>
+              <h2 class="tab-h"><span data-en="Gear Shop">장비 상점</span></h2>
+              <div class="eq-chips" id="shop-filter" role="group" aria-label="부위" data-en-aria="Slot"></div>
+              <div class="eq-list" id="shop-list"></div>
+              <div class="eq-detail" id="shop-detail"></div>
+            </div>
+
+            <div class="menu-tab eq-tab" data-panel="gear" hidden>
+              <h2 class="tab-h"><span data-en="Equipment">장비 관리</span></h2>
+              <div class="eq-slots" id="gear-slots"></div>
+              <h3 class="menu-h" id="gear-slot-h"></h3>
+              <div class="eq-list" id="gear-list"></div>
+            </div>
+
+            <div class="menu-tab eq-tab" data-panel="crate" hidden>
+              <h2 class="tab-h"><span data-en="Special Supply Crate">특수 보급 상자</span></h2>
+              <div class="crate-box">
+                <div class="crate-info">
+                  <p class="crate-price" id="crate-price"></p>
+                  <ul class="crate-odds" id="crate-odds"></ul>
+                  <p class="crate-pity" id="crate-pity"></p>
+                  <p class="crate-note" id="crate-note"></p>
+                </div>
+                <button type="button" class="btn btn-deploy" id="btn-crate" data-en="Open">상자 열기</button>
+              </div>
+              <div class="crate-result" id="crate-result" hidden></div>
+              <h3 class="menu-h" data-en="Possible items">획득 가능 장비</h3>
+              <div class="eq-list compact" id="crate-pool"></div>
+            </div>
+
             <div class="menu-tab" data-panel="play">
               <h2 class="tab-h"><span data-en="Deploy">출격 준비</span></h2>
               <h3 class="menu-h" data-en="Zone">지역</h3>
@@ -299,9 +338,14 @@
             <div><dt data-en="Final level">최종 레벨</dt><dd id="go-level">1</dd></div>
             <div><dt data-en="Upgrades">획득한 강화</dt><dd id="go-upgrades">0종</dd></div>
           </dl>
+          <div class="go-reward" id="go-reward" hidden>
+            <h3 data-en="Credits earned">획득 크레딧</h3>
+            <dl id="go-reward-rows"></dl>
+            <p class="go-balance" id="go-balance"></p>
+          </div>
           <p class="best" id="go-weapons"></p>
           <p class="best" id="go-best">최고 기록 — 생존 00:00 · 웨이브 1 · 처치 0</p>
-          <div class="go-buttons"><button id="btn-restart" type="button" class="btn" data-en="Play again">다시 시작</button><button id="btn-menu" type="button" class="btn btn-ghost" data-en="Main menu">메인 메뉴</button></div>
+          <div class="go-buttons"><button id="btn-restart" type="button" class="btn" data-en="Play again">다시 시작</button><button id="btn-go-shop" type="button" class="btn btn-ghost" data-en="Gear shop">장비 상점</button><button id="btn-menu" type="button" class="btn btn-ghost" data-en="Main menu">메인 메뉴</button></div>
         </div>
       </div>
 

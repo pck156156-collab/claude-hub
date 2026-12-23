@@ -1,3 +1,4 @@
+import type { OutfitLooks } from './OutfitRenderer';
 import * as THREE from 'three';
 import { EFFECTS_CONFIG, PLAYER_CONFIG, WEAPON_CONFIG } from '../config/GameConfig';
 import { clamp, damp, wrapAngle } from '../core/random';
@@ -214,9 +215,9 @@ export class PlayerModel {
     this.upper.add(this.chest);
     this.chest.rotation.y = CHEST_TWIST;
     mesh(box(0.38, 0.5, 0.22), M.jacket, this.chest, 0, 0.3, 0);
-    mesh(box(0.4, 0.34, 0.26), M.vest, this.chest, 0, 0.34, 0.005); // 방탄조끼
-    for (const x of [-0.11, 0, 0.11]) mesh(box(0.09, 0.12, 0.05), M.pack, this.chest, x, 0.26, 0.15); // 조끼 파우치
-    mesh(box(0.32, 0.38, 0.16), M.pack, this.chest, 0, 0.36, -0.19); // 배낭
+    this.basicGear.vest.push(mesh(box(0.4, 0.34, 0.26), M.vest, this.chest, 0, 0.34, 0.005)); // 방탄조끼
+    for (const x of [-0.11, 0, 0.11]) this.basicGear.vest.push(mesh(box(0.09, 0.12, 0.05), M.pack, this.chest, x, 0.26, 0.15)); // 조끼 파우치
+    this.basicGear.pack.push(mesh(box(0.32, 0.38, 0.16), M.pack, this.chest, 0, 0.36, -0.19)); // 배낭
     mesh(box(0.3, 0.1, 0.14), M.strap, this.chest, 0, 0.58, -0.19); // 침낭
     mesh(geo(new THREE.CylinderGeometry(0.055, 0.06, 0.08, 10)), M.skin, this.chest, 0, 0.58, 0); // 목
     this.head.position.set(0, 0.7, 0);
@@ -226,7 +227,7 @@ export class PlayerModel {
     mesh(geo(new THREE.SphereGeometry(0.115, 16, 12)), M.skin, this.head, 0, 0, 0).scale.set(1, 1.1, 1.05);
     const cap = mesh(geo(new THREE.SphereGeometry(0.122, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2)), M.cap, this.head, 0, 0.02, -0.005);
     cap.scale.set(1, 0.85, 1.05);
-    mesh(box(0.2, 0.02, 0.12), M.cap, this.head, 0, 0.035, 0.12); // 모자 챙: 바라보는 방향 표시
+    this.basicGear.cap.push(cap, mesh(box(0.2, 0.02, 0.12), M.cap, this.head, 0, 0.035, 0.12)); // 모자 챙: 바라보는 방향 표시
     mesh(box(0.2, 0.05, 0.03), M.strap, this.head, 0, -0.005, 0.105); // 고글 밴드
     mesh(box(0.08, 0.035, 0.02), M.gunMetal, this.head, 0.045, -0.005, 0.12); // 고글 렌즈
     mesh(box(0.08, 0.035, 0.02), M.gunMetal, this.head, -0.045, -0.005, 0.12);
@@ -452,9 +453,32 @@ export class PlayerModel {
     if (tpl) {
       this.skin = new PlayerSkin(tpl, { skin: COLORS.skin, shirt: COLORS.jacket, pants: COLORS.pants }, 1.8, HIP_H - 0.04, HIP_H - 0.04 - THIGH - SHIN, rig);
       this.root.add(this.skin.holder);
+      this.skin.setOutfit(this.looks);
     }
     this.setSkinEnabled(this.skinOn);
   }
+
+  /** 지금 장비 외형 (3D 모델 · 간이 모델 공통) */
+  private looks: OutfitLooks = {};
+  /** 간이 모델(3D 모델 끔)의 장비 부품: 모자 · 배낭 · 조끼 (보이기만 전환) */
+  private readonly basicGear: { cap: THREE.Object3D[]; pack: THREE.Object3D[]; vest: THREE.Object3D[] } = { cap: [], pack: [], vest: [] };
+
+  /** 장비 외형 적용. 메뉴 · 상점 미리보기 · 장비 관리 · 전투가 모두 이 모델 하나를 쓴다 */
+  setOutfit(looks: OutfitLooks): void {
+    this.looks = looks;
+    this.skin?.setOutfit(looks);
+    this.syncBasicGear();
+  }
+
+  /** 간이 모델 장비 부품: 간이 모델이 보일 때만, 그 부위 장비가 있을 때만 */
+  private syncBasicGear(): void {
+    const basic = !(this.skinOn && this.skin !== null);
+    for (const o of this.basicGear.cap) o.visible = basic && !!this.looks.head;
+    for (const o of this.basicGear.pack) o.visible = basic && !!this.looks.back;
+    for (const o of this.basicGear.vest) o.visible = basic && !!this.looks.armor;
+  }
+  /** 3D 모델에 붙은 장비 부품 수 (테스트). 3D 모델이 없으면 -1 */
+  get outfitParts(): number { return this.skin?.outfitParts ?? -1; }
 
   /** 3D 모델 체형에 따른 총구 보정 (모델을 끄면 0) */
   muzzleAdjust(out: THREE.Vector3): THREE.Vector3 {
@@ -515,6 +539,7 @@ export class PlayerModel {
     const use = on && this.skin !== null;
     if (this.skin) this.skin.holder.visible = use;
     for (const o of this.bodyParts) o.visible = !use;
+    this.syncBasicGear();
   }
 
   /** 3D 모델을 쓰는 중인지 */

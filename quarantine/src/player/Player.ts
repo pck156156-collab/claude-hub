@@ -44,6 +44,8 @@ export class Player {
   moveSpeed: number = PLAYER_CONFIG.moveSpeed;
   /** 받는 피해 감소율 0~1 */
   damageReduction = 0;
+  /** 장비 방어력 피해 감소율 (판 시작 때 착용 장비로 정함, 강화 감소와 곱으로 합침) */
+  armorReduction = 0;
   /** 남은 피격 무적 시간 */
   invulnerable = 0;
   dead = false;
@@ -72,7 +74,7 @@ export class Player {
   receiveAttack(hit: HitInfo): boolean {
     if (this.dead) return false;
     if (this.invulnerable > 0) { this.blockedHits++; return false; }
-    const dmg = hit.damage * (1 - this.damageReduction);
+    const dmg = hit.damage * (1 - this.damageReduction) * (1 - this.armorReduction);
     this.health = Math.max(0, this.health - dmg);
     this.damageTaken += dmg;
     this.lastDamage = dmg;

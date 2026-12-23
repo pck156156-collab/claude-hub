@@ -1,0 +1,217 @@
+/**
+ * 영구 저장 프로필: 크레딧 · 보유 장비 · 착용 장비 · 보급 상자 천장 · 누적 통계 · 정산한 판 기록.
+ *
+ * 저장 방식
+ * - localStorage 키 하나(KEY)에 JSON 한 덩어리로 저장한다. setItem 한 번은 통째로 쓰이거나 실패하므로,
+ *   "크레딧 차감 + 장비 지급" 처럼 함께 바뀌어야 하는 값은 항상 같은 한 번의 저장으로 처리한다 (반쪽 저장 없음).
+ * - 거래 직전에 저장소를 다시 읽어 다른 탭 · 이전 실행의 최신 값 위에서 계산한다.
+ * - 저장에 실패하면(용량 초과 등) 거래를 되돌리고 실패로 알린다. 저장소를 아예 쓸 수 없는 환경이면 이번 실행 동안만 기억한다.
+ * - 판 보상은 판마다 고유 id 로 한 번만 지급한다 (정산한 id 를 함께 저장).
+ * - 기존 저장 데이터(최고 기록 · 설정)는 건드리지 않는다. 프로필이 없으면 새로 만들고 기존 최고 웨이브를 옮겨 온다.
+ * - 로컬 저장 게임이므로 기기 안 데이터 조작을 완전히 막을 수는 없다.
+ */
+import { CRATE, CrateRoll, ITEM_BY_ID, RARITY, RunReward, RunSummary, SLOTS, STARTER_IDS, SlotId, computeReward, rollCrate, totalDefense } from './Equipment';
+
+export const PROFILE_KEY = 'quarantine.profile.v1';
+const VERSION = 1;
+/** 정산한 판 id 를 최근 몇 개까지 기억할지 */
+const SETTLED_KEEP = 40;
+
+export interface ProfileData {
+  v: number;
+  credits: number;
+  owned: string[];
+  equipped: Record<SlotId, string | null>;
+  /** 연속으로 전설이 안 나온 보급 상자 횟수 */
+  pity: number;
+  stats: { totalEarned: number; bestWave: number; plays: number; crates: number };
+  settled: string[];
+}
+
+export type BuyResult = { ok: true } | { ok: false; reason: 'owned' | 'credits' | 'not-for-sale' | 'save' };
+export type CrateResult = { ok: true; roll: CrateRoll; creditsAfter: number } | { ok: false; reason: 'credits' | 'save' };
+
+function fresh(bestWave = 0): ProfileData {
+  const equipped = Object.fromEntries(SLOTS.map((s) => [s, null])) as Record<SlotId, string | null>;
+  for (const id of STARTER_IDS) equipped[ITEM_BY_ID[id].slot] = id;
+  return { v: VERSION, credits: 0, owned: [...STARTER_IDS], equipped, pity: 0, stats: { totalEarned: 0, bestWave, plays: 0, crates: 0 }, settled: [] };
+}
+
+const int = (v: unknown, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : d);
+
+/** 읽은 값 정리 (모르는 장비 id 제거 · 착용은 보유한 같은 슬롯 장비만 · 숫자는 0 이상 정수) */
+export function normalize(raw: unknown, bestWave = 0): ProfileData {
+  const base = fresh(bestWave);
+  if (!raw || typeof raw !== 'object') return base;
+  const r = raw as Partial<ProfileData>;
+  const owned = Array.from(new Set([...(Array.isArray(r.owned) ? r.owned : []), ...STARTER_IDS])).filter((id) => typeof id === 'string' && ITEM_BY_ID[id]);
+  const equipped = { ...base.equipped };
+  if (r.equipped && typeof r.equipped === 'object') {
+    for (const s of SLOTS) {
+      const id = (r.equipped as Record<string, unknown>)[s];
+      equipped[s] = typeof id === 'string' && owned.includes(id) && ITEM_BY_ID[id].slot === s ? id : id === null ? null : base.equipped[s];
+    }
+  }
+  const st = (r.stats ?? {}) as Partial<ProfileData['stats']>;
+  return {
+    v: VERSION,
+    credits: int(r.credits),
+    owned,
+    equipped,
+    pity: Math.min(CRATE.pity, int(r.pity)),
+    stats: { totalEarned: int(st.totalEarned), bestWave: Math.max(int(st.bestWave), bestWave), plays: int(st.plays), crates: int(st.crates) },
+    settled: Array.isArray(r.settled) ? r.settled.filter((x) => typeof x === 'string').slice(-SETTLED_KEEP) : [],
+  };
+}
+
+export class Profile {
+  data: ProfileData;
+  /** 저장소를 쓸 수 없으면 false (이번 실행 동안만 기억) */
+  persistent = true;
+  private readonly listeners = new Set<() => void>();
+
+  constructor(private readonly storage: Storage | null = safeStorage(), private readonly legacyBestWave = 0) {
+    const saved = this.read();
+    this.data = saved ?? fresh(legacyBestWave);
+    // 처음 실행(또는 이전 버전): 시작 장비 · 기존 최고 웨이브로 새 프로필 저장. 기존 기록 · 설정 키는 그대로 둔다
+    if (!saved) this.write(this.data);
+  }
+
+  onChange(f: () => void): () => void {
+    this.listeners.add(f);
+    return () => this.listeners.delete(f);
+  }
+
+  get credits(): number { return this.data.credits; }
+  get pity(): number { return this.data.pity; }
+  owns(id: string): boolean { return this.data.owned.includes(id); }
+  equippedIn(slot: SlotId): string | null { return this.data.equipped[slot]; }
+  isEquipped(id: string): boolean { const it = ITEM_BY_ID[id]; return !!it && this.data.equipped[it.slot] === id; }
+  /** 착용한 장비의 방어력 합 */
+  defense(): number { return totalDefense(this.data.equipped); }
+
+  /** 상점 구매: 크레딧 차감과 보관함 추가를 한 번에 저장 */
+  buy(id: string): BuyResult {
+    const it = ITEM_BY_ID[id];
+    if (!it || RARITY[it.rarity].source !== 'shop' || it.starter) return { ok: false, reason: 'not-for-sale' };
+    return this.commit<BuyResult>((d) => {
+      if (d.owned.includes(id)) return { ok: false, reason: 'owned' };
+      if (d.credits < it.price) return { ok: false, reason: 'credits' };
+      d.credits -= it.price;
+      d.owned.push(id);
+      return { ok: true };
+    });
+  }
+
+  /** 특수 보급 상자: 결과를 먼저 정하고 (차감 · 지급 · 환급 · 천장) 한 번에 저장한 뒤 돌려준다. 연출은 그다음 */
+  openCrate(rng: () => number = Math.random): CrateResult {
+    return this.commit<CrateResult>((d) => {
+      if (d.credits < CRATE.price) return { ok: false, reason: 'credits' };
+      const roll = rollCrate(d.pity, new Set(d.owned), rng);
+      d.credits -= CRATE.price;
+      if (roll.duplicate) d.credits += roll.refund;
+      else d.owned.push(roll.item.id);
+      d.pity = roll.pityAfter;
+      d.stats.crates++;
+      return { ok: true, roll, creditsAfter: d.credits };
+    });
+  }
+
+  /** 착용 (같은 슬롯의 이전 장비는 보관함으로) */
+  equip(id: string): boolean {
+    const it = ITEM_BY_ID[id];
+    if (!it) return false;
+    return this.commit((d) => {
+      if (!d.owned.includes(id)) return false;
+      d.equipped[it.slot] = id;
+      return true;
+    });
+  }
+
+  unequip(slot: SlotId): boolean {
+    return this.commit((d) => { d.equipped[slot] = null; return true; });
+  }
+
+  /**
+   * 판 정산: 같은 runId 는 한 번만 지급. 지급했으면 보상 내역, 이미 정산한 판이면 null.
+   * 통계(누적 크레딧 · 최고 웨이브 · 플레이 횟수)도 같은 저장에서 갱신한다.
+   */
+  settleRun(runId: string, s: RunSummary, reachedWave: number): RunReward | null {
+    return this.commit<RunReward | null>((d) => {
+      if (d.settled.includes(runId)) return null;
+      const r = computeReward(s);
+      d.credits += r.total;
+      d.stats.totalEarned += r.total;
+      d.stats.bestWave = Math.max(d.stats.bestWave, Math.floor(reachedWave));
+      d.stats.plays++;
+      d.settled = [...d.settled, runId].slice(-SETTLED_KEEP);
+      return r;
+    });
+  }
+
+  isSettled(runId: string): boolean { return this.data.settled.includes(runId); }
+
+  // ── 내부
+
+  /** 최신 저장 값 위에서 바꾸고, 바뀐 게 있으면 저장. 저장 실패 시 되돌림 */
+  private commit<T>(f: (d: ProfileData) => T): T {
+    const latest = this.read() ?? this.data;
+    const next = structuredCloneSafe(latest);
+    const before = JSON.stringify(next);
+    const result = f(next);
+    const failed = (result as { ok?: boolean } | null | boolean) === false || (typeof result === 'object' && result !== null && (result as { ok?: boolean }).ok === false);
+    if (failed || JSON.stringify(next) === before) { this.data = latest; return result; }
+    if (!this.write(next)) {
+      this.data = latest;
+      if (typeof result === 'object' && result !== null && 'ok' in (result as object)) return { ok: false, reason: 'save' } as T;
+      return (typeof result === 'boolean' ? false : null) as T;
+    }
+    this.data = next;
+    for (const l of this.listeners) l();
+    return result;
+  }
+
+  private read(): ProfileData | null {
+    if (!this.storage || !this.persistent) return null;
+    try {
+      const s = this.storage.getItem(PROFILE_KEY);
+      return s ? normalize(JSON.parse(s), this.legacyBestWave) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private write(d: ProfileData): boolean {
+    if (!this.storage) { this.persistent = false; return true; }
+    try {
+      this.storage.setItem(PROFILE_KEY, JSON.stringify(d));
+      return true;
+    } catch (err) {
+      // 저장소 자체를 쓸 수 없는 환경(차단)이면 이번 실행 동안만 기억, 용량 초과 등은 실패
+      if (this.persistent && isBlocked(this.storage)) { this.persistent = false; return true; }
+      console.warn('프로필 저장 실패:', err);
+      return false;
+    }
+  }
+}
+
+function structuredCloneSafe(d: ProfileData): ProfileData {
+  return JSON.parse(JSON.stringify(d)) as ProfileData;
+}
+
+function safeStorage(): Storage | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+function isBlocked(s: Storage): boolean {
+  try {
+    s.getItem('__q');
+    return false;
+  } catch {
+    return true;
+  }
+}

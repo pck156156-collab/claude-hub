@@ -1,0 +1,262 @@
+/**
+ * 메인 메뉴의 장비 화면: 장비 상점 · 장비 관리 · 특수 보급 상자 + 보유 크레딧 표시.
+ * 3D 캐릭터는 게임 장면의 주인공 모델을 그대로 쓴다 (Game 이 #equip-stage 영역에 맞춰 카메라를 잡음).
+ * 모든 거래는 Profile 이 한 번의 저장으로 처리하고, 버튼은 처리 중 다시 눌리지 않게 막는다.
+ */
+import { CRATE, CRATE_POOL, ITEMS, ITEM_BY_ID, RARITY, SHOP_ITEMS, SLOTS, armorReduction, itemName, rarityName, slotName, totalDefense, type ItemDef, type SlotId, type CrateRoll } from '../meta/Equipment';
+import type { Profile } from '../meta/Profile';
+import { L, onLangChange } from './i18n';
+
+const $ = (id: string) => document.getElementById(id) as HTMLElement;
+const fmt = (n: number) => Math.floor(n).toLocaleString('en-US');
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+export type EquipTab = 'shop' | 'gear' | 'crate';
+export const EQUIP_TABS: string[] = ['shop', 'gear', 'crate'];
+
+export class EquipUI {
+  /** 사용자가 돌린 캐릭터 방향 (라디안) */
+  stageYaw = 0;
+  /** 확대 (1 = 전신, 클수록 상체 · 머리 쪽으로) — 휠 · 두 손가락 */
+  stageZoom = 1;
+  tab: EquipTab | null = null;
+  private shopSlot: SlotId | 'all' = 'all';
+  private shopSel: string | null = null;
+  private gearSlot: SlotId = 'head';
+  private busy = false;
+  private lastRoll: CrateRoll | null = null;
+  private revealTimer = 0;
+
+  constructor(private readonly profile: Profile, private readonly preview: (p: Partial<Record<SlotId, string | null>> | null) => void) {
+    profile.onChange(() => this.render());
+    onLangChange(() => this.render());
+    this.wireStage();
+    $('btn-crate').addEventListener('click', () => this.openCrate());
+    this.render();
+  }
+
+  /** 메뉴 탭이 바뀔 때 (장비 탭이 아니면 null) */
+  setTab(tab: string | null): void {
+    const t = tab && EQUIP_TABS.includes(tab) ? (tab as EquipTab) : null;
+    if (t !== 'shop') this.clearPreview();
+    this.tab = t;
+    $('equip-stage').hidden = !t;
+    document.getElementById('app')?.classList.toggle('at-equip', !!t);
+    this.render();
+  }
+
+  get stageRect(): DOMRect | null {
+    const el = $('equip-stage');
+    return this.tab && !el.hidden ? el.getBoundingClientRect() : null;
+  }
+
+  render(): void {
+    $('wallet-credits').textContent = fmt(this.profile.credits);
+    this.renderStageDef();
+    if (this.tab === 'shop') this.renderShop();
+    if (this.tab === 'gear') this.renderGear();
+    if (this.tab === 'crate') this.renderCrate();
+  }
+
+  // ── 3D 무대: 드래그 회전 · 방어력
+
+  private wireStage(): void {
+    const el = $('equip-stage');
+    let id = -1, x0 = 0;
+    el.addEventListener('pointerdown', (e) => { id = e.pointerId; x0 = e.clientX; el.setPointerCapture(id); e.preventDefault(); });
+    el.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== id) return;
+      this.stageYaw += (e.clientX - x0) * 0.012;
+      x0 = e.clientX;
+    });
+    const end = (e: PointerEvent) => { if (e.pointerId === id) id = -1; };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('wheel', (e) => { e.preventDefault(); this.stageZoom = Math.min(3, Math.max(1, this.stageZoom * (e.deltaY > 0 ? 0.9 : 1.1))); }, { passive: false });
+    el.addEventListener('dblclick', () => { this.stageZoom = this.stageZoom > 1.5 ? 1 : 2.4; });
+  }
+
+  private renderStageDef(): void {
+    const def = this.profile.defense();
+    const sel = this.tab === 'shop' && this.shopSel ? ITEM_BY_ID[this.shopSel] : null;
+    let html = `<b>${L('방어력', 'Defense')} ${def}</b><span>${L('받는 피해', 'Damage taken')} −${(armorReduction(def) * 100).toFixed(1)}%</span>`;
+    if (sel && !this.profile.isEquipped(sel.id)) {
+      const eq = { ...this.profile.data.equipped, [sel.slot]: sel.id };
+      const d2 = totalDefense(eq);
+      html += `<em>${L('미리보기', 'Preview')}: ${L('방어력', 'Defense')} ${d2} (${d2 - def >= 0 ? '+' : ''}${d2 - def}) · ${L('실제 장비 아님', 'not equipped')}</em>`;
+    }
+    $('stage-def').innerHTML = html;
+  }
+
+  // ── 공통 장비 카드
+
+  private card(it: ItemDef, extra = '', selected = false): string {
+    const r = RARITY[it.rarity];
+    const owned = this.profile.owns(it.id), eq = this.profile.isEquipped(it.id);
+    const status = eq ? `<i class="st eq">${L('착용 중', 'Equipped')}</i>` : owned ? `<i class="st own">${L('보유', 'Owned')}</i>` : '';
+    const temp = it.art !== 'mesh' ? `<i class="st tmp" title="${L('자체 제작 임시 모델', 'In-house temporary model')}">${L('임시 모델', 'Temp model')}</i>` : '';
+    return `<button type="button" class="eq-card${selected ? ' sel' : ''}" data-item="${it.id}" style="--rc:${r.color}">
+      <span class="eq-name">${esc(itemName(it))}</span>
+      <span class="eq-meta"><i class="rar">${rarityName(it.rarity)}</i><i>${slotName(it.slot)}</i><i>${L('방어', 'DEF')} ${it.defense}</i>${status}${temp}</span>${extra}</button>`;
+  }
+
+  // ── 장비 상점
+
+  private renderShop(): void {
+    const chips: (SlotId | 'all')[] = ['all', ...SLOTS];
+    $('shop-filter').innerHTML = chips.map((s) => `<button type="button" class="chip" data-slot="${s}" aria-pressed="${s === this.shopSlot}">${s === 'all' ? L('전체', 'All') : slotName(s)}</button>`).join('');
+    for (const b of $('shop-filter').querySelectorAll<HTMLButtonElement>('.chip')) b.onclick = () => { this.shopSlot = b.dataset.slot as SlotId | 'all'; this.renderShop(); };
+    const list = SHOP_ITEMS.filter((i) => this.shopSlot === 'all' || i.slot === this.shopSlot);
+    $('shop-list').innerHTML = list.map((it) => this.card(it, `<span class="eq-price">${this.profile.owns(it.id) ? '—' : `${fmt(it.price)} CR`}</span>`, it.id === this.shopSel)).join('');
+    for (const b of $('shop-list').querySelectorAll<HTMLButtonElement>('.eq-card')) b.onclick = () => this.selectShop(b.dataset.item!);
+    this.renderShopDetail();
+  }
+
+  private selectShop(id: string): void {
+    this.shopSel = this.shopSel === id ? null : id;
+    // 착용 미리보기: 실제 장비 · 방어력은 바뀌지 않음
+    const it = this.shopSel ? ITEM_BY_ID[this.shopSel] : null;
+    this.preview(it && !this.profile.isEquipped(it.id) ? { [it.slot]: it.id } : null);
+    this.render();
+    if (it) $('shop-detail').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  private clearPreview(): void {
+    if (this.shopSel) { this.shopSel = null; this.preview(null); }
+  }
+
+  private renderShopDetail(): void {
+    const box = $('shop-detail');
+    const it = this.shopSel ? ITEM_BY_ID[this.shopSel] : null;
+    if (!it) { box.innerHTML = `<p class="eq-hint">${L('장비를 고르면 캐릭터가 미리 입어 봅니다.', 'Select an item to try it on.')}</p>`; return; }
+    const owned = this.profile.owns(it.id), eq = this.profile.isEquipped(it.id);
+    const lack = it.price - this.profile.credits;
+    const buy = owned
+      ? (eq ? `<button type="button" class="btn" disabled>${L('착용 중', 'Equipped')}</button>` : `<button type="button" class="btn" data-act="equip">${L('착용', 'Equip')}</button>`)
+      : `<button type="button" class="btn" data-act="buy" ${lack > 0 ? 'disabled' : ''}>${L('구매', 'Buy')} · ${fmt(it.price)} CR</button>`;
+    box.innerHTML = `<div class="eq-detail-in" style="--rc:${RARITY[it.rarity].color}">
+      <p class="eq-dname">${esc(itemName(it))} <i class="rar">${rarityName(it.rarity)}</i></p>
+      <p class="eq-dmeta">${slotName(it.slot)} · ${L('방어력', 'Defense')} ${it.defense} · ${L('가격', 'Price')} ${fmt(it.price)} CR · ${owned ? L('보유 중', 'Owned') : L('미보유', 'Not owned')}${eq ? ' · ' + L('착용 중', 'Equipped') : ''}</p>
+      ${it.art !== 'mesh' ? `<p class="eq-dnote">${L('외형: 자체 제작 임시 3D 모델 (추후 교체 예정)', 'Look: in-house temporary 3D model (to be replaced)')}</p>` : ''}
+      ${!owned && lack > 0 ? `<p class="eq-dwarn">${L(`크레딧이 ${fmt(lack)} 부족합니다`, `${fmt(lack)} more credits needed`)}</p>` : ''}
+      <div class="eq-actions">${buy}<button type="button" class="btn btn-ghost" data-act="clear">${L('미리보기 해제', 'Clear preview')}</button></div>
+      <p class="eq-msg" id="shop-msg" role="status"></p></div>`;
+    const act = (a: string) => box.querySelector<HTMLButtonElement>(`[data-act="${a}"]`);
+    act('clear')!.onclick = () => { this.clearPreview(); this.render(); };
+    const b = act('buy');
+    if (b) b.onclick = () => this.buy(it, b);
+    const e = act('equip');
+    if (e) e.onclick = () => { this.profile.equip(it.id); this.preview(null); };
+  }
+
+  private buy(it: ItemDef, btn: HTMLButtonElement): void {
+    if (this.busy) return;
+    this.busy = true;
+    btn.disabled = true;
+    try {
+      const r = this.profile.buy(it.id);
+      const msg = r.ok ? L(`${itemName(it)} 구매 완료 — 보관함에 추가되었습니다`, `Purchased ${itemName(it)} — added to your inventory`)
+        : r.reason === 'credits' ? L('크레딧이 부족합니다', 'Not enough credits')
+        : r.reason === 'owned' ? L('이미 보유한 장비입니다', 'Already owned')
+        : r.reason === 'save' ? L('저장에 실패해 구매를 취소했습니다', 'Save failed — purchase cancelled') : L('구매할 수 없는 장비입니다', 'Not for sale');
+      this.render();
+      const m = document.getElementById('shop-msg');
+      if (m) { m.textContent = msg; m.classList.toggle('ok', r.ok); }
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  // ── 장비 관리
+
+  private renderGear(): void {
+    $('gear-slots').innerHTML = SLOTS.map((s) => {
+      const id = this.profile.equippedIn(s);
+      const it = id ? ITEM_BY_ID[id] : null;
+      return `<button type="button" class="eq-slot" data-slot="${s}" aria-pressed="${s === this.gearSlot}" style="--rc:${it ? RARITY[it.rarity].color : '#3a3d40'}">
+        <b>${slotName(s)}</b><span>${it ? esc(itemName(it)) : L('없음', 'Empty')}</span><i>${it ? `${L('방어', 'DEF')} ${it.defense}` : '—'}</i></button>`;
+    }).join('');
+    for (const b of $('gear-slots').querySelectorAll<HTMLButtonElement>('.eq-slot')) b.onclick = () => { this.gearSlot = b.dataset.slot as SlotId; this.renderGear(); };
+    $('gear-slot-h').textContent = L(`${slotName(this.gearSlot)} — 보유 장비`, `${slotName(this.gearSlot)} — owned`);
+    const owned = ITEMS.filter((i) => i.slot === this.gearSlot && this.profile.owns(i.id));
+    const cur = this.profile.equippedIn(this.gearSlot);
+    const none = `<button type="button" class="eq-card none${cur === null ? ' sel' : ''}" data-item=""><span class="eq-name">${L('착용 안 함', 'Nothing')}</span><span class="eq-meta"><i>${L('기본 외형', 'Default look')}</i>${cur === null ? `<i class="st eq">${L('착용 중', 'Equipped')}</i>` : ''}</span></button>`;
+    $('gear-list').innerHTML = none + owned.map((it) => this.card(it, '', it.id === cur)).join('') +
+      (owned.length === 0 ? `<p class="eq-hint">${L('이 부위의 보유 장비가 없습니다. 상점이나 보급 상자에서 얻을 수 있습니다.', 'No gear for this slot yet. Get some from the shop or supply crate.')}</p>` : '');
+    for (const b of $('gear-list').querySelectorAll<HTMLButtonElement>('.eq-card')) {
+      b.onclick = () => {
+        if (this.busy) return;
+        this.busy = true;
+        try {
+          // 착용: 이전 장비 해제 → 새 장비 착용 → 저장 → (변경 알림으로) 3D 외형 · 방어력 · 화면 갱신
+          const id = b.dataset.item!;
+          if (id) this.profile.equip(id); else this.profile.unequip(this.gearSlot);
+        } finally { this.busy = false; }
+      };
+    }
+  }
+
+  // ── 특수 보급 상자
+
+  private renderCrate(): void {
+    const p = this.profile;
+    $('crate-price').innerHTML = `${L('1회', '1 pull')} <b>${fmt(CRATE.price)} CR</b> · ${L('보유', 'You have')} ${fmt(p.credits)} CR`;
+    $('crate-odds').innerHTML = (['epic', 'legendary'] as const).map((r) => `<li style="--rc:${RARITY[r].color}"><b>${rarityName(r)}</b> ${(CRATE.odds[r] * 100).toFixed(0)}% · ${L('중복 시', 'duplicate')} +${fmt(CRATE.refund[r])} CR</li>`).join('');
+    const left = CRATE.pity - p.pity;
+    $('crate-pity').innerHTML = left <= 0
+      ? `<b>${L('다음 상자는 전설 확정!', 'Next crate is a guaranteed Legendary!')}</b>`
+      : L(`전설 미획득 <b>${p.pity}</b> / ${CRATE.pity}회 — ${left}회 더 실패하면 그다음은 전설 확정`, `No Legendary for <b>${p.pity}</b> / ${CRATE.pity} — after ${left} more misses the next is guaranteed`);
+    $('crate-note').textContent = L('실제 결제 없음 · 게임에서 번 크레딧으로만 열 수 있습니다. 결과는 연출 전에 먼저 저장됩니다.', 'No real money — opened only with earned credits. Results are saved before the reveal.');
+    const btn = $('btn-crate') as HTMLButtonElement;
+    btn.disabled = this.busy || p.credits < CRATE.price;
+    btn.textContent = p.credits < CRATE.price ? L(`크레딧 부족 (${fmt(CRATE.price - p.credits)})`, `Need ${fmt(CRATE.price - p.credits)} more`) : L('상자 열기', 'Open crate');
+    const pool = [...CRATE_POOL.legendary, ...CRATE_POOL.epic];
+    $('crate-pool').innerHTML = pool.map((it) => this.card(it)).join('');
+    for (const b of $('crate-pool').querySelectorAll<HTMLButtonElement>('.eq-card')) b.onclick = () => { if (this.profile.owns(b.dataset.item!)) this.profile.equip(b.dataset.item!); };
+  }
+
+  private openCrate(): void {
+    if (this.busy) return;
+    this.busy = true;
+    const btn = $('btn-crate') as HTMLButtonElement;
+    btn.disabled = true;
+    // 결과 확정 + 저장이 먼저 (앱이 꺼져도 결과 유지), 연출은 그다음
+    const r = this.profile.openCrate();
+    const box = $('crate-result');
+    if (!r.ok) {
+      this.busy = false;
+      box.hidden = false;
+      box.className = 'crate-result';
+      box.textContent = r.reason === 'credits' ? L('크레딧이 부족합니다', 'Not enough credits') : L('저장에 실패해 상자를 열지 않았습니다 (크레딧 그대로)', 'Save failed — crate not opened (credits kept)');
+      this.render();
+      return;
+    }
+    this.lastRoll = r.roll;
+    box.hidden = false;
+    box.className = 'crate-result opening';
+    box.innerHTML = `<div class="crate-spin">${L('보급 상자 개봉 중…', 'Opening supply crate…')}</div>`;
+    window.clearTimeout(this.revealTimer);
+    this.revealTimer = window.setTimeout(() => this.reveal(), 900);
+  }
+
+  private reveal(): void {
+    const roll = this.lastRoll;
+    this.busy = false;
+    if (!roll) return;
+    const it = roll.item, r = RARITY[it.rarity];
+    const box = $('crate-result');
+    box.className = `crate-result shown ${roll.rarity}`;
+    box.style.setProperty('--rc', r.color);
+    const dup = roll.duplicate
+      ? `<p class="cr-dup">${L(`이미 보유 — ${fmt(roll.refund)} 크레딧 환급`, `Duplicate — refunded ${fmt(roll.refund)} credits`)}</p>`
+      : `<p class="cr-new">NEW · ${L('보관함에 추가', 'Added to inventory')}</p>`;
+    box.innerHTML = `<p class="cr-kick">${rarityName(roll.rarity)}${roll.pityHit ? ' · ' + L('천장 확정', 'Pity') : ''}</p>
+      <p class="cr-name">${esc(itemName(it))}</p>
+      <p class="cr-meta">${slotName(it.slot)} · ${L('방어력', 'Defense')} ${it.defense}</p>${dup}
+      <div class="eq-actions">${!roll.duplicate && !this.profile.isEquipped(it.id) ? `<button type="button" class="btn" data-act="equip">${L('바로 착용', 'Equip now')}</button>` : ''}</div>`;
+    const e = box.querySelector<HTMLButtonElement>('[data-act="equip"]');
+    if (e) e.onclick = () => { this.profile.equip(it.id); e.remove(); };
+    this.render();
+    box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+}

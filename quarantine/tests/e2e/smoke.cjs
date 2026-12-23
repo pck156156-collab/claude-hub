@@ -295,6 +295,71 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await ctx.close();
   }
 
+  // ══ S14. 장비 · 크레딧 · 상점 · 보급 상자: 판 정산(1회만) · 구매(연타 1회) · 미리보기(방어력 불변) · 착용 → 3D 외형 · 방어력 · 피해 감소 · 상자(천장) · 새로고침 유지
+  {
+    const { ctx, p, errs } = await open(b, fileUrl);
+    await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    const r = {};
+    r.fresh = await p.evaluate(() => { const g = window.__game; return { cr: g.profile.credits, head: g.profile.equippedIn('head'), back: g.profile.equippedIn('back'), parts: g.model.outfitParts }; });
+    // 판 정산: 사망 → 결과 화면 보상 · 같은 판 다시 정산해도 그대로
+    await p.evaluate(() => { const g = window.__game; g.startRun(); g.stop(); g.zombies.spawningEnabled = false; for (let i = 0; i < 30; i++) g.advance(1 / 60, false); });
+    await p.evaluate(() => { const g = window.__game; g.player.invulnerable = 0; g.player.receiveAttack({ damage: 99999, point: g.player.position.clone(), direction: g.player.position.clone().set(1, 0, 0), sourceId: 'test', attackId: 1 }); for (let i = 0; i < 150; i++) g.advance(1 / 60, false); });
+    await p.waitForFunction(() => !document.getElementById('screen-gameover').hidden, null, { timeout: 15000 }).catch(() => {});
+    r.settle = await p.evaluate(() => { const g = window.__game; return { cr: g.profile.credits, plays: g.profile.data.stats.plays, shown: !document.getElementById('go-reward').hidden, rows: document.querySelectorAll('#go-reward-rows > div').length }; });
+    await p.click('#btn-go-shop');
+    await wait(200);
+    r.toShop = await p.evaluate(() => ({ state: window.__game.state, tab: !document.querySelector('.menu-tab[data-panel="shop"]').hidden, cr: window.__game.profile.credits, plays: window.__game.profile.data.stats.plays }));
+    await p.evaluate(() => window.__game.profile.settleRun('e2e-grant', { kills: 20000, waves: 0, bosses: 0, time: 0 }, 1));
+    // 미리보기: 방어력 · 실제 장비 불변
+    await p.click('#shop-filter .chip[data-slot="armor"]');
+    await p.click('#shop-list .eq-card[data-item="carrier_plate"]');
+    await wait(150);
+    r.preview = await p.evaluate(() => ({ def: window.__game.profile.defense(), armor: window.__game.profile.equippedIn('armor'), parts: window.__game.model.outfitParts }));
+    const cr0 = await p.evaluate(() => window.__game.profile.credits);
+    await p.evaluate(() => { const b = document.querySelector('#shop-detail [data-act="buy"]'); b.click(); b.click(); b.click(); });
+    r.buy = await p.evaluate((c0) => ({ spent: c0 - window.__game.profile.credits, owned: window.__game.profile.owns('carrier_plate') }), cr0);
+    await p.click('.nav-item[data-tab="gear"]');
+    await p.click('#gear-slots .eq-slot[data-slot="armor"]');
+    await p.click('#gear-list .eq-card[data-item="carrier_plate"]');
+    await wait(150);
+    r.equip = await p.evaluate(() => ({ armor: window.__game.profile.equippedIn('armor'), def: window.__game.profile.defense(), parts: window.__game.model.outfitParts }));
+    await p.click('#gear-list .eq-card[data-item=""]');
+    r.unequip = await p.evaluate(() => ({ armor: window.__game.profile.equippedIn('armor'), parts: window.__game.model.outfitParts }));
+    await p.click('#gear-list .eq-card[data-item="carrier_plate"]');
+    // 전투: 방어력 → 피해 감소
+    r.dmg = await p.evaluate(() => {
+      const g = window.__game; g.startRun(); g.stop(); g.zombies.spawningEnabled = false;
+      for (let i = 0; i < 5; i++) g.advance(1 / 60, false);
+      const def = g.profile.defense(); const h0 = g.player.health; g.player.invulnerable = 0;
+      g.player.receiveAttack({ damage: 50, point: g.player.position.clone(), direction: g.player.position.clone().set(1, 0, 0), sourceId: 'test', attackId: 2 });
+      const got = h0 - g.player.health, expect = 50 * (1 - g.player.damageReduction) * (1 - def / (def + 100));
+      const parts = g.model.outfitParts;
+      g.goToMenu();
+      return { def, got: +got.toFixed(3), expect: +expect.toFixed(3), parts };
+    });
+    // 보급 상자: 결과는 연출 전에 저장 · 천장 20 이면 전설 확정
+    await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('quarantine.profile.v1')); d.pity = 20; localStorage.setItem('quarantine.profile.v1', JSON.stringify(d)); });
+    await p.click('.nav-item[data-tab="crate"]');
+    const c1 = await p.evaluate(() => window.__game.profile.credits);
+    await p.evaluate(() => { const b = document.getElementById('btn-crate'); b.click(); b.click(); });
+    r.crateSaved = await p.evaluate((c1) => { const d = JSON.parse(localStorage.getItem('quarantine.profile.v1')); return { spent: c1 - d.credits, pity: d.pity, crates: d.stats.crates }; }, c1);
+    await wait(1200);
+    r.crate = await p.evaluate(() => ({ text: document.getElementById('crate-result').innerText.replace(/\s+/g, ' ').trim(), legendary: document.getElementById('crate-result').classList.contains('legendary') }));
+    const before = await p.evaluate(() => JSON.stringify(window.__game.profile.data));
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.waitForFunction(() => window.__game?.model?.skinned, null, { timeout: 60000 });
+    r.reload = await p.evaluate((b) => JSON.stringify(window.__game.profile.data) === b && window.__game.profile.equippedIn('armor') === 'carrier_plate', before);
+    rec('S14', '장비 · 크레딧: 판 정산 1회 · 결과 화면 보상 · 상점 미리보기(방어력 불변) · 연타해도 1회 구매 · 착용/해제 → 3D 장비 부품 · 방어력 피해 감소 · 보급 상자(결과 먼저 저장 · 천장 전설) · 새로고침 유지',
+      r.fresh.cr === 0 && r.fresh.head === 'cap_old' && r.fresh.back === 'pack_old' && r.fresh.parts > 0 &&
+      r.settle.plays === 1 && r.settle.shown && r.settle.rows === 5 && r.toShop.state === 'start' && r.toShop.tab && r.toShop.cr === r.settle.cr && r.toShop.plays === 1 &&
+      r.preview.def === 2 && r.preview.armor === null && r.preview.parts > r.fresh.parts && r.buy.spent === 5200 && r.buy.owned &&
+      r.equip.armor === 'carrier_plate' && r.equip.def === 15 && r.unequip.armor === null && r.unequip.parts < r.equip.parts &&
+      r.dmg.def === 15 && Math.abs(r.dmg.got - r.dmg.expect) < 0.01 && r.dmg.got < 50 && r.crateSaved.spent >= 15000 - 8000 && r.crateSaved.pity === 0 && r.crateSaved.crates === 1 && r.crate.legendary && r.reload && errs.length === 0,
+      `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
   // ══ S11. 주인공 사망 래그돌: 맞은 방향으로 쓰러져 바닥에 눕고, 총은 손과 함께, 다시 시작하면 선 자세로
   {
     const { ctx, p, errs } = await open(b, fileUrl);

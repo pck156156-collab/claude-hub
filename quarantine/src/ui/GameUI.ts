@@ -1,3 +1,4 @@
+import { REWARD, type RunReward } from '../meta/Equipment';
 import { DIFFICULTIES, DifficultyId, QUALITY_PRESETS, QualityLevel, WAVE_CONFIG } from '../config/GameConfig';
 import { RecordEntry, RecordResult, RecordSet } from '../core/Records';
 import { MAPS, MAP_IDS, MapId } from '../world/maps/MapDefs';
@@ -87,6 +88,10 @@ export class GameUI {
   onRestart: (() => void) | null = null;
   /** 메인 메뉴 · 결과 화면 */
   onMenu: (() => void) | null = null;
+  /** 결과 화면 '장비 상점' */
+  onShop: (() => void) | null = null;
+  /** 메인 메뉴 탭이 바뀜 */
+  onTab: ((tab: string | null) => void) | null = null;
   onMap: ((id: MapId) => void) | null = null;
   onMode: ((id: ModeId) => void) | null = null;
   private readonly mapCards = new Map<MapId, HTMLButtonElement>();
@@ -112,6 +117,7 @@ export class GameUI {
     $('btn-resume').addEventListener('click', () => this.onResume?.());
     $('btn-restart').addEventListener('click', () => this.onRestart?.());
     $('btn-menu').addEventListener('click', () => this.onMenu?.());
+    $('btn-go-shop').addEventListener('click', () => this.onShop?.());
     $('btn-menu-pause').addEventListener('click', () => this.onMenu?.());
     document.getElementById('btn-reload')?.addEventListener('click', () => location.reload());
     this.buildMenu();
@@ -207,9 +213,12 @@ export class GameUI {
     for (const b of document.querySelectorAll<HTMLElement>('.nav-item')) b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
     for (const el of document.querySelectorAll<HTMLElement>('.menu-tab')) el.hidden = el.dataset.panel !== tab;
     if (tab === 'play') $('btn-start').focus({ preventScroll: true });
+    this.currentTab = tab;
+    this.onTab?.(tab);
   }
 
   get inMenuView(): boolean { return this.titleSeen; }
+  currentTab = 'play';
 
   /** 타이틀을 건너뛰고 메인 메뉴로 */
   showMenuView(): void {
@@ -459,7 +468,7 @@ export class GameUI {
       `${st.label} — Best ${formatTime(b.time)} · Wave ${b.wave} · ${b.kills} kills · Lv ${b.level}${clear}`);
   }
 
-  showGameOver(run: RecordSet, rec: RecordResult, extra: { level: number; upgrades: number; weapons?: string; mainWeapon?: string; victory?: boolean; map?: string; mode?: string; best?: RecordEntry }): void {
+  showGameOver(run: RecordSet, rec: RecordResult, extra: { level: number; upgrades: number; weapons?: string; mainWeapon?: string; victory?: boolean; map?: string; mode?: string; best?: RecordEntry; reward?: RunReward | null; bosses?: number; wavesDone?: number; credits?: number }): void {
     const win = extra.victory === true;
     $('go-kicker').textContent = win ? L('ALL CLEAR · 승리', 'ALL CLEAR · VICTORY') : L('YOU DIED · 패배', 'YOU DIED');
     $('go-title').textContent = win ? 'MISSION COMPLETE' : 'GAME OVER';
@@ -478,6 +487,20 @@ export class GameUI {
     const clear = b.cleared ? L(` · 최단 클리어 ${formatTime(b.bestClear)}`, ` · Fastest clear ${formatTime(b.bestClear)}`) + (rec.newClear ? ' (NEW)' : '') : '';
     $('go-best').textContent = L(`이 조합 최고 기록 — 생존 ${formatTime(b.time)} · 웨이브 ${b.wave} · 처치 ${b.kills} · 레벨 ${b.level}${clear}`,
       `Best for this setup — ${formatTime(b.time)} · Wave ${b.wave} · ${b.kills} kills · Lv ${b.level}${clear}`);
+    // 크레딧 정산 내역
+    const rw = extra.reward;
+    $('go-reward').hidden = !rw;
+    if (rw) {
+      const n = (v: number) => Math.floor(v).toLocaleString('en-US');
+      const row = (k: string, d: string, v: number) => `<div><dt>${k}</dt><dd><small>${d}</small><b>+${n(v)}</b></dd></div>`;
+      $('go-reward-rows').innerHTML =
+        row(L('좀비 처치', 'Zombie kills'), `${run.kills} × ${REWARD.perKill}`, rw.kills) +
+        row(L('웨이브 완료', 'Waves cleared'), `${extra.wavesDone ?? 0} × ${REWARD.perWave}`, rw.waves) +
+        row(L('보스 처치', 'Bosses killed'), `${extra.bosses ?? 0} × ${REWARD.perBoss}`, rw.bosses) +
+        row(L('생존 시간', 'Survival time'), `${formatTime(run.time)} · ${L('분당', 'per min')} ${REWARD.perMinute}`, rw.time) +
+        `<div class="total"><dt>${L('합계', 'Total')}</dt><dd><b>+${n(rw.total)} CR</b></dd></div>`;
+      $('go-balance').textContent = L(`보유 크레딧 ${n(extra.credits ?? 0)} CR`, `Balance ${n(extra.credits ?? 0)} CR`);
+    }
     this.hideWaveBanner();
     this.showScreen('gameover');
   }

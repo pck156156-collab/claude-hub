@@ -5,6 +5,7 @@
  * - 골반 · 가슴 · 머리: 절차적 리그의 방향을 그대로 옮김
  * - 팔 · 다리: 모델 자신의 뼈 길이로 2관절 IK (손은 손잡이로, 발은 발목 위치로, 팔꿈치 · 무릎 방향은 리그를 따름)
  */
+import { OutfitRenderer, type OutfitLooks } from './OutfitRenderer';
 import * as THREE from 'three';
 import { J, MEN_RAG, Ragdoll, RagSpec, ZOMBIE_RAG } from '../enemies/Ragdoll';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -248,6 +249,7 @@ export class PlayerSkin {
   /** 손이 목표에 닿지 못한 거리 (테스트 · 디버그) */
   readonly handGap = [0, 0];
   private readonly geometries: THREE.BufferGeometry[] = [];
+  private outfit: OutfitRenderer | null = null;
   private readonly model: THREE.Object3D;
   // ── 동작 (Mixamo 소총 동작)
   private mixer: THREE.AnimationMixer | null = null;
@@ -324,6 +326,8 @@ export class PlayerSkin {
     mesh.geometry = g;
     this.material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0 });
     mesh.material = this.material;
+    // 장비 외형: 이 몸 메시(정점 색 · 굵기) + 같은 뼈대 껍질 · 뼈 부품
+    if (rig.gear) this.outfit = new OutfitRenderer(mesh, tpl.regions, colors);
     }
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -390,7 +394,7 @@ export class PlayerSkin {
     model.traverse((o) => { if ((o as THREE.Bone).isBone) this.restAll.push({ o, p: o.position.clone(), q: o.quaternion.clone() }); });
     this.rag = Ragdoll.create(model, B.rag);
 
-    if (B.gear) this.addGear();
+    if (B.gear && !this.outfit) this.addGear();
     this.addHolsters();
   }
 
@@ -698,7 +702,12 @@ export class PlayerSkin {
     setWorld(H.clav, _q.multiply(_q2), null);
   }
 
+  /** 장비 외형 적용 (메뉴 · 상점 미리보기 · 장비 관리 · 전투 모두 이 모델 하나를 쓴다) */
+  setOutfit(looks: OutfitLooks): void { this.outfit?.apply(looks); }
+  get outfitParts(): number { return this.outfit?.partCount ?? -1; }
+
   dispose(): void {
+    this.outfit?.dispose();
     this.holder.removeFromParent();
     for (const g of this.geometries) g.dispose();
     this.material.dispose();

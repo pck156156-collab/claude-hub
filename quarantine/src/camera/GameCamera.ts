@@ -105,6 +105,7 @@ export class GameCamera {
    * @param aimStrength 0~1 (조준점이 가까우면 덜 민다)
    */
   update(dt: number, target: THREE.Vector3, aimDirX: number, aimDirZ: number, aimStrength: number): void {
+    this.clearShowcase();
     const c = CAMERA_CONFIG;
     this.desiredLook.set(aimDirX, 0, aimDirZ).multiplyScalar(c.aimLookAhead * aimStrength);
     this.lookAhead.lerp(this.desiredLook, damp(c.lookAheadSharpness, dt));
@@ -192,6 +193,7 @@ export class GameCamera {
    * 게임이 시작되면 snap · update 가 원래 쿼터뷰로 되돌린다.
    */
   cinematic(target: THREE.Vector3, facingYaw: number, t: number, shift: number, lookY = 1.2): void {
+    this.clearShowcase();
     const a = facingYaw + 0.5 + Math.sin(t * 0.07) * 0.3;
     const r = (lookY > 1.5 ? 5.6 : 4.4) + Math.sin(t * 0.05) * 0.25;
     this.camera.position.set(target.x + Math.sin(a) * r, 1.45 + Math.sin(t * 0.11) * 0.06, target.z + Math.cos(a) * r);
@@ -199,6 +201,39 @@ export class GameCamera {
     this.camera.lookAt(this.lookPoint);
     this.camera.updateMatrixWorld();
   }
+
+  /**
+   * 장비 화면: 캐릭터 전신이 화면의 stage 영역 가운데에 오도록 (앞쪽에서, facingYaw 로 회전).
+   * 카메라 시야를 옆 · 위아래로 옮겨(렌즈 이동) 원근 왜곡 없이 영역 중심에 맞춘다.
+   */
+  showcase(target: THREE.Vector3, facingYaw: number, t: number, stage: DOMRect, view: DOMRect, zoom = 1): void {
+    const cam = this.camera;
+    const W = view.width || 1, H = view.height || 1;
+    const vt = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    // 몸 2.1m 가 영역 높이의 85% 를 차지하도록 거리
+    const frac = Math.max(0.2, (stage.height / H) * 0.85);
+    const z = Math.max(1, zoom);
+    const r = Math.min(9, 2.1 / (2 * vt * frac)) / z;
+    const a = facingYaw + 0.32 + Math.sin(t * 0.25) * 0.04;
+    const ly = 1.0 + (1.55 - 1.0) * Math.min(1, (z - 1) / 1.6);
+    cam.position.set(target.x + Math.sin(a) * r, ly + 0.25 / z, target.z + Math.cos(a) * r);
+    this.lookPoint.set(target.x, ly, target.z);
+    cam.lookAt(this.lookPoint);
+    // 영역 중심 (NDC)
+    const cx = ((stage.left + stage.width / 2 - view.left) / W) * 2 - 1;
+    const cy = 1 - ((stage.top + stage.height / 2 - view.top) / H) * 2;
+    cam.setViewOffset(W, H, -cx * W / 2, cy * H / 2, W, H);
+    cam.updateMatrixWorld();
+    this.offsetOn = true;
+  }
+
+  /** 장비 화면에서 나오면 렌즈 이동 해제 */
+  clearShowcase(): void {
+    if (!this.offsetOn) return;
+    this.offsetOn = false;
+    this.camera.clearViewOffset();
+  }
+  private offsetOn = false;
 
   private apply(): void {
     // 캐릭터 몸통 높이를 바라봐야 화면 중앙에 캐릭터가 온다

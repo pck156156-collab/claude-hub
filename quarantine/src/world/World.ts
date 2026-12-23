@@ -250,6 +250,18 @@ export class World {
    * - 해: 낮고 따뜻한 주황빛, 그림자 있음
    * - 안개: 지평선 색과 맞춰 먼 곳만 흐리게
    */
+  private hemi: THREE.HemisphereLight | null = null;
+  /** 장비 화면: 캐릭터가 잘 보이도록 주변광을 올린다 (빛 개수는 그대로 → 셰이더 재컴파일 없음). 0 = 원래 */
+  setShowcase(k: number): void {
+    if (!this.hemi) return;
+    const L = this.def.lighting;
+    this.hemi.intensity = L.hemiIntensity * (1 + 1.6 * k);
+    // 바닥 반사색(붉은 흙빛)이 커진 주변광에서 장비 아랫면을 붉게 물들이지 않도록 회색 쪽으로
+    this.hemi.groundColor.setHex(L.hemiGround).lerp(_gray, 0.7 * k);
+    this.hemi.color.setHex(L.hemiSky).lerp(_white, 0.35 * k);
+    this.sun.intensity = L.sunIntensity * (1 + 0.6 * k);
+  }
+
   private buildLighting(scene: THREE.Scene): THREE.DirectionalLight {
     const L = this.def.lighting;
     const sky = skyTexture(L.sky);
@@ -257,6 +269,7 @@ export class World {
     this.disposables.push(sky);
     scene.fog = new THREE.Fog(L.fog, L.fogNear, L.fogFar);
     const hemi = new THREE.HemisphereLight(L.hemiSky, L.hemiGround, L.hemiIntensity);
+    this.hemi = hemi;
     scene.add(hemi);
     const sun = new THREE.DirectionalLight(L.sun, L.sunIntensity);
     sun.castShadow = true;
@@ -691,3 +704,6 @@ function skyTexture(stops: [string, string, string, string]): THREE.CanvasTextur
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+const _gray = new THREE.Color(0x8a8a8a);
+const _white = new THREE.Color(0xffffff);

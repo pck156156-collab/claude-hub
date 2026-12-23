@@ -77,6 +77,13 @@ export class Records {
   }
 
   /** 다른 조합 기록 읽기 (메뉴 표시용) */
+  /** 모든 조합 중 가장 높은 웨이브 (장비 프로필 처음 만들 때 옮겨 옴) */
+  maxWave(): number {
+    let w = 0;
+    for (const e of Object.values(this.all)) w = Math.max(w, e.wave || 0);
+    return w;
+  }
+
   get(map: string, mode: string, difficulty: string): RecordEntry {
     return { ...(this.all[Records.comboKey(map, mode, difficulty)] ?? empty()) };
   }
