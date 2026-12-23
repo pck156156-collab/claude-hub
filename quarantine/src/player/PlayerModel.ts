@@ -698,21 +698,26 @@ export class PlayerModel {
 
     // 총: 대기 자세는 총구를 아래로, 재장전 중에는 옆으로 기울여 탄창 쪽을 보여 줌,
     // 교체 중에는 아래로 내렸다 올리고, 근접 공격 중에는 오른쪽 아래로 비켜 든다
-    const low = Math.max(1 - this.aimBlend, this.meleeBlend);
-    const rw = this.reloadBlend * envelope(rp, 0.12, 0.88);
+    // 재장전 중에는 총을 내리지 않고 가슴 앞에 든 채로 (아래 rw 자세)
+    const low = Math.max((1 - this.aimBlend) * (1 - this.reloadBlend), this.meleeBlend);
+    const rw = this.reloadBlend * envelope(rp, 0.1, 0.9);
+    // 탄창을 밀어 넣는 순간 총이 살짝 튀어 오름
+    const seat = this.reloadBlend * Math.max(0, 1 - Math.abs(rp - 0.74) / 0.05);
     const mb = this.meleeBlend;
     // 권총 조준: 몸 가운데 · 어깨 높이로 앞으로 쭉 (두 팔을 뻗어 감싸 쥠)
     this.pistolAim = this.shownGun === 'p9' ? this.aimBlend * (1 - mb) * (1 - dip) * (1 - rw) : 0;
     const pa = this.pistolAim;
     this.gun.position.set(
-      GUN_POS.x + low * 0.04 + rw * 0.05 - mb * 0.06 + pa * PISTOL_AIM.x,
-      GUN_POS.y - low * 0.1 - rw * 0.06 - dip * 0.28 - mb * 0.08 + pa * PISTOL_AIM.y,
-      GUN_POS.z + GUNS[this.shownGun].holdZ + this.gunModels[this.shownGun].shift - this.recoil - low * 0.05 - rw * 0.08 - dip * 0.15 - mb * 0.12 + pa * PISTOL_AIM.z,
+      GUN_POS.x + low * 0.04 + rw * 0.07 - mb * 0.06 + pa * PISTOL_AIM.x,
+      GUN_POS.y - low * 0.1 + rw * 0.06 + seat * 0.025 - dip * 0.28 - mb * 0.08 + pa * PISTOL_AIM.y,
+      GUN_POS.z + GUNS[this.shownGun].holdZ + this.gunModels[this.shownGun].shift - this.recoil - low * 0.05 - rw * 0.12 - dip * 0.15 - mb * 0.12 + pa * PISTOL_AIM.z,
     );
-    this.gun.rotation.set(low * 0.55 - this.recoil * 1.1 - rw * 0.2 + dip * 0.9 + mb * 0.3, low * 0.25 + rw * 0.1 + mb * 0.3, rw * 0.55 + dip * 0.4);
+    // 재장전: 총구를 조금 내리고 몸 가운데로 돌리며, 탄창 구멍이 왼손 쪽을 보게 눕힘
+    this.gun.rotation.set(low * 0.55 - this.recoil * 1.1 + rw * 0.28 - seat * 0.08 + dip * 0.9 + mb * 0.3, low * 0.25 + rw * 0.32 + mb * 0.3, rw * 0.6 + dip * 0.4);
     let chestYaw = CHEST_TWIST * (0.55 + 0.45 * this.aimBlend);
     // 피격 시 상체가 뒤로 움찔 (조준 방향 유지)
-    this.chest.rotation.x = -this.recoil * 0.4 - this.flinch * 0.22;
+    // 재장전 중에는 총을 내려다보듯 상체를 살짝 숙임
+    this.chest.rotation.x = -this.recoil * 0.4 - this.flinch * 0.22 + rw * 0.1;
     this.chest.rotation.z = this.flinch * 0.12 * Math.sin(this.flinchSide);
 
     // ── 근접 휘두르기 경로 (상체 좌표): 손 위치 · 무기 방향
@@ -880,8 +885,8 @@ export class PlayerModel {
     if (p < 0) return out.copy(handguard);
     const magwell = this.gunPoint(gm.magwell.x, gm.magwell.y, gm.magwell.z, this.kMagwell);
     const magLow = this.gunPoint(gm.magwell.x, gm.magwell.y - 0.16, gm.magwell.z, this.kMagLow);
-    // 허리 파우치 (왼쪽 허리, 상체 좌표)
-    const pouch = this.kPouch.set(0.15, -0.05, 0.1);
+    // 배 앞 탄창 주머니 (왼쪽 배 앞, 상체 좌표): 팔꿈치를 굽혀 짧게 오감
+    const pouch = this.kPouch.set(0.08, 0.17, 0.24);
     const keys = this.reloadKeys;
     keys[0][1] = handguard; keys[1][1] = magwell; keys[2][1] = magLow; keys[3][1] = pouch;
     keys[4][1] = magLow; keys[5][1] = magwell; keys[6][1] = handguard; keys[7][1] = handguard;
