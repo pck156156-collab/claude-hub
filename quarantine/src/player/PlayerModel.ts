@@ -27,11 +27,32 @@ export interface PlayerVisualState {
 /** 총기 모델: 총구는 모두 같은 위치(GUN_TIP_Z), 손 위치 · 탄창 위치만 다르다 */
 interface GunModel {
   group: THREE.Group;
+  /** 직접 만든 총 부품 · 3D 모델 (둘 중 하나만 보임) */
+  proc: THREE.Group;
+  model: THREE.Object3D | null;
   mag: THREE.Mesh;
+  /** 지금 쓰는 손 위치 (직접 만든 총 / 3D 모델 값 중 하나를 복사) */
   grip: THREE.Vector3;
   support: THREE.Vector3;
   magwell: THREE.Vector3;
+  procPts: [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+  modelPts: [THREE.Vector3, THREE.Vector3, THREE.Vector3] | null;
+  /** 3D 모델의 손잡이를 이전 손잡이 위치에 맞추는 앞뒤 이동 (총구 · 총구 불꽃도 같이 이동) */
+  shift: number;
+  modelShift: number;
 }
+
+/**
+ * 3D 총 모델(Quaternius Ultimate Gun Pack)의 손 위치: [손잡이, 앞손(받침), 탄창 꽂는 곳], 모델 좌표 (원점 = 총구, +z 총구 방향).
+ * 옆모습 렌더 + 5 cm 격자에서 직접 읽은 값.
+ */
+const GUN_MODEL_POINTS: Record<GunId, [number, number, number][]> = {
+  ar12: [[0, -0.093, -0.603], [0, -0.045, -0.298], [0, -0.09, -0.463]],
+  p9: [[0, -0.065, -0.173], [0.03, -0.075, -0.16], [0, -0.115, -0.18]],
+  viper: [[0, -0.075, -0.3], [0, -0.075, -0.17], [0, -0.07, -0.18]],
+  bulldog: [[0, -0.053, -0.749], [0, -0.05, -0.38], [0, -0.058, -0.644]],
+  titan: [[0, -0.149, -0.583], [0, -0.074, -0.24], [0, -0.114, -0.769]],
+};
 
 interface MeleeModel {
   group: THREE.Group;
@@ -95,6 +116,7 @@ export class PlayerModel {
     elbow: [new THREE.Vector3(), new THREE.Vector3()], hand: [new THREE.Vector3(), new THREE.Vector3()],
     knee: [new THREE.Vector3(), new THREE.Vector3()], ankle: [new THREE.Vector3(), new THREE.Vector3()],
     footQ: [new THREE.Quaternion(), new THREE.Quaternion()],
+    gunQ: new THREE.Quaternion(), gripW: [1, 1], pistol: false,
   };
 
   // 애니메이션 상태
@@ -210,8 +232,14 @@ export class PlayerModel {
       const g = new THREE.Group();
       g.visible = false;
       this.gun.add(g);
-      const mag = build(g);
-      this.gunModels[id] = { group: g, mag, grip: new THREE.Vector3(...grip), support: new THREE.Vector3(...support), magwell: new THREE.Vector3(...magwell) };
+      const proc = new THREE.Group();
+      g.add(proc);
+      const mag = build(proc);
+      const pts: [THREE.Vector3, THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(...grip), new THREE.Vector3(...support), new THREE.Vector3(...magwell)];
+      this.gunModels[id] = {
+        group: g, proc, model: null, mag, grip: pts[0].clone(), support: pts[1].clone(), magwell: pts[2].clone(),
+        procPts: pts, modelPts: null, shift: 0, modelShift: 0,
+      };
     };
     // AR-12: 기존 자동소총
     gunModel('ar12', (g) => {
@@ -390,9 +418,43 @@ export class PlayerModel {
     this.setSkinEnabled(this.skinOn);
   }
 
-  /** 3D 모델 켜기 / 끄기 (끄면 이전의 직접 만든 몸) */
+  /** 3D 총 모델 붙이기 (모델 파일을 불러온 뒤 호출) */
+  setGunModels(get: (id: GunId) => THREE.Mesh | null): void {
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.55, metalness: 0.25 });
+    this.materials.push(mat);
+    for (const id of Object.keys(this.gunModels) as GunId[]) {
+      const src = get(id);
+      const gm = this.gunModels[id];
+      if (!src || gm.model) continue;
+      const m = new THREE.Mesh(src.geometry, mat);
+      m.name = `gun-model-${id}`;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      // 모델 원점 = 총구 → 직접 만든 총의 총구 위치에
+      m.position.set(0, 0.012, GUN_TIP_Z);
+      gm.group.add(m);
+      gm.model = m;
+      gm.modelPts = GUN_MODEL_POINTS[id].map(([x, y, z]) => new THREE.Vector3(x, y + 0.012, z + GUN_TIP_Z)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+      // 손잡이를 이전 손잡이 앞뒤 위치에 (팔 길이 · 자세 유지)
+      gm.modelShift = gm.procPts[0].z - gm.modelPts[0].z;
+    }
+    this.setSkinEnabled(this.skinOn);
+  }
+
+  /** 총 모델 앞뒤 이동 (총구 불꽃 위치를 맞추는 데 씀) */
+  gunShift(id: GunId): number { return this.gunModels[id]?.shift ?? 0; }
+
+  /** 3D 모델 켜기 / 끄기 (끄면 이전의 직접 만든 몸 · 총) */
   setSkinEnabled(on: boolean): void {
     this.skinOn = on;
+    for (const gm of Object.values(this.gunModels)) {
+      const use = on && gm.model !== null;
+      gm.proc.visible = !use;
+      if (gm.model) gm.model.visible = use;
+      const pts = use ? gm.modelPts! : gm.procPts;
+      gm.grip.copy(pts[0]); gm.support.copy(pts[1]); gm.magwell.copy(pts[2]);
+      gm.shift = use ? gm.modelShift : 0;
+    }
     const use = on && this.skin !== null;
     if (this.skin) this.skin.holder.visible = use;
     for (const o of this.bodyParts) o.visible = !use;
@@ -541,7 +603,7 @@ export class PlayerModel {
     this.gun.position.set(
       GUN_POS.x + low * 0.04 + rw * 0.05 - mb * 0.06,
       GUN_POS.y - low * 0.1 - rw * 0.06 - dip * 0.28 - mb * 0.08,
-      GUN_POS.z + GUNS[this.shownGun].holdZ - this.recoil - low * 0.05 - rw * 0.08 - dip * 0.15 - mb * 0.12,
+      GUN_POS.z + GUNS[this.shownGun].holdZ + this.gunModels[this.shownGun].shift - this.recoil - low * 0.05 - rw * 0.08 - dip * 0.15 - mb * 0.12,
     );
     this.gun.rotation.set(low * 0.55 - this.recoil * 1.1 - rw * 0.2 + dip * 0.9 + mb * 0.3, low * 0.25 + rw * 0.1 + mb * 0.3, rw * 0.55 + dip * 0.4);
     let chestYaw = CHEST_TWIST * (0.55 + 0.45 * this.aimBlend);
@@ -605,6 +667,11 @@ export class PlayerModel {
       leg.knee.localToWorld(P.ankle[i].set(0, -SHIN, 0));
       leg.foot.getWorldQuaternion(P.footQ[i]);
     }
+    this.gun.getWorldQuaternion(P.gunQ);
+    // 왼손은 재장전 · 근접 공격 중에는 총을 놓는다 (권총은 오른손을 감쌈)
+    P.gripW[0] = Math.max(0, 1 - this.reloadBlend * 1.4) * (1 - this.meleeBlend);
+    P.gripW[1] = this.deathT >= 0 ? 0 : 1;
+    P.pistol = this.shownGun === 'p9';
     this.skin!.apply(P);
   }
 

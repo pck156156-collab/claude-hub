@@ -13,6 +13,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import zombieUrl from '../assets/models/zombie.glb?url';
 import menUrl from '../assets/models/men.glb?url';
+import gunsUrl from '../assets/models/guns.glb?url';
 import { EnemyKind } from '../config/GameConfig';
 import { clamp, wrapAngle } from '../core/random';
 import { ELITE_CONFIG } from './EnemyData';
@@ -78,6 +79,8 @@ export class ZombieModels {
   enabled = true;
   private zombie: Template | null = null;
   private men: Template[] = [];
+  /** 총 5종 모델 (gun_<id> 메시) */
+  private guns: THREE.Object3D | null = null;
   private readonly material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9, metalness: 0 });
   private readonly sphere = new THREE.SphereGeometry(1, 12, 9);
   private readonly live = new Map<number, Inst>();
@@ -101,7 +104,8 @@ export class ZombieModels {
   async load(): Promise<void> {
     try {
       const loader = new GLTFLoader();
-      const [zg, mg] = await Promise.all([zombieUrl, menUrl].map(async (u) => loader.parseAsync(await readBinary(u), '')));
+      const [zg, mg, gg] = await Promise.all([zombieUrl, menUrl, gunsUrl].map(async (u) => loader.parseAsync(await readBinary(u), '')));
+      this.guns = gg.scene;
       this.zombie = buildZombieTemplate(zg);
       this.men = buildMenTemplates(mg);
       this.ready = true;
@@ -143,6 +147,9 @@ export class ZombieModels {
   }
 
   get count(): number { return this.live.size; }
+
+  /** 총 모델 (gun_ar12 등 이름의 메시) — 주인공 총용 */
+  gunMesh(id: string): THREE.Mesh | null { return (this.guns?.getObjectByName(`gun_${id}`) as THREE.Mesh | undefined) ?? null; }
 
   /** 사람 모델 템플릿 (0 캐주얼 · 1 긴소매 · 2 정장) — 주인공 모델용 */
   menTemplate(i: number): Template | null { return this.ready ? this.men[i] ?? null : null; }

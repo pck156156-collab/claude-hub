@@ -23,7 +23,39 @@ export interface RigPose {
   knee: [THREE.Vector3, THREE.Vector3];
   ankle: [THREE.Vector3, THREE.Vector3];
   footQ: [THREE.Quaternion, THREE.Quaternion];
+  /** 총 회전 (월드) · 손이 총을 쥐는 정도 [왼, 오른] (0 = 팔 끝 그대로, 1 = 손잡이를 감아쥠) · 권총 여부 */
+  gunQ: THREE.Quaternion;
+  gripW: [number, number];
+  pistol: boolean;
 }
+
+/** 손 하나: 손바닥 · 손가락 · 엄지 · 쇄골 뼈와 휴식 자세 기준 */
+interface Hand {
+  palm: THREE.Object3D;
+  fingers: THREE.Object3D;
+  thumb: THREE.Object3D;
+  clav: THREE.Object3D;
+  restFingers: THREE.Quaternion;
+  restThumb: THREE.Quaternion;
+  restClav: THREE.Quaternion;
+  /** 휴식 자세 손 기준틀 (손끝 방향 · 손바닥 방향) → 회전 */
+  restBasisInv: THREE.Quaternion;
+  palmLen: number;
+}
+
+/**
+ * 총 좌표에서 본 손 방향 [손끝(손목 → 손가락 뿌리), 손바닥이 향하는 쪽].
+ * 오른손: 손잡이 오른쪽에서 손바닥을 총 쪽으로 대고 손가락이 앞을 감음.
+ * 왼손: 총열 덮개 아래에서 손바닥을 위로, 손가락이 오른쪽 위로 감음. 권총은 오른손을 왼쪽에서 감쌈.
+ */
+const GRIP_FRAME = {
+  right: [new THREE.Vector3(0.2, 0.15, 1).normalize(), new THREE.Vector3(1, 0, 0)],
+  left: [new THREE.Vector3(-0.75, 0, 0.66).normalize(), new THREE.Vector3(0, 1, 0)],
+  leftPistol: [new THREE.Vector3(-0.2, 0.1, 1).normalize(), new THREE.Vector3(-1, 0, 0)],
+} as const;
+/** 손가락 · 엄지 굽힘 (rad) */
+const CURL = 1.5;
+const THUMB_CURL = 0.7;
 
 /** 정점 색 영역 (ZombieModels 템플릿과 같은 값) */
 interface SkinTemplate {
@@ -63,6 +95,19 @@ const _m = new THREE.Matrix4();
 const _t = new THREE.Vector3();
 const _e = new THREE.Vector3();
 const _f = new THREE.Vector3();
+const _g1 = new THREE.Vector3();
+const _g2 = new THREE.Vector3();
+const _g3 = new THREE.Vector3();
+const _q2 = new THREE.Quaternion();
+const _m2 = new THREE.Matrix4();
+
+/** 손끝 방향 f(x 축) · 손바닥 방향 n(y 축) 기준틀을 회전으로 */
+function basisQ(f: THREE.Vector3, n: THREE.Vector3, out: THREE.Quaternion): THREE.Quaternion {
+  const y = _g3.copy(n).addScaledVector(f, -n.dot(f)).normalize();
+  const z = new THREE.Vector3().crossVectors(f, y);
+  _m2.makeBasis(f, y, z);
+  return out.setFromRotationMatrix(_m2);
+}
 
 export class PlayerSkin {
   /** 모델 전체 (PlayerModel.root 아래에 붙인다) */
@@ -72,6 +117,7 @@ export class PlayerSkin {
   private readonly torso: THREE.Object3D;
   private readonly head: THREE.Object3D;
   private readonly arms: Limb[] = [];
+  private readonly hands: Hand[] = [];
   private readonly legs: Limb[] = [];
   private readonly restRootQ = new THREE.Quaternion();
   private readonly restTorsoQ = new THREE.Quaternion();
@@ -157,6 +203,21 @@ export class PlayerSkin {
       };
     };
     for (const names of B.arm) this.arms.push(limb(names));
+    // 손: 휴식 자세에서 손끝 방향(손바닥 → 손가락) · 손바닥 방향(엄지와 손끝으로 구함)
+    (['L', 'R'] as const).forEach((sd, i) => {
+      const palm = get(`Palm${sd}`), fingers = get(`Fingers${sd}`), thumb = get(`Thumb1${sd}`), clav = get(`Shoulder${sd}`);
+      const pp = palm.getWorldPosition(new THREE.Vector3());
+      const f0 = fingers.getWorldPosition(new THREE.Vector3()).sub(pp);
+      const palmLen = f0.length();
+      f0.normalize();
+      const t = thumb.getWorldPosition(new THREE.Vector3()).sub(pp);
+      const n0 = new THREE.Vector3().crossVectors(f0, t).multiplyScalar(i === 0 ? 1 : -1).normalize();
+      this.hands.push({
+        palm, fingers, thumb, clav, palmLen,
+        restFingers: fingers.quaternion.clone(), restThumb: thumb.quaternion.clone(), restClav: clav.quaternion.clone(),
+        restBasisInv: basisQ(f0, n0, new THREE.Quaternion()).invert(),
+      });
+    });
     for (const names of B.leg) this.legs.push(limb(names));
     this.ankleLift = this.legs[0].c.getWorldPosition(_a).y - rigAnkle * this.legScale;
 
@@ -183,8 +244,49 @@ export class PlayerSkin {
     // 가슴 · 머리
     setWorld(this.torso, _q.copy(p.chestQ).multiply(this.restTorsoQ), null);
     setWorld(this.head, _q.copy(p.headQ).multiply(this.restHeadQ), null);
-    // 팔: 손 → 손잡이
-    for (let i = 0; i < 2; i++) this.handGap[i] = this.solve(this.arms[i], _t.copy(p.hand[i]), p.elbow[i]);
+    // 팔 · 손: 손바닥 가운데가 손잡이에 오도록 손목 목표를 옮기고, 손을 총 방향에 맞춰 손가락을 감는다
+    for (let i = 0; i < 2; i++) {
+      const H = this.hands[i];
+      const w = p.gripW[i];
+      const fr = i === 1 ? GRIP_FRAME.right : p.pistol ? GRIP_FRAME.leftPistol : GRIP_FRAME.left;
+      const f1 = _g1.copy(fr[0]).applyQuaternion(p.gunQ);
+      const n1 = _g2.copy(fr[1]).applyQuaternion(p.gunQ);
+      n1.addScaledVector(f1, -n1.dot(f1)).normalize();
+      _t.copy(p.hand[i]).addScaledVector(n1, -0.03 * w).addScaledVector(f1, -H.palmLen * 0.55 * w);
+      // 쇄골: 손이 멀면 어깨를 앞으로 내밀어 닿게
+      H.clav.quaternion.copy(H.restClav);
+      H.clav.updateMatrixWorld(true);
+      this.reach(this.arms[i], H, _t);
+      this.handGap[i] = this.solve(this.arms[i], _t, p.elbow[i]);
+      // 손 방향
+      H.fingers.quaternion.copy(H.restFingers);
+      H.thumb.quaternion.copy(H.restThumb);
+      if (w <= 0.001) { H.palm.updateMatrixWorld(true); continue; }
+      H.palm.getWorldQuaternion(_q2);
+      basisQ(f1, n1, _q).multiply(H.restBasisInv).multiply(this.arms[i].restQC);
+      setWorld(H.palm, _q2.slerp(_q, w), null);
+      // 손가락 · 엄지 굽힘: 손끝을 손바닥 쪽으로
+      const axis = _g3.crossVectors(f1, n1).normalize();
+      H.fingers.getWorldQuaternion(_q2);
+      setWorld(H.fingers, _q.setFromAxisAngle(axis, CURL * w).multiply(_q2), null);
+      H.thumb.getWorldQuaternion(_q2);
+      setWorld(H.thumb, _q.setFromAxisAngle(f1, THUMB_CURL * w * (i === 0 ? 1 : -1)).multiply(_q2), null);
+    }
+  }
+
+  /** 팔이 짧아 목표에 닿지 않으면 쇄골을 목표 쪽으로 최대 0.5 만큼 돌린다 */
+  private reach(L: Limb, H: Hand, T: THREE.Vector3): void {
+    const S = L.a.getWorldPosition(_a);
+    const ratio = S.distanceTo(T) / (L.len1 + L.len2);
+    const k = Math.min(1, Math.max(0, (ratio - 0.8) / 0.25)) * 0.5;
+    if (k <= 0) return;
+    const C = H.clav.getWorldPosition(_b);
+    const cur = _c.subVectors(S, C).normalize();
+    const want = _d.subVectors(T, C).normalize();
+    H.clav.getWorldQuaternion(_q2);
+    _q.setFromUnitVectors(cur, want);
+    _q.slerp(_pq.identity(), 1 - k);
+    setWorld(H.clav, _q.multiply(_q2), null);
   }
 
   dispose(): void {
