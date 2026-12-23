@@ -283,6 +283,36 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await ctx.close();
   }
 
+  // ══ S12. 보스 모델: 텍스처 모델로 그림 · 패턴별 동작(강타 · 지면 강타 · 돌진 준비) · 사망 시 래그돌 · 다시 시작 후 정리
+  {
+    const { ctx, p, errs } = await open(b, fileUrl);
+    await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    const r = await p.evaluate(() => {
+      const g = window.__game; g.startRun(); g.stop(); g.zombies.spawningEnabled = false;
+      const P = g.player.position; const V = P.constructor;
+      const z = g.zombies.spawnKind('boss', P.x, P.z + 9);
+      const step = (sec) => { for (let i = 0; i < sec * 60; i++) { g.advance(1 / 60, false); g.player.health = 1e9; } };
+      const inst = () => g.zombieModels.live.get(z.id);
+      step(0.5);
+      const spawn = inst()?.curName;
+      const handled = g.zombieModels.handles(z);
+      const holder = !!g.scene.getObjectByName('zombie-model-boss');
+      const anims = {};
+      for (const sp of ['melee', 'slam', 'chargePrep']) { z.setSpecial(sp); step(0.3); anims[sp] = inst()?.curName; }
+      z.takeDamage({ damage: 1e7, point: z.position.clone().setY(2), direction: new V(1, 0, 0), sourceId: 'ar12' });
+      step(2.5);
+      const head = inst()?.rag ? inst().holder.getObjectByName('Head').getWorldPosition(new V()).y : -1;
+      const rag = !!inst()?.ragOn;
+      g.startRun(); step(0.2);
+      return { handled, holder, spawn, anims, rag, head: +head.toFixed(2), after: g.zombieModels.count };
+    });
+    rec('S12', '보스 모델: 텍스처 모델 · 등장 포효 · 패턴별 동작(휘두르기 · 지면 강타 · 돌진 준비) · 사망 시 래그돌로 바닥에 누움 · 다시 시작 후 정리',
+      r.handled && r.holder && r.spawn === 'BossScream' && r.anims.melee === 'BossSwipe' && r.anims.slam === 'BossScream' && r.anims.chargePrep === 'BossGrab' && r.rag && r.head >= 0 && r.head < 0.9 && r.after === 0 && errs.length === 0,
+      `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
   // ══ S9. PWA (배포 서버): 매니페스트 · 아이콘 · 서비스 워커 · 오프라인 재실행
   if (httpUrl) {
     const ctx = await b.newContext({ viewport: { width: 1280, height: 720 } });
