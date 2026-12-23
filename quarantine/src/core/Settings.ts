@@ -19,11 +19,13 @@ export interface GameSettings {
   meleeAutoTarget: boolean;
   /** 진동 (휴대폰 · Android 앱): 피격 · 폭발 · 레벨 업 · 보스 · 사망 */
   vibration: boolean;
+  /** 3D 캐릭터 모델 (끄면 이전의 직접 만든 모델로 되돌림) */
+  models3d: boolean;
 }
 
 // 저장 키는 이전 이름(PROJECT DEAD ZONE) 그대로 둔다 → 이름을 바꿔도 기존 설정 · 기록 유지
 const KEY = 'project-dead-zone.settings';
-const DEFAULTS: GameSettings = { difficulty: 'normal', map: 'city', mode: 'endless', shake: 1, damageNumbers: true, controls: 'auto', meleeAutoTarget: true, vibration: true };
+const DEFAULTS: GameSettings = { difficulty: 'normal', map: 'city', mode: 'endless', shake: 1, damageNumbers: true, controls: 'auto', meleeAutoTarget: true, vibration: true, models3d: true };
 
 /** 저장된 설정 읽기. 저장소를 못 쓰거나 값이 이상하면 기본값 (게임은 그대로 실행) */
 export function loadSettings(): GameSettings {
@@ -39,6 +41,7 @@ export function loadSettings(): GameSettings {
       if (typeof v.damageNumbers === 'boolean') s.damageNumbers = v.damageNumbers;
       if (typeof v.meleeAutoTarget === 'boolean') s.meleeAutoTarget = v.meleeAutoTarget;
       if (typeof v.vibration === 'boolean') s.vibration = v.vibration;
+      if (typeof v.models3d === 'boolean') s.models3d = v.models3d;
       if (v.controls === 'auto' || v.controls === 'touch' || v.controls === 'mouse') s.controls = v.controls;
     }
   } catch { /* 저장소 접근 불가 · 손상된 값 → 기본값 */ }

@@ -207,13 +207,51 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       await p.evaluate(() => window.__play(5));
       for (let k = 0; k < 2; k++) { await p.evaluate(() => { window.__game.restart(); window.__game.stop(); }); await p.evaluate(() => window.__play(3)); }
     };
-    for (let i = 0; i < 3; i++) await cycle(i); // 워밍업: 맵 3종 · 모드 3종 셰이더 · 텍스처 한 번씩
+    // 모든 종류(엘리트 · 보스 포함)를 한 번씩 등장 · 사망시킨다: 처음 쓰일 때 한 번 올라가는 GPU 자원(3D 모델 · 특수 효과)을 워밍업에 포함
+    const warmAll = () => p.evaluate(() => {
+      const g = window.__game; const P = g.player.position; const T = P.constructor;
+      ['walker', 'runner', 'spitter', 'exploder', 'tank'].forEach((k, i) => { for (const elite of [false, true]) { const z = g.zombies.spawnKind(k, P.x - 6 + i * 3, P.z - 7 - (elite ? 3 : 0), { elite }); z.state = 'chase'; z.stateTime = 9; } });
+      g.zombies.spawnBoss(0, g.gameCamera.camera); window.__play(4);
+      for (const z of g.zombies.zombies) z.takeDamage({ damage: 1e7, point: z.position.clone(), direction: new T(0, 0, -1), sourceId: 'warm', attackId: 4242 });
+      window.__play(3);
+    });
+    for (let i = 0; i < 3; i++) { await cycle(i); await warmAll(); } // 워밍업: 맵 3종 · 모드 3종 · 모든 좀비 종류
     const m0 = await meas();
     for (let i = 3; i < 12; i++) await cycle(i);
     const m1 = await meas();
     rec('S8', '메모리: 맵 · 모드 · 메뉴 · 재시작 27회 반복 → 지오메트리 · 텍스처 · 셰이더 · 씬 객체 · DOM 증가 없음, JS 힙 증가 < 8MB',
       m1.geo <= m0.geo + 2 && m1.tex <= m0.tex && m1.prog <= m0.prog && m1.objs <= m0.objs + 5 && m1.dom <= m0.dom + 5 && m1.heap - m0.heap < 8 && errs.length === 0,
       `워밍업 후 ${JSON.stringify(m0)} → 반복 후 ${JSON.stringify(m1)}`);
+    await ctx.close();
+  }
+
+  // ══ S10. 좀비 3D 모델 (Quaternius, 단일 HTML 에 내장): 불러오기 · 종류별 동작 · 사망 · 풀 재사용
+  {
+    const { ctx, p, errs } = await open(b, fileUrl);
+    await p.waitForFunction(() => window.__game.zombieModels.ready || window.__game.zombieModels.failed, null, { timeout: 30000 });
+    const r = await p.evaluate(() => {
+      const g = window.__game; g.startRun(); g.stop(); g.zombies.spawningEnabled = false; g.player.receiveAttack = () => false;
+      const P = g.player.position; const kinds = ['walker', 'runner', 'spitter', 'exploder', 'tank'];
+      const zs = kinds.map((k, i) => { const z = g.zombies.spawnKind(k, P.x - 6 + i * 3, P.z - 10); z.state = 'chase'; z.stateTime = 9; return z; });
+      for (let i = 0; i < 20; i++) g.advance(1 / 60, i % 5 === 0);
+      const M = g.zombieModels; const clip = (z) => M['live'].get(z.id)?.curName ?? '';
+      const moving = zs.map(clip);
+      const T = P.constructor;
+      for (const z of zs) if (z.stats.kind !== 'exploder') z.takeDamage({ damage: 1e6, point: z.position.clone(), direction: new T(0, 0, -1), sourceId: 'test', attackId: 77 });
+      for (let i = 0; i < 30; i++) g.advance(1 / 60, i % 10 === 0);
+      const dead = zs.map(clip);
+      const before = M.count;
+      g.restart(); g.stop(); for (let i = 0; i < 3; i++) g.advance(1 / 60, true);
+      const afterRestart = M.count;
+      const z2 = g.zombies.spawnKind('walker', P.x, P.z - 8); z2.state = 'chase'; z2.stateTime = 9;
+      for (let i = 0; i < 5; i++) g.advance(1 / 60, true);
+      const pooled = M['pool'].zombie.length;
+      return { ready: M.ready, moving, dead, before, afterRestart, reused: M.count, pooled };
+    });
+    rec('S10', '좀비 3D 모델: 불러오기(단일 HTML 내장) · 종류별 이동 동작(스피터는 침 뱉기) · 사망(러너 쓰러짐 동작) · 다시 시작 후 정리 · 풀 재사용',
+      r.ready && r.moving.every((c, i) => /Zombie(Run|Walk)|Man_(Run|Walk)/.test(c) || (i === 2 && c === 'ZombieBite')) && /Man_Death/.test(r.dead[1]) && r.before === 5 && r.afterRestart === 0 && r.reused === 1 && r.pooled >= 3 && errs.length === 0,
+      `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
     await ctx.close();
   }
 

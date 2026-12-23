@@ -10,6 +10,7 @@ import { PlayerModel } from '../player/PlayerModel';
 import { Zombie, ZombieState } from '../enemies/Zombie';
 import { ZombieManager } from '../enemies/ZombieManager';
 import { ZombieRenderer } from '../enemies/ZombieRenderer';
+import { ZombieModels } from '../enemies/ZombieModels';
 import { DamageNumbers } from '../ui/DamageNumbers';
 import { ThreatIndicators } from '../ui/ThreatIndicators';
 import { EnemyProjectiles } from '../enemies/EnemyProjectiles';
@@ -103,6 +104,8 @@ export class Game {
   }
   readonly zombies: ZombieManager;
   readonly zombieRenderer: ZombieRenderer;
+  /** 좀비 3D 모델 (불러오기 전 · 실패 시에는 기존 절차적 모델) */
+  readonly zombieModels: ZombieModels;
   /** 스피터 독성 투사체 */
   readonly enemyShots: EnemyProjectiles;
   /** 적 공격 위험 범위 표시 */
@@ -209,6 +212,11 @@ export class Game {
 
     this.zombies = new ZombieManager(this.world.collision, this.registry, this.player);
     this.zombieRenderer = new ZombieRenderer(this.scene, ZOMBIE_TYPES.walker.appearance);
+    this.zombieModels = new ZombieModels(this.scene);
+    // 주소 뒤 ?models=off 또는 설정에서 끄면 이전 모델로
+    this.zombieModels.enabled = this.settings.models3d && !/[?&]models=off\b/.test(location.search);
+    this.zombieRenderer.modeled = (z) => this.zombieModels.handles(z);
+    void this.zombieModels.load();
     this.enemyShots = new EnemyProjectiles(this.scene, this.world.collision, this.player);
     this.telegraphs = new EnemyTelegraphs(this.scene);
     this.damageNumbers = new DamageNumbers(document.getElementById('app') ?? document.body);
@@ -745,6 +753,7 @@ export class Game {
     this.projectiles.dispose();
     this.effects.dispose();
     this.zombieRenderer.dispose();
+    this.zombieModels.dispose();
     this.enemyShots.dispose();
     this.telegraphs.dispose();
     this.model.dispose();
@@ -1026,6 +1035,7 @@ export class Game {
     this.ui.onDifficulty = (id) => { if (this.state === 'playing' || this.state === 'levelup') return; this.settings.difficulty = id; save(); this.refreshMenu(); };
     this.ui.onShake = (v) => { this.settings.shake = v; this.gameCamera.shakeScale = v; save(); };
     this.ui.onMeleeAuto = (on) => { this.settings.meleeAutoTarget = on; save(); };
+    this.ui.onModels3d = (on) => { this.settings.models3d = on; this.zombieModels.enabled = on; save(); this.renderFrame(0, 1); };
     this.ui.onVibration = (on) => { this.settings.vibration = on; setHapticsEnabled(on); save(); };
     this.ui.onDamageNumbers = (on) => { this.settings.damageNumbers = on; if (!on) this.damageNumbers.clear(); save(); };
     this.gameCamera.shakeScale = this.settings.shake;
@@ -1359,6 +1369,8 @@ export class Game {
     this.world.update(dt, this.gameCamera.focus);
 
     this.projectiles.render(alpha);
+    // 모델이 먼저 (피격 반동 값을 ZombieRenderer 가 읽은 뒤 지운다)
+    this.zombieModels.update(dt, this.zombies.zombies, alpha, this.gameCamera.camera);
     this.zombieRenderer.update(dt, this.zombies.zombies, alpha, this.gameCamera.camera);
     this.enemyShots.render(alpha);
     this.envZones.length = 0;
@@ -1455,7 +1467,7 @@ export class Game {
       ['총기 능력치', (() => { const st = this.weapon.stats; return `${st.name}: 피해 ${st.damage.toFixed(1)}${st.pellets > 1 ? `×${st.pellets}` : ''} · 연사 ${st.fireRate.toFixed(1)} · 탄창 ${st.magazineSize} · 장전 ${st.reloadTime.toFixed(2)}s · 관통 ${st.pierce} · 치명 ${Math.round(this.weapons.mods.critChance * 100)}%`; })()],
       ['근접 능력치', (() => { const st = this.weapons.meleeStats; return `${MELEE[this.weapons.meleeId].name}: 피해 ${st.damage.toFixed(1)} · 간격 ${st.interval.toFixed(2)}s · 사거리 ${st.range.toFixed(2)} · ${st.arcDeg}° · ${st.maxTargets}마리 · 넉백 ${st.knockback.toFixed(1)}`; })()],
       ['웨이브', `${this.waves.wave} (${formatTime(this.waves.time)}) · 간격 ${this.zombies.difficulty.spawnInterval}s · 상한 ${this.zombies.difficulty.maxAlive} · 체력 ×${this.zombies.difficulty.healthMultiplier}`],
-      ['좀비', `생존 ${this.zombies.aliveCount} · 시체 ${this.zombies.corpseCount} · 처치 ${this.zombies.kills} · 생성 ${this.zombies.spawned} · 화면 밖 ${this.zombieRenderer.culled}`],
+      ['좀비', `생존 ${this.zombies.aliveCount} · 시체 ${this.zombies.corpseCount} · 처치 ${this.zombies.kills} · 생성 ${this.zombies.spawned} · 화면 밖 ${this.zombieRenderer.culled} · 모델 ${this.zombieModels.ready ? this.zombieModels.count : this.zombieModels.failed ? '실패' : '로딩'}`],
       ['적 종류', (['runner', 'spitter', 'tank', 'exploder'] as const).map((k) => `${k} ${this.zombies.aliveOf(k)}`).join(' · ') + ` · 엘리트 ${this.zombies.eliteAlive} · 보스 ${this.zombies.boss ? `${Math.ceil(this.zombies.boss.health)} P${this.zombies.boss.phase}` : '-'}`],
       ['적 투사체', `${this.enemyShots.activeCount} (발사 ${this.enemyShots.stats.fired} · 명중 ${this.enemyShots.stats.hitPlayer} · 벽 ${this.enemyShots.stats.hitWall})`],
       ['분리 검사', `${this.zombies.separationPairs}쌍 / 스텝 (격자)`],

@@ -172,14 +172,16 @@ npm run android:apk
 |---|---|---|
 | [three.js](https://threejs.org/) 0.170.0 | 3D 렌더링 (번들에 포함) | MIT |
 | [Capacitor](https://capacitorjs.com/) 8 (core · android · app · haptics · splash-screen) | Android 앱 포장 · 뒤로 가기 · 진동 (앱 · 번들에 포함) | MIT |
+| [Quaternius](https://quaternius.com/) "Zombie" · "Animated Men Characters" | 좀비 3D 모델 · 애니메이션 (`src/assets/models/`, 원본 FBX 를 `scripts/convert-models.mjs` 로 줄인 GLB) | CC0 1.0 (퍼블릭 도메인) |
 | [Vite](https://vitejs.dev/) 5 | 개발 서버 · 빌드 (개발용) | MIT |
 | [TypeScript](https://www.typescriptlang.org/) 5.6 | 타입 검사 (개발용) | Apache-2.0 |
 | [Vitest](https://vitest.dev/) 2 | 단위 테스트 (개발용) | MIT |
 | [Playwright](https://playwright.dev/) | 브라우저 통합 테스트 (개발용, 선택) | Apache-2.0 |
 
 - 배포 번들에 포함되는 외부 코드는 three.js 와 Capacitor 입니다. 배포 시 두 라이브러리의 MIT 라이선스 고지(저작권 표시)를 함께 유지하세요.
-- **외부 에셋 없음:** 3D 모델 · 텍스처 · 아이콘 · 효과음 · 배경음은 모두 이 프로젝트 코드로 절차적으로 생성했습니다(Web Audio 합성 · Canvas 텍스처 · 기본 도형).
-  별도 저작권 표기가 필요한 외부 리소스는 없습니다. 글꼴은 사용자 기기의 시스템 글꼴을 씁니다.
+- **외부 에셋:** 좀비 3D 모델만 Quaternius 의 CC0 에셋을 씁니다(저작권 표기 의무 없음, 감사의 뜻으로 적어 둠).
+  그 밖의 모델 · 텍스처 · 아이콘 · 효과음 · 배경음은 이 프로젝트 코드로 절차적으로 생성했습니다(Web Audio 합성 · Canvas 텍스처 · 기본 도형). 글꼴은 사용자 기기의 시스템 글꼴을 씁니다.
+- 3D 모델은 설정의 **3D 캐릭터 모델** 체크 또는 주소 뒤 `?models=off` 로 끄면 이전의 절차적 모델로 돌아갑니다. 롤백 지점은 [BACKUPS.md](BACKUPS.md) 참고.
 
 ## 개발 단계
 

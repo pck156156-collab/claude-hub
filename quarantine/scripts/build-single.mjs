@@ -11,13 +11,17 @@ const out = process.argv[2] ?? join(root, 'dist-single', 'quarantine.html');
 let html = readFileSync(join(dist, 'index.html'), 'utf8');
 const file = (p) => join(dist, p.replace(/^\.?\//, ''));
 
+// 3D 모델(.glb)은 JS 안의 상대 경로 참조를 data: URL 로 바꿔 넣는다
+const inlineModels = (js) => js.replace(/new URL\("([^"]+\.glb)",\s*import\.meta\.url\)\.href/g, (_, name) =>
+  JSON.stringify(`data:model/gltf-binary;base64,${readFileSync(join(dist, 'assets', name)).toString('base64')}`));
 html = html.replace(/<script type="module" crossorigin src="([^"]+)"><\/script>/g, (_, src) =>
-  `<script type="module">${readFileSync(file(src), 'utf8').replace(/<\/script/g, '<\\/script')}</script>`);
+  `<script type="module">${inlineModels(readFileSync(file(src), 'utf8')).replace(/<\/script/g, '<\\/script')}</script>`);
 html = html.replace(/<link rel="stylesheet" crossorigin href="([^"]+)">/g, (_, href) => `<style>${readFileSync(file(href), 'utf8')}</style>`);
 // 매니페스트 · PNG 아이콘 링크 제거 (외부 파일), SVG 아이콘은 data URI 로
 html = html.replace(/\s*<link rel="manifest"[^>]*>/, '').replace(/\s*<link rel="(?:apple-touch-icon|icon)" type="image\/png"[^>]*>/g, '').replace(/\s*<link rel="apple-touch-icon"[^>]*>/g, '');
 html = html.replace(/<link rel="icon" type="image\/svg\+xml" href="([^"]+)"/, (_, href) =>
   `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,${readFileSync(file(href)).toString('base64')}"`);
+if (/\.glb"/.test(html.replace(/data:model[^"]*/g, ''))) throw new Error('인라인되지 않은 모델 참조가 남아 있습니다');
 if (/(?:src|href)="\.\/(?:assets|icons)\//.test(html)) throw new Error('인라인되지 않은 리소스 참조가 남아 있습니다');
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, html);

@@ -64,6 +64,8 @@ export class ZombieRenderer {
   private readonly disposables: { dispose(): void }[] = [];
   /** 애니메이션 시계 (게임이 멈추면 같이 멈춤) */
   private clock = 0;
+  /** 3D 모델로 그리는 좀비 (몸은 ZombieModels 가 그리고, 여기서는 엘리트 빛 고리 · 체력 바만) */
+  modeled: ((z: Zombie) => boolean) | null = null;
 
   constructor(private readonly scene: THREE.Scene, appearance: ZombieStats['appearance']) {
     this.palette(appearance);
@@ -160,8 +162,10 @@ export class ZombieRenderer {
 
       const flash = z.flash;
       const build = z.stats.appearance.build ?? DEFAULT_BUILD;
+      const modeled = this.modeled?.(z) ?? false;
       for (const p of this.parts) {
         if (p.only && !p.only(z)) continue;
+        if (modeled && p.key !== 'aura') continue;
         const mesh = this.meshes.get(p.key)!;
         const nodes = this.rig.nodes[p.key];
         let idx = counts.get(p.key)!;

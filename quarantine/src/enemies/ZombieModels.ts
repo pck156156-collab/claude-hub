@@ -1,0 +1,518 @@
+/**
+ * 리깅 · 애니메이션된 3D 모델로 좀비를 그린다 (Quaternius, CC0).
+ * - 워커 · 스피터 · 폭발 좀비 · 탱커: "Zombie" 모델 (달리기 · 걷기 · 물기 · 대기 동작)
+ * - 러너: "Animated Men" 모델 3종을 감염자 색으로 (달리기 · 주먹 · 쓰러짐 동작)
+ * - 보스는 기존 절차적 모델 그대로 (ZombieRenderer). 엘리트 빛 고리 · 체력 바도 ZombieRenderer 가 그린다.
+ *
+ * 모든 좀비가 재질 하나를 같이 쓰고(정점 색 + 각진 음영), 옷 · 피부색 · 피격 섬광은 좀비마다 정점 색으로 바꾼다.
+ * 모델 파일은 scripts/convert-models.mjs 로 원본 FBX 에서 줄인 GLB.
+ */
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import zombieUrl from '../assets/models/zombie.glb?url';
+import menUrl from '../assets/models/men.glb?url';
+import { EnemyKind } from '../config/GameConfig';
+import { clamp, wrapAngle } from '../core/random';
+import { ELITE_CONFIG } from './EnemyData';
+import { Zombie, ZombieState } from './Zombie';
+
+/** 모델로 그리는 종류 */
+const MODELED: ReadonlySet<EnemyKind> = new Set<EnemyKind>(['walker', 'runner', 'spitter', 'exploder', 'tank']);
+
+/** 정점 영역 (색을 바꾸는 단위) */
+const enum R { Skin = 0, Shirt = 1, Pants = 2, Fixed = 3 }
+
+/** 사람 키 (모델은 키 1 로 저장) */
+const HEIGHT = 1.75;
+/** 키 1 일 때 동작 1배속의 이동 속도 (m/s, 발 궤적으로 잰 값) */
+const NATURAL: Record<string, number> = { ZombieWalk: 0.272, ZombieRun: 1.526, Man_Walk: 0.856, Man_Run: 1.311 };
+
+interface Template {
+  root: THREE.Object3D;
+  clips: Map<string, THREE.AnimationClip>;
+  /** 정점별 영역 */
+  regions: Uint8Array;
+  /** 고정 영역 정점의 원래 색 (rgb) */
+  fixed: Float32Array;
+}
+
+interface Inst {
+  zid: number;
+  men: boolean;
+  holder: THREE.Group;
+  pivot: THREE.Group;
+  mesh: THREE.SkinnedMesh;
+  mixer: THREE.AnimationMixer;
+  actions: Map<string, THREE.AnimationAction>;
+  cur: THREE.AnimationAction | null;
+  curName: string;
+  tpl: Template;
+  colors: THREE.BufferAttribute;
+  /** 지금 칠해진 상태 (같으면 색 버퍼를 다시 쓰지 않음) */
+  paintKey: string;
+  skin: THREE.Color;
+  shirt: THREE.Color;
+  pants: THREE.Color;
+  hit: number;
+  spine: THREE.Object3D | null;
+  neck: THREE.Object3D | null;
+  extras: THREE.Mesh[];
+  extraMat: THREE.MeshBasicMaterial | null;
+  bellyMat: THREE.MeshStandardMaterial | null;
+}
+
+export class ZombieModels {
+  ready = false;
+  failed = false;
+  /** 끄면 모든 좀비를 이전(절차적) 모델로 그린다 */
+  enabled = true;
+  private zombie: Template | null = null;
+  private men: Template[] = [];
+  private readonly material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9, metalness: 0 });
+  private readonly sphere = new THREE.SphereGeometry(1, 12, 9);
+  private readonly live = new Map<number, Inst>();
+  private readonly pool: { zombie: Inst[]; men: Inst[][] } = { zombie: [], men: [[], [], []] };
+  private readonly frustum = new THREE.Frustum();
+  private readonly projScreen = new THREE.Matrix4();
+  private readonly bound = new THREE.Sphere();
+  private readonly v = new THREE.Vector3();
+  private readonly fwd = new THREE.Vector3();
+  private readonly side = new THREE.Vector3();
+  private readonly white = new THREE.Color(1, 1, 1);
+  private readonly gold = new THREE.Color(ELITE_CONFIG.color);
+  private readonly tmp = new THREE.Color();
+  private clock = 0;
+  /** 이번 프레임에 화면 밖이라 건너뛴 수 (디버그) */
+  culled = 0;
+
+  constructor(private readonly scene: THREE.Scene) {}
+
+  /** 모델 파일 읽기. 실패하면 기존 절차적 좀비로 계속 (failed = true) */
+  async load(): Promise<void> {
+    try {
+      const loader = new GLTFLoader();
+      const [zg, mg] = await Promise.all([zombieUrl, menUrl].map(async (u) => loader.parseAsync(await readBinary(u), '')));
+      this.zombie = buildZombieTemplate(zg);
+      this.men = buildMenTemplates(mg);
+      this.ready = true;
+    } catch (err) {
+      console.warn('좀비 모델을 불러오지 못해 기본 모델로 표시합니다:', err);
+      this.failed = true;
+    }
+  }
+
+  /** 이 좀비를 모델로 그리는지 (아니면 ZombieRenderer 가 몸을 그린다) */
+  handles(z: Zombie): boolean {
+    return this.enabled && this.ready && MODELED.has(z.stats.kind);
+  }
+
+  update(dt: number, zombies: readonly Zombie[], alpha: number, camera: THREE.Camera): void {
+    if (!this.ready) return;
+    if (!this.enabled) { if (this.live.size) { for (const inst of this.live.values()) this.release(inst); this.live.clear(); } return; }
+    this.clock += dt;
+    camera.updateMatrixWorld();
+    this.projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.projScreen);
+    this.culled = 0;
+    const seen = new Set<number>();
+    for (const z of zombies) {
+      if (!MODELED.has(z.stats.kind) || z.exploded) continue;
+      seen.add(z.id);
+      let inst = this.live.get(z.id);
+      if (!inst) { inst = this.acquire(z); this.live.set(z.id, inst); }
+      const sc = z.stats.appearance.scale;
+      this.bound.center.set(z.position.x, 0.9 * sc, z.position.z);
+      this.bound.radius = 1.6 * sc + 1.2;
+      const visible = this.frustum.intersectsSphere(this.bound);
+      inst.holder.visible = visible;
+      for (const e of inst.extras) e.visible = visible;
+      if (!visible) { this.culled++; continue; }
+      this.animate(inst, z, dt, alpha);
+    }
+    for (const [id, inst] of this.live) if (!seen.has(id)) { this.release(inst); this.live.delete(id); }
+  }
+
+  get count(): number { return this.live.size; }
+
+  dispose(): void {
+    for (const inst of this.live.values()) this.release(inst);
+    this.live.clear();
+    for (const list of [this.pool.zombie, ...this.pool.men]) for (const i of list) disposeInst(this.scene, i);
+    this.material.dispose();
+    this.sphere.dispose();
+  }
+
+  // ── 인스턴스 (좀비가 사라지면 풀로 돌려 다시 씀)
+
+  private acquire(z: Zombie): Inst {
+    const men = z.stats.kind === 'runner';
+    const outfit = Math.floor(z.variant * 97) % 3;
+    const list = men ? this.pool.men[outfit] : this.pool.zombie;
+    const inst = list.pop() ?? this.create(men ? this.men[outfit] : this.zombie!, men);
+    inst.zid = z.id;
+    inst.holder.visible = true;
+    inst.paintKey = '';
+    inst.hit = 0;
+    inst.cur = null;
+    inst.curName = '';
+    inst.mixer.stopAllAction();
+    inst.pivot.rotation.set(0, 0, 0);
+    inst.pivot.position.set(0, 0, 0);
+    // 옷 · 피부색 (종류별 팔레트에서 좀비마다 고정 선택)
+    const ap = z.stats.appearance;
+    const pick = (list: number[], salt: number) => list[Math.floor(((z.variant * 9973 + salt) % 1) * list.length) % list.length];
+    inst.skin.set(pick(ap.skin, 0.13));
+    inst.shirt.set(pick(ap.shirts, 0.41));
+    inst.pants.set(pick(ap.pants, 0.77));
+    if (men) {
+      // 감염자: 사람 모델 피부를 창백한 녹회색으로, 옷은 때 묻은 색으로
+      inst.skin.lerp(this.tmp.set(0x8a9a80), 0.55);
+    }
+    if (z.stats.elite) inst.shirt.lerp(this.gold, 0.45);
+    this.setupExtras(inst, z);
+    this.scene.add(inst.holder);
+    return inst;
+  }
+
+  private release(inst: Inst): void {
+    inst.mixer.stopAllAction();
+    this.scene.remove(inst.holder);
+    for (const e of inst.extras) this.scene.remove(e);
+    inst.extras.length = 0;
+    const list = inst.men ? this.pool.men[this.men.indexOf(inst.tpl)] : this.pool.zombie;
+    list.push(inst);
+  }
+
+  private create(tpl: Template, men: boolean): Inst {
+    const root = cloneSkinned(tpl.root);
+    let mesh!: THREE.SkinnedMesh;
+    root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) mesh = o as THREE.SkinnedMesh; });
+    // 위치 · 뼈 등 공통 속성은 공유하고, 색만 좀비마다 따로
+    const g = new THREE.BufferGeometry();
+    const src = mesh.geometry;
+    for (const [name, attr] of Object.entries(src.attributes)) g.setAttribute(name, attr);
+    if (src.index) g.setIndex(src.index);
+    const colors = new THREE.BufferAttribute(new Float32Array(src.attributes.position.count * 3), 3);
+    colors.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('color', colors);
+    g.boundingSphere = src.boundingSphere?.clone() ?? null;
+    mesh.geometry = g;
+    mesh.material = this.material;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false; // 화면 밖 판정은 좀비 위치로 직접 한다
+    const pivot = new THREE.Group();
+    pivot.add(root);
+    const holder = new THREE.Group();
+    holder.name = men ? 'zombie-model-men' : 'zombie-model';
+    holder.add(pivot);
+    const mixer = new THREE.AnimationMixer(root);
+    const actions = new Map<string, THREE.AnimationAction>();
+    for (const [name, clip] of tpl.clips) actions.set(name, mixer.clipAction(clip));
+    return {
+      zid: -1, men, holder, pivot, mesh, mixer, actions, cur: null, curName: '', tpl, colors, paintKey: '',
+      skin: new THREE.Color(), shirt: new THREE.Color(), pants: new THREE.Color(), hit: 0,
+      spine: root.getObjectByName(men ? 'Abdomen' : 'Spine1') ?? null,
+      neck: root.getObjectByName('Neck') ?? null,
+      extras: [], extraMat: null, bellyMat: null,
+    };
+  }
+
+  /** 특수 좀비 표시: 스피터 독 주머니 · 폭발 좀비 부푼 배와 고름 · 탱커 배 */
+  private setupExtras(inst: Inst, z: Zombie): void {
+    const ap = z.stats.appearance;
+    const kind = z.stats.kind;
+    if (kind !== 'spitter' && kind !== 'exploder' && kind !== 'tank') return;
+    if (ap.glow !== undefined) {
+      inst.extraMat ??= new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+      const n = kind === 'spitter' ? 2 : kind === 'exploder' ? 3 : 0;
+      for (let i = 0; i < n; i++) { const m = new THREE.Mesh(this.sphere, inst.extraMat); m.name = 'zombie-glow'; inst.extras.push(m); }
+    }
+    if (kind === 'exploder' || kind === 'tank') {
+      inst.bellyMat ??= new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, flatShading: true });
+      const b = new THREE.Mesh(this.sphere, inst.bellyMat);
+      b.name = 'zombie-belly';
+      b.castShadow = true;
+      inst.extras.unshift(b);
+    }
+    for (const e of inst.extras) this.scene.add(e);
+  }
+
+  // ── 매 프레임
+
+  private animate(inst: Inst, z: Zombie, dt: number, alpha: number): void {
+    const s = z.stats;
+    const ap = s.appearance;
+    const H = HEIGHT * ap.scale;
+    const pos = this.v.lerpVectors(z.prevPosition, z.position, alpha);
+    const yaw = z.prevYaw + wrapAngle(z.yaw - z.prevYaw) * alpha;
+    inst.holder.position.set(pos.x, 0, pos.z);
+    inst.holder.rotation.set(0, yaw, 0);
+    const wide = s.kind === 'tank' ? 1.3 : s.kind === 'exploder' ? 1.12 : s.kind === 'runner' ? 0.94 : 1;
+    inst.holder.scale.set(H * wide, H, H * wide);
+
+    // 동작 고르기
+    const special = z.state === ZombieState.Special;
+    let name: string; let ts = 1; let fade = 0.22;
+    const moving = z.state === ZombieState.Chase || (special && z.moveSpeed > 0.3) || z.state === ZombieState.Hit;
+    const speed = Math.max(0.01, z.moveSpeed);
+    if (!z.alive) {
+      name = inst.men ? 'Man_Death' : inst.curName || 'ZombieIdle';
+      ts = 1.5;
+      fade = 0.12;
+    } else if (z.state === ZombieState.Spawn) {
+      name = inst.men ? 'Man_Idle' : 'ZombieBite';
+      ts = 1.6;
+    } else if (z.state === ZombieState.Attack) {
+      if (inst.men) { name = 'Man_Punch'; ts = 0.92 / Math.max(0.3, s.attackDuration); }
+      else { name = 'ZombieBite'; ts = 2.4 / Math.max(0.5, s.attackDuration); }
+      fade = 0.12;
+    } else if (special && z.special === 'dashPrep') {
+      name = 'Man_Idle'; ts = 2;
+    } else if (special && z.special === 'spit') {
+      name = 'ZombieBite'; ts = 2.2;
+    } else if (special && z.special === 'prime') {
+      name = 'ZombieIdle'; ts = 3;
+    } else if (moving && speed > 0.25) {
+      // 지금 속도에 가장 자연스러운 걸음 (재생 배속이 1 에 가까운 쪽)
+      const walk = inst.men ? 'Man_Walk' : 'ZombieWalk';
+      const run = inst.men ? 'Man_Run' : 'ZombieRun';
+      const tw = speed / (NATURAL[walk] * H);
+      const tr = speed / (NATURAL[run] * H);
+      if (Math.abs(Math.log(tw)) < Math.abs(Math.log(tr))) { name = walk; ts = tw; } else { name = run; ts = tr; }
+      ts = clamp(ts, 0.35, 2.6);
+    } else {
+      name = inst.men ? 'Man_Idle' : 'ZombieIdle';
+    }
+    this.play(inst, name, ts, fade, z);
+
+    // 피격 · 생성 · 사망 자세
+    inst.hit = Math.max(inst.hit * Math.exp(-10 * dt), z.hitKick > 0 ? Math.min(1, z.hitKick) : 0);
+    let rise = 0;
+    if (z.state === ZombieState.Spawn) rise = (1 - easeOut(clamp(z.stateTime / s.spawnTime, 0, 1))) * 1.7 * ap.scale;
+    let fall = 0; let sink = 0;
+    if (!z.alive) {
+      if (!inst.men) fall = easeOutBounce(clamp(z.deadTime / 0.7, 0, 1));
+      if (z.sinking) sink = clamp((z.deadTime - s.corpseTime) / 1.2, 0, 1) * 0.6;
+    }
+    let jitter = 0;
+    if (special && z.special === 'prime') jitter = Math.sin(this.clock * 60 + z.variant * 9) * 0.03 * clamp(z.specialTime / (s.explode?.primeTime ?? 1), 0, 1);
+    inst.pivot.rotation.set(-fall * (Math.PI / 2 - 0.12) - inst.hit * 0.22, 0, jitter * 4);
+    inst.pivot.position.set(0, (-rise - sink) / H + fall * 0.05, 0);
+
+    inst.mixer.update(dt);
+    inst.holder.updateMatrixWorld(true);
+    this.paint(inst, z);
+    this.placeExtras(inst, z, H);
+  }
+
+  private play(inst: Inst, name: string, ts: number, fade: number, z: Zombie): void {
+    const next = inst.actions.get(name);
+    if (!next) return;
+    if (inst.curName !== name) {
+      const once = name === 'Man_Death';
+      next.reset();
+      next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
+      next.clampWhenFinished = once;
+      // 같은 동작이라도 좀비마다 박자가 어긋나게
+      if (!once && name !== 'Man_Punch' && name !== 'ZombieBite') next.time = (z.variant * 7.31 % 1) * next.getClip().duration;
+      next.play();
+      if (inst.cur) next.crossFadeFrom(inst.cur, inst.cur ? fade : 0, false);
+      else next.setEffectiveWeight(1);
+      inst.cur = next;
+      inst.curName = name;
+    }
+    if (!z.alive && !inst.men) { next.setEffectiveTimeScale(0.15); return; } // 쓰러지는 동안 자세 유지
+    next.setEffectiveTimeScale(ts);
+  }
+
+  /** 정점 색: 피부 · 옷 · 바지 + 피격 섬광 · 사망 어둡게 */
+  private paint(inst: Inst, z: Zombie): void {
+    const flash = Math.round(z.flash * 8) / 8;
+    const key = `${flash}|${z.alive ? 1 : 0}`;
+    if (key === inst.paintKey) return;
+    inst.paintKey = key;
+    const arr = inst.colors.array as Float32Array;
+    const { regions, fixed } = inst.tpl;
+    const dark = z.alive ? 1 : 0.7;
+    const cols = [inst.skin, inst.shirt, inst.pants].map((c) => {
+      const o = this.tmp.copy(c).multiplyScalar(dark);
+      if (flash > 0) o.lerp(this.white, flash * 0.6).multiplyScalar(1 + flash * 0.8);
+      return [o.r, o.g, o.b];
+    });
+    for (let i = 0, n = regions.length; i < n; i++) {
+      const r = regions[i];
+      if (r === R.Fixed) {
+        let fr = fixed[i * 3], fg = fixed[i * 3 + 1], fb = fixed[i * 3 + 2];
+        if (flash > 0) { const k = flash * 0.6; fr += (1 - fr) * k; fg += (1 - fg) * k; fb += (1 - fb) * k; }
+        arr[i * 3] = fr * dark; arr[i * 3 + 1] = fg * dark; arr[i * 3 + 2] = fb * dark;
+      } else {
+        const c = cols[r];
+        arr[i * 3] = c[0]; arr[i * 3 + 1] = c[1]; arr[i * 3 + 2] = c[2];
+      }
+    }
+    inst.colors.needsUpdate = true;
+  }
+
+  /** 특수 부위를 뼈 위치에 맞춰 놓는다 */
+  private placeExtras(inst: Inst, z: Zombie, H: number): void {
+    if (!inst.extras.length) return;
+    const kind = z.stats.kind;
+    const ap = z.stats.appearance;
+    this.fwd.set(0, 0, 1).applyQuaternion(inst.holder.quaternion);
+    this.side.set(1, 0, 0).applyQuaternion(inst.holder.quaternion);
+    // 쓰러진 몸에서는 부위 숨김 (몸과 따로 놀지 않게)
+    const down = !z.alive && !inst.men && z.deadTime > 0.15;
+    let gi = 0;
+    for (const e of inst.extras) {
+      e.visible = inst.holder.visible && !down;
+      if (!e.visible) continue;
+      if (e.name === 'zombie-belly') {
+        const bone = inst.spine;
+        if (!bone) { e.visible = false; continue; }
+        bone.getWorldPosition(e.position);
+        let k = kind === 'exploder' ? 0.135 : 0.105;
+        if (kind === 'exploder') {
+          const prime = z.state === ZombieState.Special ? clamp(z.specialTime / (z.stats.explode?.primeTime ?? 1), 0, 1) : 0;
+          k *= 1 + Math.sin(this.clock * (3 + prime * 22) + z.variant * 6) * (0.04 + prime * 0.1) + prime * 0.22;
+        }
+        e.position.addScaledVector(this.fwd, (kind === 'exploder' ? 0.06 : 0.05) * H).y -= 0.07 * H;
+        e.scale.setScalar(k * H);
+        e.scale.y *= 0.92;
+        inst.bellyMat!.color.copy(inst.skin).multiplyScalar(kind === 'exploder' ? 1.05 : 0.9);
+        if (z.flash > 0) inst.bellyMat!.color.lerp(this.white, z.flash * 0.6);
+        continue;
+      }
+      // 발광 부위
+      const glow = ap.glow ?? 0xffffff;
+      let pulse = 0.75 + 0.25 * Math.sin(this.clock * 3 + z.variant * 4);
+      if (kind === 'exploder' && z.state === ZombieState.Special) {
+        const prime = clamp(z.specialTime / (z.stats.explode?.primeTime ?? 1), 0, 1);
+        pulse = 1 + prime * 2.2 * (0.5 + 0.5 * Math.sin(this.clock * (10 + prime * 30)));
+      }
+      if (kind === 'spitter' && z.special === 'spit') pulse = 1.6 + Math.sin(this.clock * 30) * 0.4;
+      inst.extraMat!.color.set(glow).multiplyScalar(z.alive ? pulse : 0.15);
+      if (kind === 'spitter') {
+        // 목 양옆 독 주머니
+        (inst.neck ?? inst.spine)!.getWorldPosition(e.position);
+        e.position.addScaledVector(this.side, (gi === 0 ? 1 : -1) * 0.055 * H).addScaledVector(this.fwd, 0.02 * H).y -= 0.02 * H;
+        e.scale.setScalar(0.035 * H);
+      } else {
+        // 배 위 고름 (부푼 배 표면)
+        inst.spine!.getWorldPosition(e.position);
+        const a = (gi - 1) * 0.7;
+        e.position.addScaledVector(this.fwd, 0.19 * H * Math.cos(a)).addScaledVector(this.side, 0.1 * H * Math.sin(a)).y += (-0.05 + (gi % 2) * 0.04) * H;
+        e.scale.setScalar(0.022 * H);
+      }
+      gi++;
+    }
+  }
+}
+
+// ── 모델 준비
+
+async function readBinary(url: string): Promise<ArrayBuffer> {
+  // 단일 HTML 빌드는 data: URL. fetch 를 막는 환경(콘텐츠 보안 정책)이 있어 직접 디코딩
+  if (url.startsWith('data:')) {
+    const b64 = url.slice(url.indexOf(',') + 1);
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out.buffer;
+  }
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  return res.arrayBuffer();
+}
+
+/** Zombie 모델: 텍스처(색 띠) 좌표로 정점 영역을 나눈다 */
+function buildZombieTemplate(g: { scene: THREE.Object3D; animations: THREE.AnimationClip[] }): Template {
+  const root = g.scene.getObjectByName('ZombieModel') ?? g.scene;
+  let mesh!: THREE.SkinnedMesh;
+  root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) mesh = o as THREE.SkinnedMesh; });
+  const uv = mesh.geometry.attributes.uv;
+  const n = mesh.geometry.attributes.position.count;
+  const regions = new Uint8Array(n);
+  const fixed = new Float32Array(n * 3);
+  // 원본 32×32 텍스처의 행: 피부(0-5, 오른쪽 이 · 혀) · 어두운 부분(6-10) · 뼈(11-16) · 셔츠(17-22) · 바지(23-27) · 피(28-31)
+  const c = new THREE.Color();
+  for (let i = 0; i < n; i++) {
+    const x = uv.getX(i) * 32, y = (1 - uv.getY(i)) * 32;
+    let r = R.Fixed;
+    if (y < 6) { if (x < 20) r = R.Skin; else c.setRGB(x < 26 ? 0.92 : 0.82, x < 26 ? 0.93 : 0.11, x < 26 ? 0.8 : 0.21, THREE.SRGBColorSpace); }
+    else if (y < 11) c.setRGB(0.16, 0.16, 0.16, THREE.SRGBColorSpace);
+    else if (y < 17) c.setRGB(0.86, 0.74, 0.45, THREE.SRGBColorSpace);
+    else if (y < 23) r = R.Shirt;
+    else if (y < 28) r = R.Pants;
+    else c.setRGB(0.5, 0.02, 0.04, THREE.SRGBColorSpace);
+    regions[i] = r;
+    fixed[i * 3] = c.r; fixed[i * 3 + 1] = c.g; fixed[i * 3 + 2] = c.b;
+  }
+  mesh.geometry.deleteAttribute('uv');
+  return { root, clips: new Map(g.animations.map((a) => [a.name, a])), regions, fixed };
+}
+
+/** Animated Men: 옷 3종. 재질별로 나뉜 조각을 하나로 합치고 재질 이름으로 영역을 정한다 */
+function buildMenTemplates(g: { scene: THREE.Object3D; animations: THREE.AnimationClip[] }): Template[] {
+  const clips = new Map(g.animations.map((a) => [a.name, a]));
+  const names = ['Model_Male_Casual', 'Model_Male_LongSleeve', 'Model_Male_Suit'];
+  return names.map((nm) => {
+    const root = g.scene.getObjectByName(nm);
+    if (!root) throw new Error(`모델 없음: ${nm}`);
+    // 같은 이름 뼈가 여러 벌이라 로더가 붙인 _1 · _2 를 떼어 동작 트랙과 이름을 맞춘다
+    root.traverse((o) => { if (!(o as THREE.Mesh).isMesh && o !== root) o.name = o.name.replace(/_\d+$/, ''); });
+    const parts: THREE.SkinnedMesh[] = [];
+    root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) parts.push(o as THREE.SkinnedMesh); });
+    const geos: THREE.BufferGeometry[] = [];
+    const regionList: number[] = [];
+    const fixedList: number[] = [];
+    const c = new THREE.Color();
+    for (const p of parts) {
+      const geo = p.geometry.clone();
+      for (const k of Object.keys(geo.attributes)) if (!['position', 'skinIndex', 'skinWeight'].includes(k)) geo.deleteAttribute(k);
+      const g2 = geo.index ? geo.toNonIndexed() : geo;
+      const mat = (Array.isArray(p.material) ? p.material[0] : p.material) as THREE.MeshStandardMaterial;
+      const name = mat.name;
+      const r = name === 'Skin' ? R.Skin : name === 'Shirt' ? R.Shirt : name === 'Pants' ? R.Pants : R.Fixed;
+      c.copy(mat.color ?? WHITE);
+      if (name === 'TieTexture') c.setRGB(0.35, 0.05, 0.06);
+      for (let i = 0; i < g2.attributes.position.count; i++) { regionList.push(r); fixedList.push(c.r, c.g, c.b); }
+      geos.push(g2);
+    }
+    const merged = mergeGeometries(geos, false);
+    if (!merged) throw new Error(`모델 합치기 실패: ${nm}`);
+    const first = parts[0];
+    const mesh = new THREE.SkinnedMesh(merged, first.material);
+    mesh.name = 'body';
+    first.parent!.add(mesh);
+    mesh.bind(first.skeleton, first.bindMatrix);
+    for (const p of parts) p.removeFromParent();
+    return { root, clips, regions: Uint8Array.from(regionList), fixed: Float32Array.from(fixedList) };
+  });
+}
+
+const WHITE = new THREE.Color(1, 1, 1);
+
+function disposeInst(scene: THREE.Scene, i: Inst): void {
+  scene.remove(i.holder);
+  i.mixer.stopAllAction();
+  i.mixer.uncacheRoot(i.mixer.getRoot());
+  i.mesh.geometry.dispose();
+  i.extraMat?.dispose();
+  i.bellyMat?.dispose();
+}
+
+function easeOut(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+function easeOutBounce(t: number): number {
+  if (t < 0.75) return easeOut(t / 0.75);
+  const k = (t - 0.75) / 0.25;
+  return 1 - Math.sin(k * Math.PI) * 0.06;
+}
+
+/** 테스트용 */
+export const MODEL_INFO = { MODELED, NATURAL, HEIGHT };
