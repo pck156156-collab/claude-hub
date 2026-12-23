@@ -1,0 +1,258 @@
+// 10단계 통합 검증 (실제 Chromium): 메뉴 흐름 · 오류 처리 · 화면 비율 · 회전 · PWA · 메모리
+// 사용: node tests/e2e/smoke.cjs <단일 HTML file:// URL> <배포 서버 http URL | -> [결과 폴더]
+const { chromium, devices } = require('playwright');
+
+const fileUrl = process.argv[2];
+const httpUrl = process.argv[3] && process.argv[3] !== '-' ? process.argv[3] : null;
+const outDir = process.argv[4] || '.';
+const ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--js-flags=--expose-gc', '--enable-precise-memory-info'];
+const results = [];
+const rec = (id, name, pass, detail) => { results.push({ id, name, pass, detail }); console.log(`${pass ? 'PASS' : 'FAIL'} [${id}] ${name} — ${detail}`); };
+const allErrors = [];
+
+async function open(b, url, opts = {}, init) {
+  const ctx = await b.newContext({ viewport: { width: 1280, height: 720 }, ...opts });
+  if (init) await ctx.addInitScript(init);
+  const p = await ctx.newPage();
+  const errs = [];
+  p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+  p.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
+  await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 });
+  await p.waitForFunction(() => window.__game || !document.getElementById('screen-error').hidden, null, { timeout: 120000 });
+  await p.waitForTimeout(300);
+  return { ctx, p, errs };
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+(async () => {
+  const b = await chromium.launch({ args: ARGS });
+
+  // ══ S1. PC 메뉴 흐름: 맵 · 모드 · 난이도 선택 → 시작 → 조작 → 일시정지 → 재개 → 게임 오버 → 다시 시작 → 메인 메뉴
+  {
+    const { ctx, p, errs } = await open(b, fileUrl);
+    const flow = {};
+    flow.version = await p.textContent('[data-version]');
+    await p.click('.map-card[data-map="factory"]').catch(() => {});
+    await p.click('.mode-card[data-mode="challenge"]').catch(() => {});
+    const sel = await p.evaluate(() => ({ map: window.__game.settings.map, mode: window.__game.settings.mode }));
+    await p.click('#btn-start');
+    await wait(400);
+    flow.start = await p.evaluate(() => ({ state: window.__game.state, map: window.__game.world.def.id, mode: window.__game.rules.mode.id }));
+    await p.mouse.move(900, 300);
+    await p.keyboard.down('KeyW');
+    await p.mouse.down();
+    await wait(900);
+    await p.mouse.up();
+    await p.keyboard.up('KeyW');
+    flow.play = await p.evaluate(() => ({ shots: window.__game.weapon.shotsFired, z: window.__game.player.position.z }));
+    await p.keyboard.press('Escape');
+    flow.paused = await p.evaluate(() => window.__game.state);
+    await p.click('#btn-resume');
+    flow.resumed = await p.evaluate(() => window.__game.state);
+    await p.evaluate(() => { const g = window.__game; g.player.health = 1; g.player.invulnerable = 0; g.player.receiveAttack({ damage: 999, point: g.player.position.clone(), direction: g.player.position.clone().set(1, 0, 0), sourceId: 'test', attackId: 1 }); });
+    await p.waitForFunction(() => !document.getElementById('screen-gameover').hidden, null, { timeout: 15000 }).catch(() => {});
+    flow.over = await p.evaluate(() => ({ state: window.__game.state, screen: !document.getElementById('screen-gameover').hidden }));
+    await p.click('#btn-restart');
+    await p.click('#btn-restart').catch(() => {});
+    await p.evaluate(() => window.__game.restart());
+    flow.restart = await p.evaluate(() => ({ state: window.__game.state, hp: window.__game.player.health, max: window.__game.player.maxHealth, t: window.__game.waves.time, musicVoices: window.__game.audio.padOscs.length, musicStarted: window.__game.audio.musicStarted }));
+    await p.keyboard.press('Escape');
+    await p.click('#btn-menu-pause');
+    flow.menu = await p.evaluate(() => ({ state: window.__game.state, start: !document.getElementById('screen-start').hidden }));
+    rec('S1', 'PC 메뉴 흐름: 맵 · 모드 선택 → 시작 → 이동 · 사격 → 일시정지/재개 → 게임 오버 → 다시 시작(3회, 배경음 중복 없음) → 메인 메뉴',
+      /^v\d+\.\d+\.\d+$/.test(flow.version) && sel.map === 'factory' && sel.mode === 'challenge' && flow.start.state === 'playing' && flow.start.map === 'factory' && flow.start.mode === 'challenge'
+      && flow.play.shots >= 3 && flow.paused === 'paused' && flow.resumed === 'playing' && flow.over.screen && flow.restart.state === 'playing' && flow.restart.hp === flow.restart.max && flow.restart.t < 0.5 && flow.restart.musicVoices === 4 && flow.menu.start,
+      `${flow.version} · ${JSON.stringify(flow)} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
+  // ══ S2. 저장소(localStorage) 차단 환경에서도 실행
+  {
+    const { ctx, p, errs } = await open(b, fileUrl, {}, () => { Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('blocked', 'SecurityError'); } }); });
+    await p.click('#btn-start');
+    // CPU 경합 시 첫 프레임이 늦을 수 있으므로 게임 시간이 실제로 흐를 때까지 최대 5초 대기
+    await p.waitForFunction(() => window.__game.waves.time > 0.1, null, { timeout: 5000 }).catch(() => {});
+    const r = await p.evaluate(() => ({ state: window.__game.state, t: window.__game.waves.time }));
+    rec('S2', '저장소 접근 차단: 게임 실행 · 시작 · 진행 (기록 · 설정 저장만 생략)', r.state === 'playing' && r.t > 0 && errs.length === 0, `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    await ctx.close();
+  }
+
+  // ══ S3. 오디오 장치 실패: 소리 없이 진행 + 안내
+  {
+    const { ctx, p, errs } = await open(b, fileUrl, {}, () => { window.AudioContext = function () { throw new Error('audio device unavailable'); }; window.webkitAudioContext = undefined; });
+    await p.click('#btn-start');
+    await wait(500);
+    const r = await p.evaluate(() => ({ state: window.__game.state, failed: window.__game.audio.failed, toast: document.getElementById('toast').textContent }));
+    rec('S3', '오디오 재생 실패: 게임은 소리 없이 시작 · 안내 표시 · 예외 없음', r.state === 'playing' && r.failed && /오디오/.test(r.toast) && errs.length === 0, `${JSON.stringify(r)} · 오류 ${errs.join(' | ') || '없음'}`);
+    await ctx.close();
+  }
+
+  // ══ S4. WebGL 컨텍스트 손실 → 일시정지(계속 버튼 잠금) → 복구 → 같은 판 계속
+  {
+    const { ctx, p, errs } = await open(b, fileUrl);
+    await p.click('#btn-start');
+    await wait(400);
+    const r = await p.evaluate(async () => {
+      const g = window.__game; const ext = g.renderer.getContext().getExtension('WEBGL_lose_context');
+      const before = { x: g.player.position.x, hp: g.player.health, t: g.waves.time };
+      ext.loseContext();
+      await new Promise((r) => setTimeout(r, 500));
+      const resumeBtn = document.getElementById('btn-resume');
+      const lost = { state: g.state, flag: g.contextLost, disabled: resumeBtn.disabled };
+      resumeBtn.click(); // 잠겨 있으므로 무시되어야 함
+      const stillPaused = g.state;
+      ext.restoreContext();
+      await new Promise((r) => setTimeout(r, 800));
+      const restored = { flag: g.contextLost, disabled: resumeBtn.disabled, err: !document.getElementById('screen-error').hidden };
+      resumeBtn.click();
+      // 재개 후 게임 시간이 실제로 흐르는지 (느린 소프트웨어 렌더링 환경 고려: 최대 5초 대기)
+      for (let i = 0; i < 50 && g.waves.time - before.t < 0.3; i++) await new Promise((r) => setTimeout(r, 100));
+      const t1 = g.waves.time;
+      return { before, lost, stillPaused, restored, state: g.state, advanced: t1 - before.t, calls: g.renderer.info.render.calls, hp: g.player.health };
+    });
+    await p.screenshot({ path: `${outDir}/s4_context_restored.png` });
+    rec('S4', 'WebGL 컨텍스트 손실: 자동 일시정지 · 복구 전 재개 불가 · 복구 후 같은 판 이어서 진행 · 다시 그림',
+      r.lost.state === 'paused' && r.lost.flag && r.lost.disabled && r.stillPaused === 'paused' && !r.restored.flag && !r.restored.disabled && !r.restored.err && r.state === 'playing' && r.advanced >= 0.3 && r.calls > 0 && r.hp === r.before.hp,
+      `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    await ctx.close();
+  }
+
+  // ══ S5. 런타임 오류: 한 번은 기록 후 계속, 계속 실패하면 오류 화면 + 새로고침 버튼
+  {
+    const { ctx, p } = await open(b, fileUrl);
+    await p.click('#btn-start');
+    await wait(300);
+    const r = await p.evaluate(async () => {
+      const g = window.__game; const orig = g.effects.update.bind(g.effects); let n = 0;
+      g.effects.update = (...a) => { if (n++ < 1) throw new Error('일회성 오류'); return orig(...a); };
+      const t0 = g.waves.time; await new Promise((r) => setTimeout(r, 700));
+      const once = { state: g.state, advanced: g.waves.time - t0 };
+      g.effects.update = () => { throw new Error('지속 오류'); };
+      await new Promise((r) => setTimeout(r, 2500));
+      return { once, state: g.state, screen: !document.getElementById('screen-error').hidden, text: document.getElementById('error-text').textContent, reload: !!document.getElementById('btn-reload') };
+    });
+    rec('S5', '런타임 오류: 일회성은 기록 후 계속 · 매 프레임 실패하면 멈추고 오류 화면(새로고침 버튼)',
+      r.once.state === 'playing' && r.once.advanced > 0.1 && r.state === 'error' && r.screen && /지속 오류/.test(r.text) && r.reload, JSON.stringify(r));
+    await ctx.close();
+  }
+
+  // ══ S6. 표시 영역 ≠ window 크기(모바일 주소창 등) + 동적 해상도 조절 후에도 버퍼 = 카메라 비율
+  {
+    const { ctx, p, errs } = await open(b, fileUrl, { ...devices['Pixel 7'] });
+    await p.locator('#btn-start').tap();
+    await wait(300);
+    const r = await p.evaluate(async () => {
+      const g = window.__game; const cv = g.renderer.domElement; const app = document.getElementById('app');
+      app.style.height = (innerHeight - 90) + 'px'; app.style.bottom = 'auto';
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const m = () => ({ buf: +(cv.width / cv.height).toFixed(4), css: +(cv.clientWidth / cv.clientHeight).toFixed(4), cam: +g.gameCamera.camera.aspect.toFixed(4) });
+      const a = m();
+      g.applyPixelRatio(Math.max(0.5, g.pixelRatio - 0.25));
+      const b2 = m();
+      app.style.height = ''; app.style.bottom = '';
+      return { a, b: b2 };
+    });
+    const ok = (x) => Math.abs(x.buf - x.css) < 0.01 && Math.abs(x.cam - x.css) < 0.002;
+    rec('S6', '표시 영역이 window 크기와 달라도(주소창 등) · 동적 해상도 조절 후에도 버퍼 = CSS = 카메라 비율 (늘어남 없음)', ok(r.a) && ok(r.b) && errs.length === 0, JSON.stringify(r));
+    await ctx.close();
+  }
+
+  // ══ S7. 게임 중 회전: 상태 유지 · 눌린 터치 정리
+  {
+    const { ctx, p, errs } = await open(b, fileUrl, { ...devices['Pixel 7'] });
+    const cdp = await ctx.newCDPSession(p);
+    await p.locator('#btn-start').tap();
+    await wait(300);
+    const snap = () => p.evaluate(() => { const g = window.__game; return { st: g.state, x: +g.player.position.x.toFixed(3), z: +g.player.position.z.toFixed(3), hp: g.player.health, ammo: g.weapon.ammo, gun: g.weapons.currentId, melee: g.weapons.meleeId, lv: g.experience.levels.level, xp: g.experience.levels.xp, wave: g.waves.wave, t: +g.waves.time.toFixed(3), zc: g.zombies.aliveCount, kills: g.zombies.kills, loads: g.mapLoads }; });
+    await p.evaluate(() => { const g = window.__game; g.stop(); for (let i = 0; i < 400; i++) g.advance(1 / 60, false); g.player.health = 63; g.weapon.ammo = 7; g.experience.collect(5); });
+    const s0 = await snap();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 80, y: 700, id: 1 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 80, y: 640, id: 1 }] });
+    const held = await p.evaluate(() => window.__game.touch.move.y);
+    await p.setViewportSize({ width: 915, height: 412 });
+    await p.evaluate(() => window.dispatchEvent(new Event('orientationchange')));
+    await wait(350);
+    const s1 = await snap();
+    const touch = await p.evaluate(() => ({ y: window.__game.touch.move.y, aim: window.__game.touch.aim.active }));
+    await p.setViewportSize({ width: 412, height: 915 });
+    await p.evaluate(() => window.dispatchEvent(new Event('orientationchange')));
+    await wait(350);
+    const s2 = await snap();
+    const same = (a, c) => JSON.stringify(a) === JSON.stringify(c);
+    rec('S7', '플레이 중 화면 회전(세로→가로→세로): 위치 · 체력 · 탄약 · 무기 · 경험치 · 레벨 · 웨이브 · 적 · 시간 유지, 재시작 없음, 눌린 터치 해제',
+      held > 0.5 && same(s0, s1) && same(s0, s2) && touch.y === 0 && !touch.aim && errs.length === 0, `${JSON.stringify(s0)} → 회전 2회 동일 ${same(s0, s1) && same(s0, s2)} · 터치 ${held.toFixed(2)} → ${touch.y}`);
+    await ctx.close();
+  }
+
+  // ══ S8. 메모리: 재시작 · 메뉴 · 맵 · 모드 반복 후 GPU 자원 · JS 힙이 계속 늘지 않음
+  {
+    const { ctx, p, errs } = await open(b, fileUrl);
+    await p.click('#btn-start');
+    await wait(300);
+    await p.evaluate(() => {
+      const g = window.__game; g.stop(); g.player.receiveAttack = () => false;
+      window.__pick = () => { let n = 0; while (g.state === 'levelup' && n++ < 20) { const r = g.rewards.current; if (!r) break; if (r.kind === 'upgrade') g.chooseUpgrade(g.levelUp.choices[0].def.id); else g.decideWeaponReward(r.kind === 'boss' ? 'heal' : null, null); } };
+      window.__play = (sec) => { for (let i = 0; i < sec * 60; i++) { if (g.state === 'levelup') window.__pick(); g.advance(1 / 60, i % 6 === 0); } };
+    });
+    const meas = () => p.evaluate(async () => {
+      const g = window.__game; for (let i = 0; i < 3; i++) { window.gc?.(); await new Promise((r) => setTimeout(r, 30)); }
+      let objs = 0; g.scene.traverse(() => objs++);
+      const m = g.renderer.info.memory;
+      return { heap: +(performance.memory.usedJSHeapSize / 1048576).toFixed(1), geo: m.geometries, tex: m.textures, prog: g.renderer.info.programs.length, objs, dom: document.getElementsByTagName('*').length };
+    });
+    const cycle = async (i) => {
+      const modes = ['endless', 'challenge', 'hardcore'], maps = ['city', 'factory', 'hospital'];
+      await p.evaluate(([m, mp]) => { const g = window.__game; g.goToMenu(); g.settings.mode = m; g.settings.map = mp; g.startRun(); g.stop(); g.player.receiveAttack = () => false; }, [modes[i % 3], maps[i % 3]]);
+      await p.evaluate(() => window.__play(5));
+      for (let k = 0; k < 2; k++) { await p.evaluate(() => { window.__game.restart(); window.__game.stop(); }); await p.evaluate(() => window.__play(3)); }
+    };
+    for (let i = 0; i < 3; i++) await cycle(i); // 워밍업: 맵 3종 · 모드 3종 셰이더 · 텍스처 한 번씩
+    const m0 = await meas();
+    for (let i = 3; i < 12; i++) await cycle(i);
+    const m1 = await meas();
+    rec('S8', '메모리: 맵 · 모드 · 메뉴 · 재시작 27회 반복 → 지오메트리 · 텍스처 · 셰이더 · 씬 객체 · DOM 증가 없음, JS 힙 증가 < 8MB',
+      m1.geo <= m0.geo + 2 && m1.tex <= m0.tex && m1.prog <= m0.prog && m1.objs <= m0.objs + 5 && m1.dom <= m0.dom + 5 && m1.heap - m0.heap < 8 && errs.length === 0,
+      `워밍업 후 ${JSON.stringify(m0)} → 반복 후 ${JSON.stringify(m1)}`);
+    await ctx.close();
+  }
+
+  // ══ S9. PWA (배포 서버): 매니페스트 · 아이콘 · 서비스 워커 · 오프라인 재실행
+  if (httpUrl) {
+    const ctx = await b.newContext({ viewport: { width: 1280, height: 720 } });
+    const p = await ctx.newPage();
+    const errs = [];
+    p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+    await p.goto(httpUrl, { waitUntil: 'load' });
+    await p.waitForFunction(() => window.__game, null, { timeout: 60000 });
+    const man = await p.evaluate(async () => {
+      const href = document.querySelector('link[rel="manifest"]').href;
+      const m = await (await fetch(href)).json();
+      const icons = await Promise.all(m.icons.map(async (i) => { const r = await fetch(new URL(i.src, href)); return r.ok && (await r.blob()).size > 0; }));
+      await navigator.serviceWorker.ready;
+      return { name: m.name, start: m.start_url, display: m.display, theme: m.theme_color, icons: icons.every(Boolean), n: m.icons.length, sw: !!navigator.serviceWorker.controller || !!(await navigator.serviceWorker.getRegistration()) };
+    });
+    await p.reload({ waitUntil: 'load' });
+    await p.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 15000 }).catch(() => {});
+    await ctx.setOffline(true);
+    await p.reload({ waitUntil: 'load' }).catch(() => {});
+    const offline = await p.waitForFunction(() => window.__game, null, { timeout: 30000 }).then(() => true).catch(() => false);
+    let off = {};
+    if (offline) { await p.click('#btn-start'); await wait(500); off = await p.evaluate(() => ({ state: window.__game.state, calls: window.__game.renderer.info.render.calls })); }
+    await ctx.setOffline(false);
+    rec('S9', 'PWA: 매니페스트(이름 · 시작 URL · 표시 방식 · 색상 · 아이콘) · 서비스 워커 등록 · 네트워크 끊김 상태에서 새로고침 후 실행 · 플레이',
+      man.name === 'QUARANTINE' && man.start === './' && man.icons && man.n >= 3 && man.sw && offline && off.state === 'playing' && off.calls > 0,
+      `${JSON.stringify(man)} · 오프라인 실행 ${offline} ${JSON.stringify(off)} · 오류 ${errs.length}`);
+    allErrors.push(...errs.filter((e) => !/ERR_INTERNET_DISCONNECTED/.test(e)));
+    await ctx.close();
+  } else {
+    console.log('SKIP [S9] PWA: 배포 서버 URL 없음');
+  }
+
+  rec('E0', '콘솔 오류 없음 (정상 흐름)', allErrors.length === 0, allErrors.slice(0, 5).join(' | ') || '없음');
+  await b.close();
+  const failed = results.filter((r) => !r.pass).length;
+  console.log(`\n${results.length - failed}/${results.length} 통과`);
+  require('fs').writeFileSync(`${outDir}/smoke-results.json`, JSON.stringify(results, null, 2));
+  process.exit(failed ? 1 : 0);
+})();
