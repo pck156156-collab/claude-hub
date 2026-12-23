@@ -518,6 +518,18 @@ export class PlayerSkin {
       }
     }
     if (this.upW < 1e-3) return;
+    // 옆 · 대각선 달리기 동작(총 없는 달리기)의 큰 몸 흔들림이 상체로 옮겨지지 않게:
+    // 옆으로 가는 비율만큼 가슴을 똑바로 세운다 (앞 · 뒤 달리기의 자연스러운 숙임은 그대로)
+    if (a.speed > 0.6) {
+      const kUp = 0.8 * Math.min(1, Math.abs(a.lateral) / a.speed) * this.upW * this.legW;
+      if (kUp > 0.01) {
+        this.torso.getWorldQuaternion(_q2);
+        const cur = _g3.set(0, 1, 0).applyQuaternion(_q.copy(_q2).multiply(_pq.copy(this.restTorsoQ).invert()));
+        const want = _f.copy(cur).lerp(_e.set(0, 1, 0), kUp).normalize();
+        _q.setFromUnitVectors(cur, want).multiply(_q2);
+        setWorld(this.torso, _q, null);
+      }
+    }
     // 상체 동작에서 총 방향: 오른손 손잡이 → 왼손 받침. 조준 방향(수평)에 맞춰 가슴을 돌린다
     const R = this.gripPoint(this.hands[1], _g1);
     const L = this.gripPoint(this.hands[0], _g2);
