@@ -16,8 +16,6 @@ import menUrl from '../assets/models/men.glb?url';
 import gunsUrl from '../assets/models/guns.glb?url';
 import playerAnimsUrl from '../assets/models/player-anims.glb?url';
 import bossUrl from '../assets/models/boss.glb?url';
-import heroUrl from '../assets/models/survivor.glb?url';
-import heroAnimsUrl from '../assets/models/survivor-anims.glb?url';
 import bossAnimsUrl from '../assets/models/boss-anims.glb?url';
 import { EnemyKind } from '../config/GameConfig';
 import { clamp, wrapAngle } from '../core/random';
@@ -94,8 +92,6 @@ export class ZombieModels {
   private zombie: Template | null = null;
   private bossTpl: Template | null = null;
   /** 주인공 (생존자 모델, Mixamo 뼈대) · 그 뼈대로 옮긴 소총 동작 */
-  heroTpl: Template | null = null;
-  heroClips: THREE.AnimationClip[] = [];
   private men: Template[] = [];
   /** 총 5종 모델 (gun_<id> 메시) */
   private guns: THREE.Object3D | null = null;
@@ -129,14 +125,6 @@ export class ZombieModels {
       this.playerClips = pa.animations;
       this.zombie = buildZombieTemplate(zg);
       this.men = buildMenTemplates(mg);
-      // 주인공 모델: 못 읽으면 예전 주인공(Animated Men)으로
-      try {
-        const [hg, ha] = await Promise.all([heroUrl, heroAnimsUrl].map(async (u) => loader.parseAsync(await readBinary(u), '')));
-        this.heroTpl = { root: hg.scene, clips: new Map(), regions: new Uint8Array(0), fixed: new Float32Array(0) };
-        this.heroClips = ha.animations;
-      } catch (err) {
-        console.warn('주인공 모델을 불러오지 못해 예전 모델로 표시합니다:', err);
-      }
       // 보스는 따로: 못 읽으면 보스만 기존 절차적 모델
       try {
         const [bg, ba] = await Promise.all([bossUrl, bossAnimsUrl].map(async (u) => loader.parseAsync(await readBinary(u), '')));
