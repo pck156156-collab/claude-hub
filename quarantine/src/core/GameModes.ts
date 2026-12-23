@@ -1,3 +1,4 @@
+import { L } from '../ui/i18n';
 import { DIFFICULTIES, DifficultyDef, DifficultyId } from '../config/GameConfig';
 
 /** 게임 모드 (9단계) */
@@ -74,7 +75,7 @@ export function resolveRules(modeId: ModeId, chosen: DifficultyId): RunRules {
   const d = DIFFICULTIES[difficultyId];
   const enemy: DifficultyDef = {
     ...d,
-    label: mode.id === 'hardcore' ? '하드코어' : d.label,
+    label: mode.id === 'hardcore' ? mode.title : d.label,
     enemyDamage: mode.enemyDamageOverride ?? d.enemyDamage,
     specialWeight: +(d.specialWeight * mode.specialWeightMul).toFixed(3),
   };
@@ -84,7 +85,7 @@ export function resolveRules(modeId: ModeId, chosen: DifficultyId): RunRules {
     bossHealMul: mode.bossHealMul,
     eliteHealMul: mode.eliteHealMul,
     finalWave: mode.finalWave,
-    label: `${mode.title} · ${mode.difficultyLocked ? `${d.label} 고정` : d.label}`,
+    get label() { return `${mode.title} · ${mode.difficultyLocked ? L(`${d.label} 고정`, `${d.label} locked`) : d.label}`; },
   };
 }
 

@@ -1,3 +1,4 @@
+import { L } from '../ui/i18n';
 /**
  * 적 종류 데이터 (6단계: 특수 좀비 · 엘리트 · 보스) + 웨이브별 등장 규칙.
  * 밸런스(능력치 · 등장 비율 · 동시 출현 상한 · 보스 성장)는 이 파일만 고치면 된다.
@@ -145,6 +146,9 @@ export function makeElite(base: ZombieStats): ZombieStats {
     appearance: { ...base.appearance, scale: base.appearance.scale * c.scale },
     abilities: [...base.abilities, '엘리트: 체력 3배 · 피해 1.5배 · 경험치 5배'],
   };
+  // 이름 · 능력 설명은 읽을 때 지금 언어로 (base 의 필드는 i18n-en 이 getter 로 바꿔 둠)
+  Object.defineProperty(e, 'name', { get: () => L(`엘리트 ${base.name}`, `Elite ${base.name}`), enumerable: true, configurable: true });
+  Object.defineProperty(e, 'abilities', { get: () => [...base.abilities, L('엘리트: 체력 3배 · 피해 1.5배 · 경험치 5배', 'Elite: 3× health · 1.5× damage · 5× XP')], enumerable: true, configurable: true });
   if (eliteCache.size > 64) eliteCache.clear();
   eliteCache.set(base, e);
   return e;

@@ -4,6 +4,7 @@ import { MAPS, MAP_IDS, MapId } from '../world/maps/MapDefs';
 import { MODES, MODE_IDS, ModeId } from '../core/GameModes';
 import { formatTime } from '../waves/WaveSystem';
 import { CONTROL_MODES, ControlMode } from '../core/Platform';
+import { L, getLang, setLang, Lang } from './i18n';
 
 /**
  * DOM 기반 HUD: 체력 · 탄약 · 무기 이름 · 조준 커서 · 화면 전환.
@@ -104,6 +105,7 @@ export class GameUI {
   /** 조작 방식 선택 (자동 · 터치 · 키보드마우스) */
   onControls: ((m: ControlMode) => void) | null = null;
   private readonly controlButtons: HTMLButtonElement[] = [];
+  private readonly langButtons: HTMLButtonElement[] = [];
 
   constructor() {
     $('btn-start').addEventListener('click', () => this.onStart?.());
@@ -133,6 +135,7 @@ export class GameUI {
         b.className = 'q-btn';
         b.dataset.difficulty = id;
         b.textContent = d.label;
+        b.dataset.lbl = 'diff';
         b.addEventListener('click', () => this.onDifficulty?.(id as DifficultyId));
         group.appendChild(b);
         this.difficultyButtons.push(b);
@@ -145,11 +148,26 @@ export class GameUI {
         b.className = 'q-btn';
         b.dataset.controls = id;
         b.textContent = label;
+        b.dataset.lbl = 'ctrl';
         b.addEventListener('click', () => this.onControls?.(id as ControlMode));
         group.appendChild(b);
         this.controlButtons.push(b);
       }
     }
+    for (const group of document.querySelectorAll('.lang-group')) {
+      for (const [id, label] of [['ko', '한국어'], ['en', 'English']] as [Lang, string][]) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'q-btn';
+        b.dataset.lang = id;
+        b.lang = id;
+        b.textContent = label;
+        b.addEventListener('click', () => setLang(id));
+        group.appendChild(b);
+        this.langButtons.push(b);
+      }
+    }
+    this.syncLangButtons();
     for (const group of document.querySelectorAll('.quality-group')) {
       for (const [level, preset] of Object.entries(QUALITY_PRESETS)) {
         const b = document.createElement('button');
@@ -157,11 +175,28 @@ export class GameUI {
         b.className = 'q-btn';
         b.dataset.quality = level;
         b.textContent = preset.label;
+        b.dataset.lbl = 'qual';
         b.addEventListener('click', () => this.onQuality?.(level as QualityLevel));
         group.appendChild(b);
         this.qualityButtons.push(b);
       }
     }
+  }
+
+  private syncLangButtons(): void {
+    for (const b of this.langButtons) b.setAttribute('aria-pressed', String(b.dataset.lang === getLang()));
+  }
+
+  /** 언어가 바뀌면 코드로 채운 문구(메뉴 카드 · 옵션 버튼)를 다시 채운다. 값 캐시도 비워 HUD 가 다시 그려지게 */
+  relabel(): void {
+    this.syncLangButtons();
+    for (const b of this.difficultyButtons) b.textContent = DIFFICULTIES[b.dataset.difficulty as DifficultyId].label;
+    for (const b of this.controlButtons) b.textContent = CONTROL_MODES[b.dataset.controls as ControlMode];
+    for (const b of this.qualityButtons) b.textContent = QUALITY_PRESETS[b.dataset.quality as QualityLevel].label;
+    for (const [id, b] of this.mapCards) this.fillMapCard(b, id);
+    for (const [id, b] of this.modeCards) this.fillModeCard(b, id);
+    for (const k of Object.keys(this.last)) delete this.last[k];
+    this.pipEls = [];
   }
 
   /** 생존 목표 패널 (초 단위로만 DOM 갱신) */
@@ -178,7 +213,7 @@ export class GameUI {
   setGameSettings(st: { difficulty: DifficultyId; shake: number; damageNumbers: boolean; meleeAutoTarget?: boolean; vibration?: boolean; models3d?: boolean }): void {
     for (const b of this.difficultyButtons) b.setAttribute('aria-pressed', String(b.dataset.difficulty === st.difficulty));
 
-    for (const el of document.querySelectorAll<HTMLElement>('[data-diffnote]')) el.textContent = DIFFICULTIES[st.difficulty].desc + (st.difficulty !== 'normal' ? ' · 최고 기록은 난이도별로 따로 저장' : '');
+    for (const el of document.querySelectorAll<HTMLElement>('[data-diffnote]')) el.textContent = DIFFICULTIES[st.difficulty].desc + (st.difficulty !== 'normal' ? L(' · 최고 기록은 난이도별로 따로 저장', ' · Records are kept per difficulty') : '');
     for (const el of document.querySelectorAll<HTMLInputElement>('[data-shake]')) el.value = String(Math.round(st.shake * 100));
     for (const el of document.querySelectorAll<HTMLInputElement>('[data-dmgnum]')) el.checked = st.damageNumbers;
     for (const el of document.querySelectorAll<HTMLInputElement>('[data-meleeauto]')) el.checked = st.meleeAutoTarget !== false;
@@ -256,7 +291,7 @@ export class GameUI {
     this.set('boss', `${info.name}|${Math.ceil(info.health)}|${info.phase}`, () => {
       this.bossHud.hidden = false;
       this.bossName.textContent = info.name;
-      this.bossPhase.textContent = info.phase >= 2 ? 'PHASE 2 · 분노' : '';
+      this.bossPhase.textContent = info.phase >= 2 ? L('PHASE 2 · 분노', 'PHASE 2 · ENRAGED') : '';
       this.bossHud.classList.toggle('p2', info.phase >= 2);
       this.bossFill.style.width = `${ratio * 100}%`;
       this.bossTrail.style.width = `${ratio * 100}%`;
@@ -317,7 +352,6 @@ export class GameUI {
   private buildMenu(): void {
     const mapsEl = $('map-cards');
     for (const id of MAP_IDS) {
-      const d = MAPS[id];
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'map-card';
@@ -325,39 +359,45 @@ export class GameUI {
       const cv = document.createElement('canvas');
       cv.width = cv.height = 132;
       cv.className = 'map-preview';
-      const name = document.createElement('b');
-      name.textContent = d.name;
       const sub = document.createElement('span');
       sub.className = 'map-title';
-      sub.textContent = d.title;
-      const desc = document.createElement('p');
-      desc.textContent = d.description;
-      const ul = document.createElement('ul');
-      for (const f of d.features) { const li = document.createElement('li'); li.textContent = f; ul.appendChild(li); }
-      b.append(cv, name, sub, desc, ul);
+      b.append(cv, document.createElement('b'), sub, document.createElement('p'), document.createElement('ul'));
+      this.fillMapCard(b, id);
       b.addEventListener('click', () => this.onMap?.(id));
       mapsEl.appendChild(b);
       this.mapCards.set(id, b);
     }
     const modesEl = $('mode-cards');
     for (const id of MODE_IDS) {
-      const m = MODES[id];
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'mode-card';
       b.dataset.mode = id;
-      const name = document.createElement('b');
-      name.textContent = m.title;
-      const en = document.createElement('span');
-      en.textContent = m.name;
-      const desc = document.createElement('p');
-      desc.textContent = m.desc;
-      b.append(name, en, desc);
-      b.title = m.rules.join(' · ');
+      b.append(document.createElement('b'), document.createElement('span'), document.createElement('p'));
+      this.fillModeCard(b, id);
       b.addEventListener('click', () => this.onMode?.(id));
       modesEl.appendChild(b);
       this.modeCards.set(id, b);
     }
+  }
+
+  private fillMapCard(b: HTMLElement, id: MapId): void {
+    const d = MAPS[id];
+    const en = getLang() === 'en';
+    (b.querySelector('b') as HTMLElement).textContent = en ? d.title : d.name;
+    (b.querySelector('.map-title') as HTMLElement).textContent = en ? (d.event?.name ?? '') : d.title;
+    (b.querySelector('p') as HTMLElement).textContent = d.description;
+    const ul = b.querySelector('ul') as HTMLElement;
+    ul.replaceChildren(...d.features.map((f) => Object.assign(document.createElement('li'), { textContent: f })));
+  }
+
+  private fillModeCard(b: HTMLElement, id: ModeId): void {
+    const m = MODES[id];
+    const en = getLang() === 'en';
+    (b.querySelector('b') as HTMLElement).textContent = m.title;
+    (b.querySelector('span') as HTMLElement).textContent = en ? m.rules[0] : m.name;
+    (b.querySelector('p') as HTMLElement).textContent = m.desc;
+    b.title = m.rules.join(' · ');
   }
 
   /** 맵 카드 미리보기 그림 영역 */
@@ -371,19 +411,20 @@ export class GameUI {
     for (const [id, b] of this.modeCards) b.setAttribute('aria-pressed', String(id === st.mode));
     for (const b of this.difficultyButtons) b.disabled = st.locked !== null && b.dataset.difficulty !== st.locked;
     const b = st.best;
-    const clear = st.mode === 'challenge' ? (b.cleared ? ` · 클리어 ✓ 최단 ${formatTime(b.bestClear)}` : ' · 클리어 기록 없음') : '';
-    $('menu-record').textContent = `${st.label} — 최고 생존 ${formatTime(b.time)} · 웨이브 ${b.wave} · 처치 ${b.kills} · 레벨 ${b.level}${clear}`;
+    const clear = st.mode === 'challenge' ? (b.cleared ? L(` · 클리어 ✓ 최단 ${formatTime(b.bestClear)}`, ` · Cleared ✓ best ${formatTime(b.bestClear)}`) : L(' · 클리어 기록 없음', ' · Not cleared yet')) : '';
+    $('menu-record').textContent = L(`${st.label} — 최고 생존 ${formatTime(b.time)} · 웨이브 ${b.wave} · 처치 ${b.kills} · 레벨 ${b.level}${clear}`,
+      `${st.label} — Best ${formatTime(b.time)} · Wave ${b.wave} · ${b.kills} kills · Lv ${b.level}${clear}`);
   }
 
   showGameOver(run: RecordSet, rec: RecordResult, extra: { level: number; upgrades: number; weapons?: string; mainWeapon?: string; victory?: boolean; map?: string; mode?: string; best?: RecordEntry }): void {
     const win = extra.victory === true;
-    $('go-kicker').textContent = win ? 'ALL CLEAR · 승리' : 'YOU DIED · 패배';
+    $('go-kicker').textContent = win ? L('ALL CLEAR · 승리', 'ALL CLEAR · VICTORY') : L('YOU DIED · 패배', 'YOU DIED');
     $('go-title').textContent = win ? 'MISSION COMPLETE' : 'GAME OVER';
     $('screen-gameover').classList.toggle('victory', win);
     $('go-meta').textContent = [extra.map, extra.mode].filter(Boolean).join(' · ');
-    $('go-weapons').textContent = (extra.mainWeapon ? `주무기 — ${extra.mainWeapon}` : '') + (extra.weapons ? ` · 장착 — ${extra.weapons}` : '');
+    $('go-weapons').textContent = (extra.mainWeapon ? L(`주무기 — ${extra.mainWeapon}`, `Main weapon — ${extra.mainWeapon}`) : '') + (extra.weapons ? L(` · 장착 — ${extra.weapons}`, ` · Loadout — ${extra.weapons}`) : '');
     $('go-level').textContent = String(extra.level);
-    $('go-upgrades').textContent = `${extra.upgrades}종`;
+    $('go-upgrades').textContent = L(`${extra.upgrades}종`, String(extra.upgrades));
     $('go-time').textContent = formatTime(run.time);
     $('go-wave').textContent = String(run.wave);
     $('go-kills').textContent = String(run.kills);
@@ -391,8 +432,9 @@ export class GameUI {
     $('go-wave-new').hidden = !rec.newWave;
     $('go-kills-new').hidden = !rec.newKills;
     const b = rec.best;
-    const clear = b.cleared ? ` · 최단 클리어 ${formatTime(b.bestClear)}${rec.newClear ? ' (NEW)' : ''}` : '';
-    $('go-best').textContent = `이 조합 최고 기록 — 생존 ${formatTime(b.time)} · 웨이브 ${b.wave} · 처치 ${b.kills} · 레벨 ${b.level}${clear}`;
+    const clear = b.cleared ? L(` · 최단 클리어 ${formatTime(b.bestClear)}`, ` · Fastest clear ${formatTime(b.bestClear)}`) + (rec.newClear ? ' (NEW)' : '') : '';
+    $('go-best').textContent = L(`이 조합 최고 기록 — 생존 ${formatTime(b.time)} · 웨이브 ${b.wave} · 처치 ${b.kills} · 레벨 ${b.level}${clear}`,
+      `Best for this setup — ${formatTime(b.time)} · Wave ${b.wave} · ${b.kills} kills · Lv ${b.level}${clear}`);
     this.hideWaveBanner();
     this.showScreen('gameover');
   }
@@ -400,8 +442,8 @@ export class GameUI {
   /** 조작 방식 버튼 · 안내 문구 (터치면 '탭', PC 면 '클릭') */
   setControls(mode: ControlMode, touch: boolean): void {
     for (const b of this.controlButtons) b.setAttribute('aria-pressed', String(b.dataset.controls === mode));
-    for (const el of document.querySelectorAll<HTMLElement>('[data-controlnote]')) el.textContent = touch ? '현재: 터치 조작 (왼쪽 이동 · 오른쪽 조준/사격)' : '현재: 키보드 · 마우스 조작';
-    $('btn-resume').textContent = touch ? '탭하여 계속' : '클릭하여 계속';
+    for (const el of document.querySelectorAll<HTMLElement>('[data-controlnote]')) el.textContent = touch ? L('현재: 터치 조작 (왼쪽 이동 · 오른쪽 조준/사격)', 'Current: touch (left move · right aim/fire)') : L('현재: 키보드 · 마우스 조작', 'Current: keyboard & mouse');
+    $('btn-resume').textContent = touch ? L('탭하여 계속', 'Tap to continue') : L('클릭하여 계속', 'Click to continue');
   }
 
   setQuality(level: QualityLevel): void {
@@ -468,7 +510,7 @@ export class GameUI {
     });
     const hint = s.reloading ? 'reloading' : s.ammo === 0 ? 'empty' : s.ammo <= s.magazineSize * 0.25 ? 'low' : '';
     this.set('hint', hint, (v) => {
-      this.reloadHint.textContent = v === 'reloading' ? '재장전 중…' : v === 'empty' ? '탄약 없음 — R 재장전' : v === 'low' ? '탄약 부족 — R 재장전' : '';
+      this.reloadHint.textContent = v === 'reloading' ? L('재장전 중…', 'Reloading…') : v === 'empty' ? L('탄약 없음 — R 재장전', 'Out of ammo — R to reload') : v === 'low' ? L('탄약 부족 — R 재장전', 'Low ammo — R to reload') : '';
       this.reloadHint.classList.toggle('reloading', v === 'reloading');
     });
     this.set('reloading', s.reloading, (v) => this.crosshair.classList.toggle('reloading', v));

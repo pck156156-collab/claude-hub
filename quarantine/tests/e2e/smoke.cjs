@@ -11,7 +11,7 @@ const rec = (id, name, pass, detail) => { results.push({ id, name, pass, detail 
 const allErrors = [];
 
 async function open(b, url, opts = {}, init) {
-  const ctx = await b.newContext({ viewport: { width: 1280, height: 720 }, ...opts });
+  const ctx = await b.newContext({ viewport: { width: 1280, height: 720 }, locale: 'ko-KR', ...opts });
   if (init) await ctx.addInitScript(init);
   const p = await ctx.newPage();
   const errs = [];
@@ -257,6 +257,33 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await ctx.close();
   }
 
+  // ══ S13. 언어: 영어 브라우저는 영어로 시작 · 메뉴/일시정지에서 한국어 ↔ 영어 전환 · 저장 · 한글 남지 않음
+  {
+    const { ctx, p, errs } = await open(b, fileUrl, { locale: 'en-US' });
+    const hangul = () => p.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => e.offsetParent && e.children.length === 0 && /[가-힣]/.test(e.textContent) && !e.closest('.lang-group')).map((e) => e.textContent.trim()), '#screen-start *, #hud *');
+    const r = {};
+    r.lang0 = await p.evaluate(() => document.documentElement.lang);
+    r.koLeft = await hangul();
+    r.start = await p.textContent('#btn-start');
+    await p.click('#screen-start .lang-group button[data-lang="ko"]');
+    r.ko = { start: await p.textContent('#btn-start'), card: await p.textContent('.mode-card[data-mode="endless"] b'), saved: await p.evaluate(() => localStorage.getItem('quarantine.lang')) };
+    await p.click('#screen-start .lang-group button[data-lang="en"]');
+    await p.click('#btn-start');
+    await wait(500);
+    await p.keyboard.press('Escape');
+    await wait(200);
+    r.pause = await p.textContent('#screen-pause h2');
+    r.slot = await p.textContent('#slot-0 .s-name');
+    await p.click('#screen-pause .lang-group button[data-lang="ko"]');
+    r.pauseKo = await p.textContent('#screen-pause h2');
+    r.slotKo = await p.textContent('#slot-0 .s-name');
+    rec('S13', '언어: 영어 브라우저는 영어로 시작 · 메뉴에서 한국어 ↔ 영어 전환 · 선택 저장 · 플레이 중 일시정지에서 전환하면 HUD 도 바뀜',
+      r.lang0 === 'en' && r.koLeft.length === 0 && r.start === 'Start game' && r.ko.start === '게임 시작' && r.ko.card === '무한 생존' && r.ko.saved === 'ko' && r.pause === 'Paused' && /Assault Rifle/.test(r.slot) && r.pauseKo === '일시정지' && /돌격소총/.test(r.slotKo) && errs.length === 0,
+      `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
   // ══ S11. 주인공 사망 래그돌: 맞은 방향으로 쓰러져 바닥에 눕고, 총은 손과 함께, 다시 시작하면 선 자세로
   {
     const { ctx, p, errs } = await open(b, fileUrl);
@@ -315,7 +342,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ══ S9. PWA (배포 서버): 매니페스트 · 아이콘 · 서비스 워커 · 오프라인 재실행
   if (httpUrl) {
-    const ctx = await b.newContext({ viewport: { width: 1280, height: 720 } });
+    const ctx = await b.newContext({ viewport: { width: 1280, height: 720 }, locale: 'ko-KR' });
     const p = await ctx.newPage();
     const errs = [];
     p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });

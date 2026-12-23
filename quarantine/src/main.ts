@@ -1,4 +1,6 @@
 import './style.css';
+import './ui/i18n-en';
+import { applyStatic, L } from './ui/i18n';
 import WebGL from 'three/examples/jsm/capabilities/WebGL.js';
 import { Game } from './core/Game';
 import { initNativeApp, isNativeApp } from './native/NativeApp';
@@ -19,6 +21,7 @@ const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
 document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
+applyStatic();
 for (const el of document.querySelectorAll<HTMLElement>('[data-version]')) el.textContent = `v${__APP_VERSION__}`;
 
 // PWA: 배포 빌드에서만 서비스 워커 등록 (오프라인 실행 · 홈 화면 설치). 단일 HTML 빌드 · 파일 직접 열기 · 개발 서버는 제외
@@ -30,7 +33,7 @@ if (import.meta.env.PROD && !isNativeApp() && 'serviceWorker' in navigator && /^
 }
 
 if (!WebGL.isWebGL2Available()) {
-  showFatal('이 브라우저 또는 그래픽 드라이버가 WebGL2 를 지원하지 않습니다. 최신 Chrome · Edge · Firefox 에서 실행하거나 하드웨어 가속을 켜 주세요.');
+  showFatal(L('이 브라우저 또는 그래픽 드라이버가 WebGL2 를 지원하지 않습니다. 최신 Chrome · Edge · Firefox 에서 실행하거나 하드웨어 가속을 켜 주세요.', 'This browser or graphics driver does not support WebGL2. Try the latest Chrome, Edge or Firefox, or turn on hardware acceleration.'));
 } else {
   try {
     const game = new Game(canvas);
@@ -41,6 +44,6 @@ if (!WebGL.isWebGL2Available()) {
     if (import.meta.hot) import.meta.hot.dispose(() => game.dispose());
   } catch (err) {
     console.error(err);
-    showFatal(`게임을 초기화하지 못했습니다: ${(err as Error).message}`);
+    showFatal(L(`게임을 초기화하지 못했습니다: ${(err as Error).message}`, `Failed to start the game: ${(err as Error).message}`));
   }
 }

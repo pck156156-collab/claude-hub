@@ -38,6 +38,7 @@ import { RewardQueue } from '../progression/RewardQueue';
 import { World } from '../world/World';
 import { WaveSystem, formatTime } from '../waves/WaveSystem';
 import { ExperienceOrbs } from '../items/ExperienceOrb';
+import { L, onLangChange } from '../ui/i18n';
 import { ExperienceSystem } from '../progression/ExperienceSystem';
 import { PlayerStats, computeGunStats, computeMeleeStats } from '../upgrades/StatCalculator';
 import { RARITY_INFO, UPGRADES, UpgradeContext } from '../upgrades/UpgradeData';
@@ -317,7 +318,7 @@ export class Game {
       this.state = 'error';
       this.touch.setVisible(false);
       this.audio.suspend();
-      this.ui.showError(`게임 실행 중 오류가 발생했습니다: ${(err as Error)?.message ?? String(err)}. 새로고침하면 다시 시작합니다.`);
+      this.ui.showError(L(`게임 실행 중 오류가 발생했습니다: ${(err as Error)?.message ?? String(err)}. 새로고침하면 다시 시작합니다.`, `Something went wrong: ${(err as Error)?.message ?? String(err)}. Reload to restart.`));
     }
   }
 
@@ -420,8 +421,8 @@ export class Game {
     this.audio.unlock();
     if (this.contextLost) {
       // 그래픽 장치 복구 전에는 진행하지 않음 (복구되면 '계속' 버튼이 다시 켜짐)
-      this.setState('paused', '그래픽 장치를 복구하는 중입니다...');
-      this.ui.setResumeEnabled(false, '복구 중...');
+      this.setState('paused', L('그래픽 장치를 복구하는 중입니다...', 'Restoring the graphics device...'));
+      this.ui.setResumeEnabled(false, L('복구 중...', 'Restoring...'));
       return;
     }
     this.setState('playing');
@@ -543,10 +544,10 @@ export class Game {
     }
     if (id && r.kind === 'gun' && (value === '0' || value === '1')) {
       const old = GUNS[this.weapons.slots[Number(value) as 0 | 1]].name;
-      if (this.weapons.equipGun(id as GunId, Number(value) as 0 | 1)) this.ui.toast(`${GUNS[id as GunId].name} 장착 (${old} 해제)`);
+      if (this.weapons.equipGun(id as GunId, Number(value) as 0 | 1)) this.ui.toast(L(`${GUNS[id as GunId].name} 장착 (${old} 해제)`, `${GUNS[id as GunId].name} equipped (${old} dropped)`));
     } else if (id && r.kind === 'melee') {
       const old = MELEE[this.weapons.meleeId].name;
-      if (this.weapons.equipMelee(id as MeleeId)) this.ui.toast(`${MELEE[id as MeleeId].name} 장착 (${old} 해제)`);
+      if (this.weapons.equipMelee(id as MeleeId)) this.ui.toast(L(`${MELEE[id as MeleeId].name} 장착 (${old} 해제)`, `${MELEE[id as MeleeId].name} equipped (${old} dropped)`));
     }
     this.rewards.complete();
     this.showNextReward();
@@ -558,26 +559,26 @@ export class Game {
     const w = this.weapons;
     const offers: WeaponOffer[] = [
       {
-        id: 'heal', name: '응급 수혈', role: `체력 ${R.heal} 회복 (최대 체력까지)`, color: '#6fcf5a', label: '회복',
-        stats: [['현재 체력', `${Math.ceil(this.player.health)} / ${this.player.maxHealth}`, ''], ['회복 후', `${Math.min(this.player.maxHealth, Math.ceil(this.player.health + R.heal))}`, 'up']],
-        actions: [{ label: '선택', value: 'pick' }],
+        id: 'heal', name: L('응급 수혈', 'Blood Transfusion'), role: L(`체력 ${R.heal} 회복 (최대 체력까지)`, `Restore ${R.heal} health (up to max)`), color: '#6fcf5a', label: L('회복', 'Heal'),
+        stats: [[L('현재 체력', 'Health now'), `${Math.ceil(this.player.health)} / ${this.player.maxHealth}`, ''], [L('회복 후', 'After'), `${Math.min(this.player.maxHealth, Math.ceil(this.player.health + R.heal))}`, 'up']],
+        actions: [{ label: L('선택', 'Choose'), value: 'pick' }],
       },
       {
-        id: 'mastery', name: '전투 경험', role: `장착한 총기 2종 숙련도 +${R.gunMastery} · 근접 +${R.meleeMastery}`, color: '#f0b03a', label: '숙련도',
+        id: 'mastery', name: L('전투 경험', 'Combat Experience'), role: L(`장착한 총기 2종 숙련도 +${R.gunMastery} · 근접 +${R.meleeMastery}`, `Both equipped guns +${R.gunMastery} mastery · melee +${R.meleeMastery}`), color: '#f0b03a', label: L('숙련도', 'Mastery'),
         stats: [
           [GUNS[w.slots[0]].name, `Lv ${w.gunMastery.level(w.slots[0])}`, ''],
           [GUNS[w.slots[1]].name, `Lv ${w.gunMastery.level(w.slots[1])}`, ''],
           [MELEE[w.meleeId].name, `Lv ${w.meleeMastery.level(w.meleeId)}`, ''],
         ],
-        actions: [{ label: '선택', value: 'pick' }],
+        actions: [{ label: L('선택', 'Choose'), value: 'pick' }],
       },
       {
-        id: 'upgrade', name: '추가 강화', role: '강화 카드를 한 번 더 선택합니다', color: '#a855f7', label: '강화',
-        stats: [['보유 강화', `${this.upgrades.ownedCount}종`, '']],
-        actions: [{ label: '선택', value: 'pick' }],
+        id: 'upgrade', name: L('추가 강화', 'Extra Upgrade'), role: L('강화 카드를 한 번 더 선택합니다', 'Pick one more upgrade card'), color: '#a855f7', label: L('강화', 'Upgrade'),
+        stats: [[L('보유 강화', 'Upgrades owned'), String(this.upgrades.ownedCount), '']],
+        actions: [{ label: L('선택', 'Choose'), value: 'pick' }],
       },
     ];
-    this.levelUp.showOffer('BOSS REWARD', '보스 처치 보상 · 하나를 고르세요 (1 · 2 · 3 키)', offers, '', remaining, false);
+    this.levelUp.showOffer('BOSS REWARD', L('보스 처치 보상 · 하나를 고르세요 (1 · 2 · 3 키)', 'Boss reward · choose one (keys 1 · 2 · 3)'), offers, '', remaining, false);
   }
 
   private applyBossChoice(id: string): void {
@@ -586,13 +587,13 @@ export class Game {
     if (id === 'mastery') {
       for (const g of w.slots) w.addMastery('gun', g, R.gunMastery);
       w.addMastery('melee', w.meleeId, R.meleeMastery);
-      this.ui.toast('보스 보상: 숙련도 경험치 획득');
+      this.ui.toast(L('보스 보상: 숙련도 경험치 획득', 'Boss reward: mastery XP'));
     } else if (id === 'upgrade') {
       this.rewards.addUpgrade(this.experience.levels.level);
-      this.ui.toast('보스 보상: 추가 강화 1회');
+      this.ui.toast(L('보스 보상: 추가 강화 1회', 'Boss reward: 1 extra upgrade'));
     } else {
       const healed = this.player.heal(R.heal * this.rules.bossHealMul);
-      this.ui.toast(`보스 보상: 체력 +${Math.round(healed)}`);
+      this.ui.toast(L(`보스 보상: 체력 +${Math.round(healed)}`, `Boss reward: +${Math.round(healed)} health`));
     }
     this.bossChoices.push(id);
   }
@@ -611,23 +612,25 @@ export class Game {
       };
       const dps = st.damage * st.pellets * st.fireRate;
       return {
-        id, name: GUNS[id].name, role: GUNS[id].role, color: '#e0452f', label: `Lv ${w.gunMastery.level(id)} 숙련`,
+        id, name: GUNS[id].name, role: GUNS[id].role, color: '#e0452f', label: L(`Lv ${w.gunMastery.level(id)} 숙련`, `Mastery Lv ${w.gunMastery.level(id)}`),
         stats: [
-          ['피해', st.pellets > 1 ? `${round1(st.damage)} × ${st.pellets}` : round1(st.damage), ''],
-          ['발사 속도', `${round1(st.fireRate)}/초 · ${st.auto ? '자동' : '반자동'}`, ''],
-          ['초당 화력', String(Math.round(dps)), best(dps, 'dps')],
-          ['탄창', String(st.magazineSize), best(st.magazineSize, 'mag')],
-          ['재장전', `${st.reloadTime.toFixed(1)}초`, best(st.reloadTime, 'reload')],
-          ['사거리', GUNS[id].rangeLabel, ''],
+          [L('피해', 'Damage'), st.pellets > 1 ? `${round1(st.damage)} × ${st.pellets}` : round1(st.damage), ''],
+          [L('발사 속도', 'Fire rate'), L(`${round1(st.fireRate)}/초 · ${st.auto ? '자동' : '반자동'}`, `${round1(st.fireRate)}/s · ${st.auto ? 'auto' : 'semi'}`), ''],
+          [L('초당 화력', 'DPS'), String(Math.round(dps)), best(dps, 'dps')],
+          [L('탄창', 'Magazine'), String(st.magazineSize), best(st.magazineSize, 'mag')],
+          [L('재장전', 'Reload'), `${st.reloadTime.toFixed(1)}${L('초', 's')}`, best(st.reloadTime, 'reload')],
+          [L('사거리', 'Range'), GUNS[id].rangeLabel, ''],
         ],
-        actions: [0, 1].map((slot) => ({ label: `슬롯 ${slot + 1} 교체 (${GUNS[w.slots[slot]].name} 해제)`, value: String(slot) })),
+        actions: [0, 1].map((slot) => ({ label: L(`슬롯 ${slot + 1} 교체 (${GUNS[w.slots[slot]].name} 해제)`, `Replace slot ${slot + 1} (${GUNS[w.slots[slot]].name})`), value: String(slot) })),
       };
     });
     const eq = w.slots.map((id, i) => {
       const c = cur[i];
-      return `<b>[${i + 1}] ${GUNS[id].name}</b> 피해 ${c.pellets > 1 ? `${round1(c.damage)}×${c.pellets}` : round1(c.damage)} · ${round1(c.fireRate)}/초 · 초당 ${Math.round(c.damage * c.pellets * c.fireRate)} · 탄창 ${c.magazineSize} · 장전 ${c.reloadTime.toFixed(1)}초`;
+      const dmg = c.pellets > 1 ? `${round1(c.damage)}×${c.pellets}` : round1(c.damage);
+      return L(`<b>[${i + 1}] ${GUNS[id].name}</b> 피해 ${dmg} · ${round1(c.fireRate)}/초 · 초당 ${Math.round(c.damage * c.pellets * c.fireRate)} · 탄창 ${c.magazineSize} · 장전 ${c.reloadTime.toFixed(1)}초`,
+        `<b>[${i + 1}] ${GUNS[id].name}</b> Dmg ${dmg} · ${round1(c.fireRate)}/s · DPS ${Math.round(c.damage * c.pellets * c.fireRate)} · Mag ${c.magazineSize} · Reload ${c.reloadTime.toFixed(1)}s`);
     }).join('<br>');
-    this.levelUp.showOffer('NEW FIREARM', `레벨 ${level} 보상 · 새 총기를 장착할 슬롯을 고르세요`, offers, `현재 장착 — ${eq}`, remaining);
+    this.levelUp.showOffer('NEW FIREARM', L(`레벨 ${level} 보상 · 새 총기를 장착할 슬롯을 고르세요`, `Level ${level} reward · choose a slot for the new gun`), offers, L(`현재 장착 — ${eq}`, `Equipped — ${eq}`), remaining);
   }
 
   private showMeleeOffer(ids: MeleeId[], level: number, remaining: number): void {
@@ -638,20 +641,21 @@ export class Game {
     const offers: WeaponOffer[] = ids.map((id) => {
       const st = statOf(id);
       return {
-        id, name: MELEE[id].name, role: MELEE[id].role, color: '#ffb347', label: `Lv ${w.meleeMastery.level(id)} 숙련`,
+        id, name: MELEE[id].name, role: MELEE[id].role, color: '#ffb347', label: L(`Lv ${w.meleeMastery.level(id)} 숙련`, `Mastery Lv ${w.meleeMastery.level(id)}`),
         stats: [
-          ['피해', round1(st.damage), cmp(st.damage, cur.damage)],
-          ['공격 간격', `${st.interval.toFixed(2)}초`, cmp(st.interval, cur.interval, true)],
-          ['사거리', st.range.toFixed(1), cmp(st.range, cur.range)],
-          ['공격 각도', `${st.arcDeg}°`, cmp(st.arcDeg, cur.arcDeg)],
-          ['최대 대상', `${st.maxTargets}마리`, cmp(st.maxTargets, cur.maxTargets)],
-          ['넉백', st.knockback.toFixed(1), cmp(st.knockback, cur.knockback)],
+          [L('피해', 'Damage'), round1(st.damage), cmp(st.damage, cur.damage)],
+          [L('공격 간격', 'Interval'), `${st.interval.toFixed(2)}${L('초', 's')}`, cmp(st.interval, cur.interval, true)],
+          [L('사거리', 'Reach'), st.range.toFixed(1), cmp(st.range, cur.range)],
+          [L('공격 각도', 'Arc'), `${st.arcDeg}°`, cmp(st.arcDeg, cur.arcDeg)],
+          [L('최대 대상', 'Max targets'), String(st.maxTargets), cmp(st.maxTargets, cur.maxTargets)],
+          [L('넉백', 'Knockback'), st.knockback.toFixed(1), cmp(st.knockback, cur.knockback)],
         ],
-        actions: [{ label: `장착 (${MELEE[w.meleeId].name} 해제)`, value: 'equip' }],
+        actions: [{ label: L(`장착 (${MELEE[w.meleeId].name} 해제)`, `Equip (drop ${MELEE[w.meleeId].name})`), value: 'equip' }],
       };
     });
-    const eq = `<b>[F] ${MELEE[w.meleeId].name}</b> 피해 ${round1(cur.damage)} · 간격 ${cur.interval.toFixed(2)}초 · 사거리 ${cur.range.toFixed(1)} · ${cur.arcDeg}° · 최대 ${cur.maxTargets}마리`;
-    this.levelUp.showOffer('NEW MELEE WEAPON', `레벨 ${level} 보상 · 근접 무기를 교체하거나 거절하세요`, offers, `현재 장착 — ${eq}`, remaining);
+    const eq = L(`<b>[F] ${MELEE[w.meleeId].name}</b> 피해 ${round1(cur.damage)} · 간격 ${cur.interval.toFixed(2)}초 · 사거리 ${cur.range.toFixed(1)} · ${cur.arcDeg}° · 최대 ${cur.maxTargets}마리`,
+      `<b>[F] ${MELEE[w.meleeId].name}</b> Dmg ${round1(cur.damage)} · ${cur.interval.toFixed(2)}s · reach ${cur.range.toFixed(1)} · ${cur.arcDeg}° · up to ${cur.maxTargets}`);
+    this.levelUp.showOffer('NEW MELEE WEAPON', L(`레벨 ${level} 보상 · 근접 무기를 교체하거나 거절하세요`, `Level ${level} reward · swap your melee weapon or skip`), offers, L(`현재 장착 — ${eq}`, `Equipped — ${eq}`), remaining);
   }
 
   /** 결과 화면용 장착 무기 요약 */
@@ -662,7 +666,7 @@ export class Game {
 
   private resumeFromLevelUp(): void {
     this.levelUp.hide();
-    if (this.contextLost) { this.setState('paused', '그래픽 장치를 복구하는 중입니다...'); this.ui.setResumeEnabled(false, '복구 중...'); return; }
+    if (this.contextLost) { this.setState('paused', L('그래픽 장치를 복구하는 중입니다...', 'Restoring the graphics device...')); this.ui.setResumeEnabled(false, L('복구 중...', 'Restoring...')); return; }
     this.setState('playing');
   }
 
@@ -925,8 +929,8 @@ export class Game {
       const def = MELEE[this.melee.swingId];
       this.effects.meleeArc(o.x, o.z, o.yaw, range, arc, def.trailColor, def.style);
     };
-    this.weapons.gunMastery.onLevelUp = (id, lv) => this.ui.toast(`${GUNS[id as GunId].name} 숙련도 Lv.${lv} — 피해 +${(lv - 1) * 5}%`);
-    this.weapons.meleeMastery.onLevelUp = (id, lv) => this.ui.toast(`${MELEE[id as MeleeId].name} 숙련도 Lv.${lv} — 피해 +${(lv - 1) * 5}%`);
+    this.weapons.gunMastery.onLevelUp = (id, lv) => this.ui.toast(L(`${GUNS[id as GunId].name} 숙련도 Lv.${lv} — 피해 +${(lv - 1) * 5}%`, `${GUNS[id as GunId].name} mastery Lv.${lv} — damage +${(lv - 1) * 5}%`));
+    this.weapons.meleeMastery.onLevelUp = (id, lv) => this.ui.toast(L(`${MELEE[id as MeleeId].name} 숙련도 Lv.${lv} — 피해 +${(lv - 1) * 5}%`, `${MELEE[id as MeleeId].name} mastery Lv.${lv} — damage +${(lv - 1) * 5}%`));
     this.experience.onLevelUp = (ups) => {
       const lv = this.experience.levels;
       for (let l = lv.level - ups + 1; l <= lv.level; l++) this.rewards.addLevel(l);
@@ -953,12 +957,12 @@ export class Game {
       else if (z.stats.elite) this.rewardElite(z);
     };
     this.zombies.onSpawned = (z) => {
-      if (z.stats.elite) { this.ui.toast(`⚠ ${z.stats.name} 출현!`); this.audio.eliteStinger(); }
+      if (z.stats.elite) { this.ui.toast(L(`⚠ ${z.stats.name} 출현!`, `⚠ ${z.stats.name} incoming!`)); this.audio.eliteStinger(); }
     };
     this.bosses.onSpawn = (boss, wave, index) => {
       const final = isFinalBossSpawn(this.rules.finalWave, wave, this.finalBossId);
       if (final) this.finalBossId = boss.id;
-      this.ui.showAlert(boss.stats.name, final ? `WAVE ${wave} · 최종 보스 — 처치하면 승리` : index > 1 ? `WAVE ${wave} · 강화 보스 (${index}번째)` : `WAVE ${wave} · 보스 등장`, 'boss');
+      this.ui.showAlert(boss.stats.name, final ? L(`WAVE ${wave} · 최종 보스 — 처치하면 승리`, `WAVE ${wave} · FINAL BOSS — kill it to win`) : index > 1 ? L(`WAVE ${wave} · 강화 보스 (${index}번째)`, `WAVE ${wave} · EMPOWERED BOSS (#${index})`) : L(`WAVE ${wave} · 보스 등장`, `WAVE ${wave} · BOSS INCOMING`), 'boss');
       this.audio.bossAppear();
       haptic('boss');
       this.effects.dustBurst(boss.position, 3);
@@ -1010,12 +1014,12 @@ export class Game {
     this.touch.onReload = () => this.actReload();
     this.touch.onMelee = () => this.actMelee(this.settings.meleeAutoTarget);
     this.touch.onSlot = (i) => this.actSlot(i);
-    this.touch.onPause = () => this.pause('일시정지했습니다.');
+    this.touch.onPause = () => this.pause(L('일시정지했습니다.', 'Game paused.'));
     this.input.onWheel = () => {
       if (this.state === 'playing' && this.weapons.cycle(this.melee.busy)) this.audio.weaponSwitch();
     };
     this.input.onPress('Escape', () => {
-      if (this.state === 'playing') this.pause('ESC 키로 일시정지했습니다.');
+      if (this.state === 'playing') this.pause(L('ESC 키로 일시정지했습니다.', 'Paused with ESC.'));
     });
     this.input.onPress('F3', () => this.debug.toggle());
     // 숫자 1 · 2 · 3: 플레이 중에는 총기 슬롯, 보상 화면에서는 강화 카드
@@ -1033,7 +1037,7 @@ export class Game {
       if (def.effect === 'heal') this.player.heal(def.value);
       if (def.effect === 'maxHealth') this.player.heal(def.value); // 강인함: 최대 체력 +20 과 함께 20 회복
     };
-    this.input.onPress('KeyM', () => { this.audio.muted = !this.audio.muted; this.ui.setAudioSettings(this.audio.settings); this.ui.toast(this.audio.muted ? '소리 끔' : '소리 켬'); });
+    this.input.onPress('KeyM', () => { this.audio.muted = !this.audio.muted; this.ui.setAudioSettings(this.audio.settings); this.ui.toast(this.audio.muted ? L('소리 끔', 'Sound off') : L('소리 켬', 'Sound on')); });
 
     // 모바일은 가로 · 세로 모두 지원 (방향을 고정하지 않음)
     this.ui.onStart = () => this.startRun();
@@ -1044,10 +1048,18 @@ export class Game {
     this.ui.onResume = () => { if (this.state === 'paused' && !this.contextLost) this.beginPlay(); };
     this.ui.onRestart = () => this.restart();
     this.ui.onQuality = (level) => this.setQuality(level);
+    // 언어 변경: 고정 문구는 i18n 이 바꾸고, 코드로 채운 문구는 다시 채운다
+    onLangChange(() => {
+      this.ui.relabel();
+      this.applyControlMode();
+      this.refreshMenu();
+      this.ui.setQuality(this.quality);
+      if (this.state === 'paused') this.ui.showScreen('pause', L('일시정지했습니다.', 'Game paused.'));
+    });
     this.ui.onVolume = (kind, v) => this.audio.setVolume(kind, v);
     this.ui.onMute = (m) => { this.audio.muted = m; };
     this.ui.setAudioSettings(this.audio.settings);
-    this.audio.onUnavailable = () => this.ui.toast('오디오 장치를 사용할 수 없어 소리 없이 진행합니다');
+    this.audio.onUnavailable = () => this.ui.toast(L('오디오 장치를 사용할 수 없어 소리 없이 진행합니다', 'No audio device available — playing without sound'));
     // 설정: 난이도는 다음 판 시작부터, 흔들림 · 데미지 숫자는 즉시
     const save = () => { saveSettings(this.settings); this.ui.setGameSettings(this.settings); };
     this.ui.onDifficulty = (id) => { if (this.state === 'playing' || this.state === 'levelup') return; this.settings.difficulty = id; save(); this.refreshMenu(); };
@@ -1059,8 +1071,8 @@ export class Game {
     this.gameCamera.shakeScale = this.settings.shake;
     this.ui.setGameSettings(this.settings);
 
-    const onBlur = () => this.pause('게임 창이 포커스를 잃어 일시정지했습니다.');
-    const onVisibility = () => { if (document.hidden) this.pause('탭이 숨겨져 일시정지했습니다.'); };
+    const onBlur = () => this.pause(L('게임 창이 포커스를 잃어 일시정지했습니다.', 'Paused because the game window lost focus.'));
+    const onVisibility = () => { if (document.hidden) this.pause(L('탭이 숨겨져 일시정지했습니다.', 'Paused because the tab was hidden.')); };
     // 화면 회전 직후 일부 모바일 브라우저는 resize 시점에 이전 크기를 알려 주므로
     // 즉시 + 조금 뒤에 다시 맞추고, 매 프레임에도 캔버스 실제 표시 크기와 비교한다 (syncViewport)
     const onResize = () => {
@@ -1075,15 +1087,15 @@ export class Game {
     const onLost = (e: Event) => {
       e.preventDefault(); // 복구 허용
       this.contextLost = true;
-      this.pause('그래픽 장치가 초기화되었습니다. 복구하는 중...');
-      if (this.state === 'paused') this.ui.setResumeEnabled(false, '복구 중...');
+      this.pause(L('그래픽 장치가 초기화되었습니다. 복구하는 중...', 'The graphics device was reset. Restoring...'));
+      if (this.state === 'paused') this.ui.setResumeEnabled(false, L('복구 중...', 'Restoring...'));
       window.clearTimeout(this.contextTimer);
       this.contextTimer = window.setTimeout(() => {
         if (!this.contextLost) return;
         this.stop();
         this.state = 'error';
         this.touch.setVisible(false);
-        this.ui.showError('그래픽 장치(WebGL)를 복구하지 못했습니다. 페이지를 새로고침해 주세요. (다른 탭 · 앱을 닫으면 도움이 될 수 있습니다)');
+        this.ui.showError(L('그래픽 장치(WebGL)를 복구하지 못했습니다. 페이지를 새로고침해 주세요. (다른 탭 · 앱을 닫으면 도움이 될 수 있습니다)', 'Could not restore the graphics device (WebGL). Please reload the page. (Closing other tabs or apps may help.)'));
       }, 8000);
     };
     const onRestored = () => {
@@ -1092,8 +1104,8 @@ export class Game {
       window.clearTimeout(this.contextTimer);
       this.syncViewport(true);
       this.setQuality(this.quality); // 그림자 · 재질 상태 다시 적용
-      this.ui.setResumeEnabled(true, this.touchMode ? '탭하여 계속' : '클릭하여 계속');
-      if (this.state === 'paused') this.ui.showScreen('pause', '그래픽 장치를 복구했습니다. 계속하려면 누르세요.');
+      this.ui.setResumeEnabled(true, this.touchMode ? L('탭하여 계속', 'Tap to continue') : L('클릭하여 계속', 'Click to continue'));
+      if (this.state === 'paused') this.ui.showScreen('pause', L('그래픽 장치를 복구했습니다. 계속하려면 누르세요.', 'Graphics device restored. Press to continue.'));
       this.renderFrame(0, 1);
     };
     window.addEventListener('blur', onBlur);
@@ -1238,7 +1250,7 @@ export class Game {
     this.lastRun = { run, result: this.records.submit(run, true), victory: true };
     this.gameOverDelay = 2.2;
     this.ui.hideWaveBanner();
-    this.ui.showAlert('MISSION COMPLETE', `${this.world.def.title} · 최종 보스 처치`, 'defeat');
+    this.ui.showAlert('MISSION COMPLETE', L(`${this.world.def.title} · 최종 보스 처치`, `${this.world.def.title} · Final boss defeated`), 'defeat');
     this.audio.setMood('calm');
     this.audio.levelUp();
   }
@@ -1258,12 +1270,12 @@ export class Game {
     const c = BOSS_CONFIG;
     const nextBoss = w < c.firstWave ? c.firstWave : c.firstWave + Math.ceil((w + 1 - c.firstWave) / c.every) * c.every;
     const fw = this.rules.finalWave;
-    let goal = bossAlive ? `보스 처치 — ${this.zombies.boss?.stats.name ?? ''}` : this.waves.time < 120 ? '조작에 익숙해지며 레벨을 올리세요' : `WAVE ${nextBoss} 보스에 대비하세요`;
-    if (fw !== null) goal = this.finalBossId >= 0 ? '최종 보스를 처치하면 승리!' : `목표: WAVE ${fw} 최종 보스 처치 (${Math.max(0, fw - w)}웨이브 남음)`;
-    if (this.env.phase !== 'idle') goal = `⚠ ${this.world.def.event.name} — 표시된 범위를 피하세요`;
+    let goal = bossAlive ? L(`보스 처치 — ${this.zombies.boss?.stats.name ?? ''}`, `Kill the boss — ${this.zombies.boss?.stats.name ?? ''}`) : this.waves.time < 120 ? L('조작에 익숙해지며 레벨을 올리세요', 'Get used to the controls and level up') : L(`WAVE ${nextBoss} 보스에 대비하세요`, `Prepare for the wave ${nextBoss} boss`);
+    if (fw !== null) goal = this.finalBossId >= 0 ? L('최종 보스를 처치하면 승리!', 'Kill the final boss to win!') : L(`목표: WAVE ${fw} 최종 보스 처치 (${Math.max(0, fw - w)}웨이브 남음)`, `Goal: kill the wave ${fw} final boss (${Math.max(0, fw - w)} waves left)`);
+    if (this.env.phase !== 'idle') goal = L(`⚠ ${this.world.def.event.name} — 표시된 범위를 피하세요`, `⚠ ${this.world.def.event.name} — avoid the marked area`);
     this.ui.setObjective({
       next: formatTime(this.waves.remaining),
-      boss: bossAlive ? '보스 전투 중' : `WAVE ${nextBoss} (${nextBoss - w}웨이브 후)`,
+      boss: bossAlive ? L('보스 전투 중', 'Boss fight') : L(`WAVE ${nextBoss} (${nextBoss - w}웨이브 후)`, `WAVE ${nextBoss} (in ${nextBoss - w})`),
       goal,
       best: formatTime(this.records.best.time),
       difficulty: `${this.world.def.title} · ${this.rules.label}`,
@@ -1288,14 +1300,14 @@ export class Game {
   /** 엘리트 처치 추가 보상: 체력 조금 + 탄창 채움 (쿨다운 동안은 경험치만) */
   private rewardElite(z: Zombie): void {
     if (this.time - this.lastEliteReward < ELITE_REWARD.cooldown || this.player.dead) {
-      this.ui.toast(`${z.stats.name} 처치 — 경험치 ${z.stats.xp}`);
+      this.ui.toast(L(`${z.stats.name} 처치 — 경험치 ${z.stats.xp}`, `${z.stats.name} killed — ${z.stats.xp} XP`));
       return;
     }
     this.lastEliteReward = this.time;
     this.eliteRewards++;
     const healed = this.player.heal(ELITE_REWARD.heal * this.rules.eliteHealMul);
     if (ELITE_REWARD.refillAmmo) for (const id of this.weapons.slots) { const g = this.weapons.gun(id); if (!g.reloading) g.ammo = g.stats.magazineSize; }
-    this.ui.toast(`${z.stats.name} 처치 — 경험치 ${z.stats.xp} · 체력 +${Math.round(healed)} · 탄창 보충`);
+    this.ui.toast(L(`${z.stats.name} 처치 — 경험치 ${z.stats.xp} · 체력 +${Math.round(healed)} · 탄창 보충`, `${z.stats.name} killed — ${z.stats.xp} XP · +${Math.round(healed)} health · ammo refilled`));
     this.audio.pickup();
   }
 
@@ -1313,7 +1325,7 @@ export class Game {
     // 추가 선택 보상: 통합 보상 대기열에 1회 (레벨업 · 무기 보상과 같은 화면 흐름)
     if (!this.player.dead) this.rewards.addBoss(this.experience.levels.level);
     this.lastBossReward = reward;
-    this.ui.showAlert('BOSS DEFEATED', `${z.stats.name} 처치 · 경험치 +${reward.xp} · 체력 +${Math.round(healed)}`, 'defeat');
+    this.ui.showAlert('BOSS DEFEATED', L(`${z.stats.name} 처치 · 경험치 +${reward.xp} · 체력 +${Math.round(healed)}`, `${z.stats.name} defeated · +${reward.xp} XP · +${Math.round(healed)} health`), 'defeat');
     this.effects.bossRoar(z.position, 0xffc060);
     this.onBossDefeated?.(reward);
   }
@@ -1355,7 +1367,7 @@ export class Game {
       case 'phase2':
         this.effects.bossRoar(z.position, 0xff2a40);
         this.audio.roar(true);
-        this.ui.showAlert(z.stats.name, 'PHASE 2 — 분노', 'phase');
+        this.ui.showAlert(z.stats.name, L('PHASE 2 — 분노', 'PHASE 2 — ENRAGED'), 'phase');
         this.gameCamera.shake(0.3);
         break;
     }
@@ -1441,8 +1453,8 @@ export class Game {
       const lv = w.gunMastery.level(id);
       const active = i === w.active;
       return {
-        name: GUNS[id].name, ammo: g.reloading ? '재장전' : `${g.ammo}/${g.stats.magazineSize}`,
-        mastery: `숙련 Lv${lv}${lv > 1 ? ` (+${(lv - 1) * 5}%)` : ''}`, active,
+        name: GUNS[id].name, ammo: g.reloading ? L('재장전', 'Reload') : `${g.ammo}/${g.stats.magazineSize}`,
+        mastery: `${L('숙련', 'Mastery')} Lv${lv}${lv > 1 ? ` (+${(lv - 1) * 5}%)` : ''}`, active,
         state: g.reloading ? 'reloading' : 'idle',
         bar: g.reloading ? g.reloadProgress : active && w.switching ? 1 - (w.switchProgress < 0 ? 1 : w.switchProgress) : w.gunMastery.progress(id) * (lv < MASTERY.maxLevel ? 1 : 0),
       };
@@ -1456,8 +1468,8 @@ export class Game {
     const lv = w.meleeMastery.level(w.meleeId);
     const ready = m.cooldown <= 0 && !m.busy;
     return {
-      name: MELEE[w.meleeId].name, ammo: m.busy ? '공격 중' : ready ? '준비' : `${m.cooldown.toFixed(1)}초`,
-      mastery: `숙련 Lv${lv}${lv > 1 ? ` (+${(lv - 1) * 5}%)` : ''}`, active: false,
+      name: MELEE[w.meleeId].name, ammo: m.busy ? L('공격 중', 'Attacking') : ready ? L('준비', 'Ready') : `${m.cooldown.toFixed(1)}${L('초', 's')}`,
+      mastery: `${L('숙련', 'Mastery')} Lv${lv}${lv > 1 ? ` (+${(lv - 1) * 5}%)` : ''}`, active: false,
       state: ready ? 'ready' : 'cooldown', bar: ready ? 1 : 1 - m.cooldownRatio,
     };
   }

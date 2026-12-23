@@ -1,3 +1,4 @@
+import { L } from './i18n';
 import { RARITY_INFO } from '../upgrades/UpgradeData';
 import { UpgradeChoice } from '../upgrades/UpgradeManager';
 
@@ -71,7 +72,7 @@ export class LevelUpScreen {
     this.choices = choices;
     this.titleEl.textContent = 'LEVEL UP!';
     this.subEl.innerHTML = '';
-    this.subEl.append('레벨 ', bold(String(level)), ' · 강화를 하나 선택하세요', remaining > 0 ? ` (남은 보상 ${remaining}개)` : '');
+    this.subEl.append(L('레벨 ', 'Level '), bold(String(level)), L(' · 강화를 하나 선택하세요', ' · Choose an upgrade'), remaining > 0 ? L(` (남은 보상 ${remaining}개)`, ` (${remaining} more)`) : '');
     this.hintEl.hidden = false;
     this.equippedEl.hidden = true;
     this.declineEl.hidden = true;
@@ -83,7 +84,7 @@ export class LevelUpScreen {
     this.mode = 'offer';
     this.choices = [];
     this.titleEl.textContent = title;
-    this.subEl.textContent = subtitle + (remaining > 0 ? ` (남은 보상 ${remaining}개)` : '');
+    this.subEl.textContent = subtitle + (remaining > 0 ? L(` (남은 보상 ${remaining}개)`, ` (${remaining} more)`) : '');
     this.hintEl.hidden = true;
     this.equippedEl.hidden = false;
     this.equippedEl.innerHTML = equipped;

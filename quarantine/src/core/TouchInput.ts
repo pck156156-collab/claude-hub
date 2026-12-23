@@ -1,3 +1,4 @@
+import { applyStatic } from '../ui/i18n';
 import type { LoadoutSlot } from '../ui/GameUI';
 
 /**
@@ -119,14 +120,15 @@ export class TouchInput {
     this.root.innerHTML = `
       <div class="tc-zone left" aria-hidden="true"></div>
       <div class="tc-zone right" aria-hidden="true"></div>
-      <div class="tc-hint left">이동</div>
-      <div class="tc-hint right">조준 · 사격</div>
-      <button type="button" class="tc-btn tc-slot" data-slot="0" aria-label="총기 1"><kbd>1</kbd><span class="n"></span><span class="a"></span><i class="bar"></i></button>
-      <button type="button" class="tc-btn tc-slot" data-slot="1" aria-label="총기 2"><kbd>2</kbd><span class="n"></span><span class="a"></span><i class="bar"></i></button>
-      <button type="button" class="tc-btn tc-reload" aria-label="재장전"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18"/></svg><span>재장전</span></button>
-      <button type="button" class="tc-btn tc-melee" aria-label="근접 공격"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18"/></svg><span class="n">근접</span><span class="a"></span></button>
-      <button type="button" class="tc-btn tc-pause" aria-label="일시정지"><i></i><i></i></button>`;
+      <div class="tc-hint left" data-en="Move">이동</div>
+      <div class="tc-hint right" data-en="Aim · Fire">조준 · 사격</div>
+      <button type="button" class="tc-btn tc-slot" data-slot="0" aria-label="총기 1" data-en-aria="Gun 1"><kbd>1</kbd><span class="n"></span><span class="a"></span><i class="bar"></i></button>
+      <button type="button" class="tc-btn tc-slot" data-slot="1" aria-label="총기 2" data-en-aria="Gun 2"><kbd>2</kbd><span class="n"></span><span class="a"></span><i class="bar"></i></button>
+      <button type="button" class="tc-btn tc-reload" aria-label="재장전" data-en-aria="Reload"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18"/></svg><span data-en="Reload">재장전</span></button>
+      <button type="button" class="tc-btn tc-melee" aria-label="근접 공격" data-en-aria="Melee"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18"/></svg><span class="n">근접</span><span class="a"></span></button>
+      <button type="button" class="tc-btn tc-pause" aria-label="일시정지" data-en-aria="Pause"><i></i><i></i></button>`;
     parent.appendChild(this.root);
+    applyStatic(this.root);
 
     this.leftZone = this.root.querySelector('.tc-zone.left') as HTMLElement;
     this.rightZone = this.root.querySelector('.tc-zone.right') as HTMLElement;

@@ -1,3 +1,4 @@
+import { L } from '../ui/i18n';
 /**
  * Android 앱(Capacitor)에서만 동작하는 부분. 웹브라우저에서는 아무것도 하지 않는다.
  * - 뒤로 가기 버튼: 플레이 중 → 일시정지, 시작 화면 → 앱 종료, 그 밖의 화면 → 무시 (실수로 판을 잃지 않게)
@@ -46,10 +47,10 @@ export function initNativeApp(game: GameLike): boolean {
   if (!isNativeApp()) return false;
   document.documentElement.classList.add('native-app');
   setHapticSink(nativeHaptic);
-  void App.addListener('pause', () => game.pause('앱이 백그라운드로 전환되어 일시정지했습니다.'));
+  void App.addListener('pause', () => game.pause(L('앱이 백그라운드로 전환되어 일시정지했습니다.', 'Paused because the app went to the background.')));
   void App.addListener('backButton', () => {
     const a = backAction(game.state);
-    if (a === 'pause') game.pause('일시정지했습니다.');
+    if (a === 'pause') game.pause(L('일시정지했습니다.', 'Game paused.'));
     else if (a === 'exit') void App.exitApp();
   });
   return true;
