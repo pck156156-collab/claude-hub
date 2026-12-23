@@ -178,6 +178,7 @@ export class PlayerSkin {
   private phase = 0;
   private turnT = 0;
   private turnAcc = 0;
+  private turnDir = 0;
   private turnName = 'turnL';
   private stopName = '';
   /** 마지막 이동: x = 앞 방향 비율, y = 속도 */
@@ -442,21 +443,24 @@ export class PlayerSkin {
     } else {
       this.movedT = Math.max(0, this.movedT - a.dt);
       // 멈춤: 움직이다 멈춘 순간, 가던 방향에 맞는 멈춤 동작 한 번 (사격 중이 아니면)
-      if (this.movedT > 0 && this.movedT < 0.3 && !firing) {
+      if (this.movedT > 0 && !firing) {
         const [f, sp] = [this.lastMove.x, this.lastMove.y];
         this.stopName = f > 0.4 ? (sp > 3 ? 'runStop' : 'stop') : f < -0.4 ? (sp > 3 ? 'backRunStop' : 'backWalkStop') : '';
         if (this.stopName) { this.stopT = this.acts.get(`${this.stopName}:L`)!.getClip().duration; for (const g of ['L', 'U']) this.acts.get(`${this.stopName}:${g}`)?.reset().play(); }
         this.movedT = 0;
       }
-      // 제자리 돌기: 서서 조준 방향이 크게 돌면 발을 디디며 돈다
-      this.turnAcc += a.yawRate * a.dt;
-      this.turnAcc *= Math.exp(-2.5 * a.dt);
-      if (this.turnT <= 0 && this.stopT <= 0 && Math.abs(this.turnAcc) > 0.7) {
-        const big = Math.abs(this.turnAcc) > 1.8;
-        this.turnName = Math.abs(this.turnAcc) > 2.6 ? 'turn180' : this.turnAcc > 0 ? (big ? 'turnL2' : 'turnL') : big ? 'turnR2' : 'turnR';
+      // 제자리 돌기: 서서 한 방향으로 크게(약 70° 이상) 빠르게 돌 때만 발을 디디며 돈다.
+      // 좌우로 왔다 갔다 하면 쌓인 각도를 버리고, 도는 방향이 바뀌거나 멈추면 동작을 바로 끝낸다
+      const yr = a.yawRate;
+      if (Math.abs(yr) < 0.4 || Math.sign(yr) !== Math.sign(this.turnAcc)) this.turnAcc = 0;
+      this.turnAcc += yr * a.dt;
+      if (this.turnT > 0 && (Math.sign(yr) === -this.turnDir || Math.abs(yr) < 0.4)) this.turnT = Math.min(this.turnT, 0.12);
+      if (this.turnT <= 0 && this.stopT <= 0 && Math.abs(this.turnAcc) > 1.2) {
+        this.turnDir = Math.sign(this.turnAcc);
+        this.turnName = this.turnDir > 0 ? 'turnL' : 'turnR';
         const act = this.acts.get(`${this.turnName}:L`)!;
-        act.reset().setEffectiveTimeScale(1.8).play();
-        this.turnT = act.getClip().duration / 1.8;
+        act.reset().setEffectiveTimeScale(1.6).play();
+        this.turnT = act.getClip().duration / 1.6;
         this.turnAcc = 0;
       }
       if (this.stopT > 0) legT.set(this.stopName, 1);

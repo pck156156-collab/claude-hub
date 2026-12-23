@@ -34,8 +34,7 @@ const CLIPS = {
   fl: ['Run Forward Left', null, 'L'], l: ['Run Left', null, 'L'], bl: ['Run Backward Left', null, 'L'], b: ['Sprint Backward', null, 'L'],
   br: ['Run Backward Right', null, 'L'], r: ['Run Right', null, 'L'], fr: ['Sprint Forward Right', null, 'L'],
   runBack: ['Run Backwards', null, 'L'], walkBack: ['Walk Backward', null, 'L'], bRun: ['Backwards Rifle Run', null, 'LU'], bWalk: ['Backwards Rifle Walk', null, 'LU'],
-  turnL: ['Rifle Turn', 'turn', 'L'], turnR: ['Rifle Turn', 'turn', 'L', true], turnL2: ['Rifle Turn (2)', 'turn', 'L'], turnR2: ['Rifle Turn (2)', 'turn', 'L', true],
-  turn180: ['Rifle Turn (1)', 'turn', 'L'],
+  turnL: ['Rifle Turn', 'turn', 'L'], turnR: ['Rifle Turn', 'turn', 'L', true],
   runStop: ['Rifle Run To Stop', 'stop', 'LU'], backRunStop: ['Rifle Backward Run To Stop', 'stop', 'LU'], backWalkStop: ['Rifle Backward Walk To Stop', 'stop', 'LU'],
 };
 const LEG = new Set(['Body', 'UpperLegL', 'LowerLegL', 'FootL', 'UpperLegR', 'LowerLegR', 'FootR']);
@@ -85,10 +84,13 @@ for (const [name, [file, cut, parts, mirror]] of Object.entries(CLIPS)) {
   // 걷다 멈춤: 엉덩이 앞 속도가 걷기 속도의 절반 아래로 떨어지기 조금 전부터 끝까지
   const hipAt = (t) => { mixer.setTime(t); src.updateMatrixWorld(true); return wp(sb('Hips')); };
   if (cut === 'stop') {
-    const v = []; for (let t = 0; t < clip.duration - 0.1; t += 0.1) v.push([t, hipAt(t + 0.1).distanceTo(hipAt(t)) / 0.1]);
-    const walk = Math.max(...v.slice(0, 10).map((x) => x[1]));
-    const slow = v.find(([t, s]) => t > 0.5 && s < walk * 0.5);
-    t0 = Math.max(0, (slow ? slow[0] : 0) - 0.45);
+    // 멈춤: 남은 이동 거리(수평)가 0.2 m 이하가 되는 곳부터. 게임 속 주인공은 바로 서므로
+    // 그 앞 구간을 쓰면 시작할 때 몸이 앞뒤로 크게 튀었다가 미끄러져 돌아온다
+    const end = hipAt(clip.duration - 1e-4);
+    for (let t = 0; t < clip.duration - 0.3; t += 0.02) {
+      const h = hipAt(t);
+      if (Math.hypot(h.x - end.x, h.z - end.z) <= 20) { t0 = t; break; }
+    }
   }
   t1 -= 1e-4;
   const n = Math.max(2, Math.round((t1 - t0) * (name === 'idle' ? 12 : FPS)) + 1);
@@ -102,9 +104,23 @@ for (const [name, [file, cut, parts, mirror]] of Object.entries(CLIPS)) {
   const yaw0 = yawAt(t0);
   let totalYaw = 0;
   const world = new Map();
+  // 이동 반복 동작은 걸음 주기 시작을 맞춘다: 왼발이 가는 방향으로 가장 멀리 나간 순간을 0 으로.
+  // 방향이 다른 동작끼리 섞거나 넘어갈 때 다리가 꼬이지 않게
+  let shift = 0;
+  const travel = new T.Vector3(pEnd.x - pStart.x, 0, pEnd.z - pStart.z);
+  if (loop && travel.length() > 30) {
+    travel.normalize();
+    let best = -1e9;
+    for (let k = 0; k < 60; k++) {
+      const tt = t0 + ((t1 - t0) * k) / 60;
+      mixer.setTime(tt); src.updateMatrixWorld(true);
+      const d = wp(sb('LeftFoot')).sub(wp(sb('Hips'))).dot(travel);
+      if (d > best) { best = d; shift = tt - t0; }
+    }
+  }
   for (let i = 0; i < n; i++) {
-    const t = t0 + ((t1 - t0) * i) / (n - 1);
-    times[i] = t - t0;
+    const t = t0 + ((((t1 - t0) * i) / (n - 1) + shift) % (t1 - t0 + 1e-9));
+    times[i] = ((t1 - t0) * i) / (n - 1);
     mixer.setTime(t);
     src.updateMatrixWorld(true);
     world.clear();
@@ -147,7 +163,7 @@ for (const [name, [file, cut, parts, mirror]] of Object.entries(CLIPS)) {
   const c = new T.AnimationClip(name, times[n - 1], tracks);
   clips.push(c);
   const dist = pEnd.distanceTo(pStart) / 100;
-  report[name] = { yaw: +(totalYaw * 57.3).toFixed(0), file, sec: +(t1 - t0).toFixed(2), from: +t0.toFixed(2), speed: +(dist / clip.duration).toFixed(2), menSpeed: +((dist * ratio * 100) / clip.duration).toFixed(3) };
+  report[name] = { shift: +shift.toFixed(2), yaw: +(totalYaw * 57.3).toFixed(0), file, sec: +(t1 - t0).toFixed(2), from: +t0.toFixed(2), speed: +(dist / clip.duration).toFixed(2), menSpeed: +((dist * ratio * 100) / clip.duration).toFixed(3) };
 }
 // 동작만 담은 GLB (뼈 이름으로 연결되므로 빈 노드 하나에 붙여 내보냄)
 const scene = new T.Scene();
