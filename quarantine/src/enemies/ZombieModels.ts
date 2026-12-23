@@ -14,6 +14,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import zombieUrl from '../assets/models/zombie.glb?url';
 import menUrl from '../assets/models/men.glb?url';
 import gunsUrl from '../assets/models/guns.glb?url';
+import playerAnimsUrl from '../assets/models/player-anims.glb?url';
 import { EnemyKind } from '../config/GameConfig';
 import { clamp, wrapAngle } from '../core/random';
 import { ELITE_CONFIG } from './EnemyData';
@@ -81,6 +82,8 @@ export class ZombieModels {
   private men: Template[] = [];
   /** 총 5종 모델 (gun_<id> 메시) */
   private guns: THREE.Object3D | null = null;
+  /** 주인공 소총 동작 (Mixamo → 주인공 뼈대로 옮긴 것) */
+  playerClips: THREE.AnimationClip[] = [];
   private readonly material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9, metalness: 0 });
   private readonly sphere = new THREE.SphereGeometry(1, 12, 9);
   private readonly live = new Map<number, Inst>();
@@ -104,8 +107,9 @@ export class ZombieModels {
   async load(): Promise<void> {
     try {
       const loader = new GLTFLoader();
-      const [zg, mg, gg] = await Promise.all([zombieUrl, menUrl, gunsUrl].map(async (u) => loader.parseAsync(await readBinary(u), '')));
+      const [zg, mg, gg, pa] = await Promise.all([zombieUrl, menUrl, gunsUrl, playerAnimsUrl].map(async (u) => loader.parseAsync(await readBinary(u), '')));
       this.guns = gg.scene;
+      this.playerClips = pa.animations;
       this.zombie = buildZombieTemplate(zg);
       this.men = buildMenTemplates(mg);
       this.ready = true;

@@ -1,0 +1,132 @@
+// Mixamo 소총 애니메이션(FBX) → 주인공(Quaternius Animated Men) 뼈대용 동작 GLB
+// 사용: node scripts/convert-anims.mjs <프로젝트 루트> <FBX 폴더> <men.glb> <출력 GLB>
+// - 원본 캐릭터 메시는 버리고 동작만 옮긴다 (Mixamo 원본 파일은 저장소에 넣지 않음)
+// - 휴식 자세 차이(Mixamo T 자세 ↔ 주인공 A 자세)는 뼈 방향(Y 축)을 맞추는 보정 회전으로 처리
+// - 루트 이동(앞으로 걸어가는 거리)은 지우고 제자리 동작으로 만든다
+import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const [, , root, dir, menGlb, out] = process.argv;
+globalThis.self = globalThis;
+globalThis.FileReader = class { readAsArrayBuffer(b) { b.arrayBuffer().then((r) => { this.result = r; this.onloadend?.(); }); } };
+const T = await import(pathToFileURL(root + '/node_modules/three/build/three.module.js').href);
+const { GLTFLoader } = await import(pathToFileURL(root + '/node_modules/three/examples/jsm/loaders/GLTFLoader.js').href);
+const { FBXLoader } = await import(pathToFileURL(root + '/node_modules/three/examples/jsm/loaders/FBXLoader.js').href);
+const { GLTFExporter } = await import(pathToFileURL(root + '/node_modules/three/examples/jsm/exporters/GLTFExporter.js').href);
+console.warn = () => {};
+const buf = (f) => { const b = readFileSync(f); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
+
+/** 주인공 뼈 ← Mixamo 뼈 (부모가 먼저 오도록) */
+const MAP = [
+  ['Body', 'Hips'], ['Hips', 'Hips'], ['Abdomen', 'Spine'], ['Torso', 'Spine2'], ['Neck', 'Neck'], ['Head', 'Head'],
+  ...['L', 'R'].flatMap((s) => {
+    const S = s === 'L' ? 'Left' : 'Right';
+    return [[`Shoulder${s}`, `${S}Shoulder`], [`UpperArm${s}`, `${S}Arm`], [`LowerArm${s}`, `${S}ForeArm`], [`Palm${s}`, `${S}Hand`],
+      [`MiddleHand${s}`, `${S}HandMiddle1`], [`Fingers${s}`, `${S}HandMiddle2`], [`Thumb1${s}`, `${S}HandThumb1`], [`Thumb2${s}`, `${S}HandThumb2`],
+      [`UpperLeg${s}`, `${S}UpLeg`], [`LowerLeg${s}`, `${S}Leg`], [`Foot${s}`, `${S}Foot`]];
+  }),
+];
+/** 게임 이름 ← [원본 파일, 구간(초) 또는 null, 반복 여부] */
+const CLIPS = {
+  idle: ['Rifle Idle', null], run: ['Rifle Run', null], run2: ['Rifle Run (1)', null], walkFire: ['Shoot Rifle', null],
+  walkFire2: ['Firing Rifle (1)', null], runFire: ['Firing Rifle (2)', null], fire: ['Firing Rifle', null],
+  raise: ['Rifle Down To Aim', null], stop: ['Rifle Walk To Stop', 'stop'],
+};
+const FPS = 30;
+
+// ── 주인공 뼈대 (휴식 자세)
+const men = await new GLTFLoader().parseAsync(buf(menGlb), '');
+// 게임과 같은 템플릿(긴소매)의 뼈대. 게임(ZombieModels)처럼 뼈 이름의 _숫자 꼬리를 뗀다
+const menRoot = men.scene.getObjectByName('Model_Male_LongSleeve');
+menRoot.traverse((o) => { if (!o.isMesh && o !== menRoot) o.name = o.name.replace(/_\d+$/, ''); });
+men.scene.updateMatrixWorld(true);
+const mb = (n) => { const o = menRoot.getObjectByName(n); if (!o) throw new Error('뼈 없음 ' + n); return o; };
+const restMen = new Map();
+for (const [m] of MAP) { const o = mb(m); restMen.set(m, { q: o.getWorldQuaternion(new T.Quaternion()), p: o.getWorldPosition(new T.Vector3()), lq: o.quaternion.clone(), lp: o.position.clone() }); }
+const yAxis = (q) => new T.Vector3(0, 1, 0).applyQuaternion(q);
+const menHip = restMen.get('Body').p.y;
+
+const files = readdirSync(dir).filter((f) => f.endsWith('.fbx'));
+const clips = [];
+const report = {};
+for (const [name, [file, cut]] of Object.entries(CLIPS)) {
+  const f = files.find((x) => x === file + '.fbx');
+  if (!f) throw new Error('파일 없음 ' + file);
+  const src = new FBXLoader().parse(buf(`${dir}/${f}`), '');
+  const clip = src.animations[0];
+  if (!clip || !clip.tracks.length) throw new Error('동작 없음 ' + file);
+  const sb = (n) => src.getObjectByName('mixamorig' + n);
+  src.updateMatrixWorld(true);
+  // 휴식 자세: 동작을 적용하기 전 (FBX 기본 = T 자세)
+  const restSrc = new Map();
+  for (const [, s] of MAP) if (!restSrc.has(s)) { const o = sb(s); restSrc.set(s, { q: o.getWorldQuaternion(new T.Quaternion()), p: o.getWorldPosition(new T.Vector3()) }); }
+  const srcHip = restSrc.get('Hips').p.y;
+  const ratio = menHip / srcHip;
+  // 뼈마다: 주인공 휴식 방향 → Mixamo 휴식 방향 보정 (세계 좌표)
+  const off = new Map();
+  for (const [m, s] of MAP) off.set(m, new T.Quaternion().setFromUnitVectors(yAxis(restMen.get(m).q), yAxis(restSrc.get(s).q)));
+
+  const mixer = new T.AnimationMixer(src);
+  const act = mixer.clipAction(clip); act.setLoop(T.LoopOnce, 1); act.clampWhenFinished = true; act.play();
+  let t0 = 0, t1 = clip.duration;
+  // 걷다 멈춤: 엉덩이 앞 속도가 걷기 속도의 절반 아래로 떨어지기 조금 전부터 끝까지
+  const hipAt = (t) => { mixer.setTime(t); src.updateMatrixWorld(true); return sb('Hips').getWorldPosition(new T.Vector3()); };
+  if (cut === 'stop') {
+    const v = []; for (let t = 0; t < clip.duration - 0.1; t += 0.1) v.push([t, hipAt(t + 0.1).distanceTo(hipAt(t)) / 0.1]);
+    const walk = Math.max(...v.slice(0, 10).map((x) => x[1]));
+    const slow = v.find(([t, s]) => t > 0.5 && s < walk * 0.5);
+    t0 = Math.max(0, (slow ? slow[0] : 0) - 0.45);
+  }
+  t1 -= 1e-4;
+  const n = Math.max(2, Math.round((t1 - t0) * (name === 'idle' ? 15 : FPS)) + 1);
+  const times = new Float32Array(n);
+  const qv = new Map(MAP.map(([m]) => [m, new Float32Array(n * 4)]));
+  const bodyP = new Float32Array(n * 3);
+  const pStart = hipAt(t0), pEnd = hipAt(t1);
+  const loop = cut === null && name !== 'raise';
+  const world = new Map();
+  for (let i = 0; i < n; i++) {
+    const t = t0 + ((t1 - t0) * i) / (n - 1);
+    times[i] = t - t0;
+    mixer.setTime(t);
+    src.updateMatrixWorld(true);
+    world.clear();
+    for (const [m, s] of MAP) {
+      const so = sb(s);
+      const qs = so.getWorldQuaternion(new T.Quaternion());
+      // 원하는 세계 회전 = (Mixamo 현재 · Mixamo 휴식⁻¹) · 보정 · 주인공 휴식
+      const delta = qs.multiply(restSrc.get(s).q.clone().invert());
+      const qw = delta.multiply(off.get(m)).multiply(restMen.get(m).q);
+      world.set(m, qw);
+      // 부모의 세계 회전 (부모가 매핑돼 있으면 그 값, 아니면 휴식 자세)
+      const o = mb(m);
+      const par = o.parent;
+      const pq = world.get(par.name) ?? par.getWorldQuaternion(new T.Quaternion());
+      const lq = pq.clone().invert().multiply(qw);
+      qv.get(m).set([lq.x, lq.y, lq.z, lq.w], i * 4);
+    }
+    // 몸 위치: 엉덩이 이동(휴식 기준)을 주인공 비율로. 반복 동작은 앞으로 나아간 거리만큼 빼서 제자리로
+    const hp = sb('Hips').getWorldPosition(new T.Vector3()).sub(restSrc.get('Hips').p);
+    if (loop) hp.addScaledVector(new T.Vector3().subVectors(pEnd, pStart), -(t - t0) / (t1 - t0)).sub(new T.Vector3(pStart.x - restSrc.get('Hips').p.x, 0, pStart.z - restSrc.get('Hips').p.z));
+    else { const e = new T.Vector3().subVectors(pEnd, restSrc.get('Hips').p); hp.x -= e.x; hp.z -= e.z; }
+    hp.multiplyScalar(ratio);
+    const body = mb('Body');
+    const wp = restMen.get('Body').p.clone().add(hp);
+    body.parent.worldToLocal(wp);
+    bodyP.set([wp.x, wp.y, wp.z], i * 3);
+  }
+  const tracks = [new T.VectorKeyframeTrack('Body.position', times, bodyP)];
+  for (const [m] of MAP) tracks.push(new T.QuaternionKeyframeTrack(`${m}.quaternion`, times, qv.get(m)));
+  const c = new T.AnimationClip(name, times[n - 1], tracks);
+  clips.push(c);
+  const dist = pEnd.distanceTo(pStart) / 100;
+  report[name] = { file, sec: +(t1 - t0).toFixed(2), from: +t0.toFixed(2), speed: +(dist / clip.duration).toFixed(2), menSpeed: +((dist * ratio * 100) / clip.duration).toFixed(3) };
+}
+// 동작만 담은 GLB (뼈 이름으로 연결되므로 빈 노드 하나에 붙여 내보냄)
+const scene = new T.Scene();
+const holder = new T.Object3D(); holder.name = 'anim-holder';
+// GLTFExporter 는 트랙 대상 노드가 있어야 하므로 이름만 같은 빈 노드를 만든다
+for (const [m] of MAP) { const o = new T.Object3D(); o.name = m; holder.add(o); }
+scene.add(holder);
+const glb = await new GLTFExporter().parseAsync(scene, { binary: true, animations: clips });
+writeFileSync(out, Buffer.from(glb));
+console.log(JSON.stringify(report), (glb.byteLength / 1024).toFixed(0) + ' KB');

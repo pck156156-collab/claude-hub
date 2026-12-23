@@ -150,6 +150,7 @@ export class Game {
   private spread = 0;
   private readonly renderPos = new THREE.Vector3();
   private readonly eject = new THREE.Vector3();
+  private readonly muzzleVis = new THREE.Vector3();
   private readonly gunSpec: AttackSpec = {
     attackId: 0, sourceId: '', kind: 'gun', damage: 0, critChance: 0, critMultiplier: 2, knockback: 0,
     point: new THREE.Vector3(), direction: new THREE.Vector3(),
@@ -224,7 +225,7 @@ export class Game {
       const tpl = this.zombieModels.menTemplate(1);
       if (!tpl) return;
       this.model.setGunModels((id) => this.zombieModels.gunMesh(id));
-      try { this.model.setSkin(tpl); } catch (err) { console.warn('주인공 모델을 붙이지 못해 기본 모델로 표시합니다:', err); }
+      try { this.model.setSkin(tpl); this.model.setSkinClips(this.zombieModels.playerClips); } catch (err) { console.warn('주인공 모델을 붙이지 못해 기본 모델로 표시합니다:', err); }
       this.model.setSkinEnabled(this.zombieModels.enabled);
       if (this.state !== 'playing') this.renderFrame(0, 1);
     });
@@ -853,7 +854,7 @@ export class Game {
         this.spread = Math.min(1, this.spread + 0.35 * (def.recoil / 0.09));
         this.eject.copy(shot.origin).addScaledVector(shot.direction, -0.72);
         this.eject.y += 0.05;
-        this.effects.muzzleFlash(shot.origin, Math.atan2(shot.direction.x, shot.direction.z), this.eject, def.flashScale, def.id === 'bulldog', def.fx.flashTime);
+        this.effects.muzzleFlash(this.model.muzzleWorld(this.muzzleVis) ? this.muzzleVis : shot.origin, Math.atan2(shot.direction.x, shot.direction.z), this.eject, def.flashScale, def.id === 'bulldog', def.fx.flashTime);
         this.model.kick(def.id);
         // 화면 반동: 그릴 때만 적용 (조준 계산에는 영향 없음), 쿼터뷰라 아주 약하게
         this.gameCamera.kick(shot.direction.x, shot.direction.z, def.fx.shake);

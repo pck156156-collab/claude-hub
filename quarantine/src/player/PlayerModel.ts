@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { EFFECTS_CONFIG, PLAYER_CONFIG, WEAPON_CONFIG } from '../config/GameConfig';
 import { clamp, damp, wrapAngle } from '../core/random';
 import { GUNS, GunId, MELEE, MeleeId, MeleeStyle } from '../weapons/WeaponData';
-import { PlayerSkin, RigPose } from './PlayerSkin';
+import { AnimInput, PlayerSkin, RigPose } from './PlayerSkin';
 
 /** 애니메이션에 필요한 상태 (게임 로직 → 시각 계층, 한 방향) */
 export interface PlayerVisualState {
@@ -109,6 +109,12 @@ export class PlayerModel {
   /** 3D 모델 (불러오기 전 · 꺼짐이면 null 또는 숨김 → 직접 만든 몸을 보임) */
   private skin: PlayerSkin | null = null;
   private skinOn = true;
+  /** 소총 동작 입력 (매 프레임 갱신) */
+  private readonly anim: AnimInput = { dt: 0, speed: 0, forward: 0, aim: 0, override: 0, dead: false };
+  private readonly gq = new THREE.Quaternion();
+  private readonly gq2 = new THREE.Quaternion();
+  private readonly gp = new THREE.Vector3();
+  private readonly gp2 = new THREE.Vector3();
   /** 3D 모델을 쓸 때 숨기는 직접 만든 몸 부품 */
   private readonly bodyParts: THREE.Object3D[] = [];
   private readonly pose: RigPose = {
@@ -445,6 +451,19 @@ export class PlayerModel {
   gunShift(id: GunId): number { return this.gunModels[id]?.shift ?? 0; }
 
   /** 3D 모델 켜기 / 끄기 (끄면 이전의 직접 만든 몸 · 총) */
+  /** Mixamo 소총 동작 연결 (모델을 붙인 뒤) */
+  setSkinClips(clips: THREE.AnimationClip[]): void { this.skin?.setClips(clips); }
+
+  /** 지금 재생 중인 동작 이름 (테스트 · 디버그) */
+  get skinPlaying(): { legs: string; upper: string } | null { return this.skin?.hasClips && this.skinOn ? this.skin.playing : null; }
+
+  /** 보이는 총의 총구 위치 (월드). 3D 모델 동작이 총을 움직이므로 총구 불꽃은 여기에 */
+  muzzleWorld(out: THREE.Vector3): boolean {
+    if (!this.skin || !this.skinOn) return false;
+    this.gun.localToWorld(out.set(0, 0.012, GUN_TIP_Z));
+    return true;
+  }
+
   setSkinEnabled(on: boolean): void {
     this.skinOn = on;
     for (const gm of Object.values(this.gunModels)) {
@@ -496,6 +515,7 @@ export class PlayerModel {
 
   update(dt: number, s: PlayerVisualState): void {
     this.time += dt;
+    this.anim.dt = dt;
     this.root.position.set(s.position.x, 0, s.position.z);
     this.root.rotation.y = s.aimYaw;
     if (this.hurt > 0) { this.hurt = Math.max(0, this.hurt - dt * 7); this.applyHurt(); }
@@ -646,7 +666,16 @@ export class PlayerModel {
       mm.group.position.copy(mm.holsterPos);
       mm.group.rotation.copy(mm.holsterRot);
     }
-    if (this.skin && this.skinOn) this.driveSkin();
+    if (this.skin && this.skinOn) {
+      const A = this.anim;
+      A.speed = speed;
+      A.forward = lz;
+      A.aim = this.aimBlend;
+      A.dead = this.deathT >= 0;
+      // 재장전 · 근접 · 교체 · 권총은 직접 만든 팔 동작
+      A.override = Math.min(1, Math.max(this.reloadBlend * 1.3, this.meleeBlend, dip, this.shownGun === 'p9' ? 1 : 0));
+      this.driveSkin();
+    }
   }
 
   /** 절차적 리그의 관절을 3D 모델 뼈로 옮긴다 */
@@ -672,7 +701,30 @@ export class PlayerModel {
     P.gripW[0] = Math.max(0, 1 - this.reloadBlend * 1.4) * (1 - this.meleeBlend);
     P.gripW[1] = this.deathT >= 0 ? 0 : 1;
     P.pistol = this.shownGun === 'p9';
-    this.skin!.apply(P);
+    const skin = this.skin!;
+    skin.apply(P, this.anim);
+    const w = skin.clipW;
+    if (w > 0) {
+      // 총: 동작 속 두 손이 정한 위치 · 방향으로 (직접 만든 위치와 가중치로 섞음)
+      const gm = this.gunModels[this.shownGun];
+      this.gun.updateMatrixWorld(true);
+      this.gun.getWorldPosition(this.gp);
+      this.gun.getWorldQuaternion(this.gq);
+      this.gq2.copy(skin.clipGunQ);
+      this.gp2.copy(gm.grip).applyQuaternion(this.gq2).negate().add(skin.clipGrip);
+      this.gq.slerp(this.gq2, w);
+      this.gp.lerp(this.gp2, w);
+      this.upper.worldToLocal(this.gun.position.copy(this.gp));
+      this.upper.getWorldQuaternion(this.gq2);
+      this.gun.quaternion.copy(this.gq2.invert().multiply(this.gq));
+      this.gun.updateMatrix();
+      this.gun.updateMatrixWorld(true);
+      this.upper.localToWorld(this.gunPoint(gm.grip.x, gm.grip.y, gm.grip.z, P.hand[1]));
+      this.upper.localToWorld(this.gunPoint(gm.support.x, gm.support.y, gm.support.z, P.hand[0]));
+      this.gun.getWorldQuaternion(P.gunQ);
+      for (let i = 0; i < 2; i++) P.elbow[i].lerp(skin.clipElbow[i], w);
+    }
+    skin.applyArms(P);
   }
 
   dispose(): void {

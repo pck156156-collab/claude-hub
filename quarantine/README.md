@@ -173,6 +173,7 @@ npm run android:apk
 | [three.js](https://threejs.org/) 0.170.0 | 3D 렌더링 (번들에 포함) | MIT |
 | [Capacitor](https://capacitorjs.com/) 8 (core · android · app · haptics · splash-screen) | Android 앱 포장 · 뒤로 가기 · 진동 (앱 · 번들에 포함) | MIT |
 | [Quaternius](https://quaternius.com/) "Zombie" · "Animated Men Characters" | 좀비 · 주인공 3D 모델 · 애니메이션 (`src/assets/models/`, 원본 FBX 를 `scripts/convert-models.mjs` 로 줄인 GLB) | CC0 1.0 (퍼블릭 도메인) |
+| [Mixamo](https://www.mixamo.com/) (Adobe) 소총 동작 9종 | 주인공 대기 · 달리기 · 사격 · 총 올리기 · 걷다 멈춤 동작 (`src/assets/models/player-anims.glb`, 사용자가 받은 FBX 를 `scripts/convert-anims.mjs` 로 주인공 뼈대에 옮긴 동작 데이터만 포함, 원본 FBX 는 넣지 않음) | Mixamo 이용 약관 (게임 안 사용 가능, 원본 파일 재배포 불가) |
 | [Quaternius](https://quaternius.com/) "Ultimate Gun Pack" | 주인공 총 5종 3D 모델 (`src/assets/models/guns.glb`, 원본 OBJ 를 `scripts/convert-guns.mjs` 로 변환) | CC0 1.0 (퍼블릭 도메인) |
 | [Vite](https://vitejs.dev/) 5 | 개발 서버 · 빌드 (개발용) | MIT |
 | [TypeScript](https://www.typescriptlang.org/) 5.6 | 타입 검사 (개발용) | Apache-2.0 |

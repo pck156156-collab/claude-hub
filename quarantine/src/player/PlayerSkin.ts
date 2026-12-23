@@ -29,6 +29,24 @@ export interface RigPose {
   pistol: boolean;
 }
 
+/** 동작 선택에 쓰는 상태 (PlayerModel 이 매 프레임 넘김) */
+export interface AnimInput {
+  dt: number;
+  /** 이동 속도 (m/s) · 조준 방향 기준 앞쪽 속도 성분 */
+  speed: number;
+  forward: number;
+  /** 조준(사격) 정도 0~1 */
+  aim: number;
+  /** 재장전 · 근접 · 교체 · 권총 등 직접 만든 상체 동작을 써야 하는 정도 0~1 */
+  override: number;
+  dead: boolean;
+}
+
+/** 다리 그룹 뼈 (나머지는 상체) */
+const LEG_BONES = new Set(['Body', 'UpperLegL', 'LowerLegL', 'FootL', 'UpperLegR', 'LowerLegR', 'FootR']);
+/** 동작별 원본 이동 속도 (m/s, 제자리로 바꾸기 전) */
+const CLIP_SPEED: Record<string, number> = { run: 3.24, run2: 4.34, walkFire: 2.09, walkFire2: 1.58, runFire: 4.86 };
+
 /** 손 하나: 손바닥 · 손가락 · 엄지 · 쇄골 뼈와 휴식 자세 기준 */
 interface Hand {
   palm: THREE.Object3D;
@@ -132,6 +150,30 @@ export class PlayerSkin {
   /** 손이 목표에 닿지 못한 거리 (테스트 · 디버그) */
   readonly handGap = [0, 0];
   private readonly geometries: THREE.BufferGeometry[] = [];
+  private readonly model: THREE.Object3D;
+  // ── 동작 (Mixamo 소총 동작)
+  private mixer: THREE.AnimationMixer | null = null;
+  private readonly acts = new Map<string, THREE.AnimationAction>();
+  /** 동작 이름(다리 ':L' · 상체 ':U') → 현재 가중치 */
+  private readonly weights = new Map<string, number>();
+  private tracked: { bone: THREE.Object3D; leg: boolean; restQ: THREE.Quaternion; procQ: THREE.Quaternion }[] = [];
+  private readonly restBodyP = new THREE.Vector3();
+  private readonly procBodyP = new THREE.Vector3();
+  private restFootY = 0;
+  private legW = 0;
+  private upW = 0;
+  /** 걷다 멈춤 · 총 올리기 동작 남은 시간 */
+  private stopT = 0;
+  private raiseT = 0;
+  private movedT = 0;
+  private prevAim = 0;
+  /** 동작에서 얻은 총 손잡이 위치 · 총 회전 · 팔꿈치 (월드), 그 가중치 */
+  readonly clipGrip = new THREE.Vector3();
+  readonly clipGunQ = new THREE.Quaternion();
+  readonly clipElbow = [new THREE.Vector3(), new THREE.Vector3()];
+  clipW = 0;
+  /** 지금 재생 중인 동작 (테스트 · 디버그): 다리 · 상체 */
+  readonly playing = { legs: '', upper: '' };
 
   /**
    * @param height 모델 키 (m)
@@ -166,6 +208,7 @@ export class PlayerSkin {
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
     this.holder.add(model);
+    this.model = model;
 
     const get = (name: string) => {
       const o = model.getObjectByName(name);
@@ -220,13 +263,43 @@ export class PlayerSkin {
     });
     for (const names of B.leg) this.legs.push(limb(names));
     this.ankleLift = this.legs[0].c.getWorldPosition(_a).y - rigAnkle * this.legScale;
+    this.restFootY = Math.min(this.legs[0].c.getWorldPosition(_a).y, this.legs[1].c.getWorldPosition(_b).y);
+    this.restBodyP.copy(this.root.position);
 
     this.addGear();
   }
 
-  /** 리그 자세를 모델 뼈에 옮긴다 (holder 는 이미 장면에 붙어 있어야 함) */
-  apply(p: RigPose): void {
+  /** 소총 동작 연결. 다리 · 상체를 따로 섞을 수 있게 동작마다 둘로 나눈다 */
+  setClips(clips: THREE.AnimationClip[]): void {
+    if (this.mixer || !clips.length) return;
+    this.mixer = new THREE.AnimationMixer(this.model);
+    const names = new Set<string>();
+    for (const c of clips) {
+      for (const leg of [true, false]) {
+        const tracks = c.tracks.filter((t) => LEG_BONES.has(t.name.slice(0, t.name.lastIndexOf('.'))) === leg);
+        const sub = new THREE.AnimationClip(`${c.name}:${leg ? 'L' : 'U'}`, c.duration, tracks);
+        const a = this.mixer.clipAction(sub);
+        if (c.name === 'raise' || c.name === 'stop') { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+        a.setEffectiveWeight(0);
+        a.play();
+        this.acts.set(sub.name, a);
+        this.weights.set(sub.name, 0);
+        for (const t of tracks) names.add(t.name.slice(0, t.name.lastIndexOf('.')));
+      }
+    }
+    for (const n of names) {
+      const bone = this.model.getObjectByName(n);
+      if (bone) this.tracked.push({ bone, leg: LEG_BONES.has(n), restQ: bone.quaternion.clone(), procQ: new THREE.Quaternion() });
+    }
+  }
+
+  get hasClips(): boolean { return this.mixer !== null; }
+
+  /** 리그 자세를 모델 뼈에 옮긴다 (holder 는 이미 장면에 붙어 있어야 함). 팔은 applyArms 에서 */
+  apply(p: RigPose, anim?: AnimInput): void {
     this.holder.updateMatrixWorld(true);
+    // 동작이 바꿔 둔 뼈를 휴식 자세로 되돌린 뒤 시작 (직접 만든 자세가 건드리지 않는 뼈 포함)
+    if (this.mixer) { for (const t of this.tracked) t.bone.quaternion.copy(t.restQ); this.root.position.copy(this.restBodyP); this.model.updateMatrixWorld(true); }
     // 골반: 위치 · 회전 (하체 관절은 발밑 기준으로 다리 비율만큼 줄임)
     const k = this.legScale;
     const low = (v: THREE.Vector3, out: THREE.Vector3) => out.subVectors(v, p.base).multiplyScalar(k).add(p.base);
@@ -244,6 +317,12 @@ export class PlayerSkin {
     // 가슴 · 머리
     setWorld(this.torso, _q.copy(p.chestQ).multiply(this.restTorsoQ), null);
     setWorld(this.head, _q.copy(p.headQ).multiply(this.restHeadQ), null);
+    this.clipW = 0;
+    if (this.mixer && anim) this.blendClips(p, anim);
+  }
+
+  /** 팔 · 손: 손 목표(p.hand) · 팔꿈치 방향(p.elbow) · 총 회전(p.gunQ) 으로 */
+  applyArms(p: RigPose): void {
     // 팔 · 손: 손바닥 가운데가 손잡이에 오도록 손목 목표를 옮기고, 손을 총 방향에 맞춰 손가락을 감는다
     for (let i = 0; i < 2; i++) {
       const H = this.hands[i];
@@ -253,8 +332,8 @@ export class PlayerSkin {
       const n1 = _g2.copy(fr[1]).applyQuaternion(p.gunQ);
       n1.addScaledVector(f1, -n1.dot(f1)).normalize();
       _t.copy(p.hand[i]).addScaledVector(n1, -0.03 * w).addScaledVector(f1, -H.palmLen * 0.55 * w);
-      // 쇄골: 손이 멀면 어깨를 앞으로 내밀어 닿게
-      H.clav.quaternion.copy(H.restClav);
+      // 쇄골: 손이 멀면 어깨를 앞으로 내밀어 닿게 (동작이 없으면 휴식 자세에서 시작)
+      if (!this.mixer) H.clav.quaternion.copy(H.restClav);
       H.clav.updateMatrixWorld(true);
       this.reach(this.arms[i], H, _t);
       this.handGap[i] = this.solve(this.arms[i], _t, p.elbow[i]);
@@ -272,6 +351,108 @@ export class PlayerSkin {
       H.thumb.getWorldQuaternion(_q2);
       setWorld(H.thumb, _q.setFromAxisAngle(f1, THUMB_CURL * w * (i === 0 ? 1 : -1)).multiply(_q2), null);
     }
+  }
+
+  /** 동작 고르기 · 섞기: 다리는 앞으로 이동할 때와 서 있을 때, 상체는 소총을 들 때 */
+  private blendClips(p: RigPose, a: AnimInput): void {
+    const k = 1 - Math.exp(-10 * a.dt);
+    const fwd = a.speed > 0.3 ? a.forward / a.speed : 1;
+    const moving = a.speed > 0.6;
+    // 다리: 서 있거나 앞으로 갈 때만 (옆 · 뒤 걸음은 직접 만든 다리)
+    const legTarget = a.dead ? 0 : moving ? Math.min(1, Math.max(0, (fwd - 0.6) / 0.25)) : 1;
+    const upTarget = a.dead ? 0 : 1 - a.override;
+    this.legW += (legTarget - this.legW) * k;
+    this.upW += (upTarget - this.upW) * (1 - Math.exp(-14 * a.dt));
+    // 걷다 멈춤: 움직이다 멈춘 순간 한 번 (사격 중이 아니면)
+    if (moving) this.movedT = 0.35; else this.movedT = Math.max(0, this.movedT - a.dt);
+    const stopAct = this.acts.get('stop:L')!;
+    if (!moving && this.movedT > 0 && this.movedT < 0.3 && this.stopT <= 0 && a.aim < 0.3) {
+      this.stopT = stopAct.getClip().duration;
+      for (const n of ['stop:L', 'stop:U']) this.acts.get(n)!.reset().play();
+      this.movedT = 0;
+    }
+    if (moving || a.aim > 0.5) this.stopT = 0;
+    this.stopT = Math.max(0, this.stopT - a.dt);
+    // 총 올리기: 대기 → 조준으로 바뀔 때 한 번
+    if (a.aim > 0.5 && this.prevAim <= 0.5 && !moving) { this.raiseT = 0.35; this.acts.get('raise:U')!.reset().setEffectiveTimeScale(2.4).play(); }
+    this.prevAim = a.aim;
+    this.raiseT = Math.max(0, this.raiseT - a.dt);
+    // 다리 동작
+    let legs = 'idle';
+    if (moving) legs = a.aim > 0.5 ? (a.speed < 3 ? 'walkFire' : 'runFire') : a.speed < 2.2 ? 'walkFire2' : a.speed < 3.8 ? 'run' : 'run2';
+    else if (this.stopT > 0) legs = 'stop';
+    let upper = 'idle';
+    if (this.raiseT > 0) upper = 'raise';
+    else if (a.aim > 0.5) upper = !moving ? 'fire' : a.speed < 3 ? 'walkFire2' : 'runFire';
+    else if (moving) upper = 'run';
+    else if (this.stopT > 0) upper = 'stop';
+    this.playing.legs = legs; this.playing.upper = upper;
+    for (const [name, act] of this.acts) {
+      const [base, grp] = name.split(':');
+      const want = (grp === 'L' ? legs : upper) === base ? 1 : 0;
+      const w = this.weights.get(name)! + (want - this.weights.get(name)!) * (1 - Math.exp(-12 * a.dt));
+      this.weights.set(name, w);
+      act.setEffectiveWeight(w);
+      // 이동 동작은 실제 속도에 맞춰 재생 (발이 미끄러지지 않게)
+      const cs = CLIP_SPEED[base];
+      if (cs && grp === 'L') act.setEffectiveTimeScale(moving ? Math.min(1.6, Math.max(0.5, a.speed / cs)) : 1);
+    }
+    if (this.legW < 1e-3 && this.upW < 1e-3) return;
+    for (const t of this.tracked) t.procQ.copy(t.bone.quaternion);
+    this.procBodyP.copy(this.root.position);
+    this.mixer!.update(a.dt);
+    for (const t of this.tracked) {
+      _q.copy(t.bone.quaternion);
+      t.bone.quaternion.copy(t.procQ).slerp(_q, t.leg ? this.legW : this.upW);
+    }
+    _a.copy(this.root.position);
+    this.root.position.copy(this.procBodyP).lerp(_a, this.legW);
+    this.model.updateMatrixWorld(true);
+    // 동작 다리: 발(IK 뼈)을 정강이 끝에 놓고, 낮은 발이 땅에 닿게 몸 높이 보정
+    if (this.legW > 1e-3) {
+      const hy = this.holder.matrixWorld.elements[13];
+      const lowY = Math.min(this.tipPos(this.legs[0], _g1).y, this.tipPos(this.legs[1], _g2).y) - hy;
+      this.root.getWorldPosition(_e);
+      _e.y += (this.restFootY - lowY) * this.legW;
+      this.root.getWorldQuaternion(_q2);
+      setWorld(this.root, _q2, _e);
+      for (const L of this.legs) {
+        this.tipPos(L, _f);
+        L.c.getWorldQuaternion(_q2);
+        setWorld(L.c, _q2, _f);
+      }
+    }
+    if (this.upW < 1e-3) return;
+    // 상체 동작에서 총 방향: 오른손 손잡이 → 왼손 받침. 조준 방향(수평)에 맞춰 가슴을 돌린다
+    const R = this.gripPoint(this.hands[1], _g1);
+    const L = this.gripPoint(this.hands[0], _g2);
+    const f = _t.subVectors(L, R);
+    const aim = _e.set(0, 0, 1).applyQuaternion(p.gunQ);
+    const yaw = Math.atan2(aim.x, aim.z) - Math.atan2(f.x, f.z);
+    const dy = Math.atan2(Math.sin(yaw), Math.cos(yaw)) * this.upW;
+    this.torso.getWorldQuaternion(_q2);
+    _q.setFromAxisAngle(_f.set(0, 1, 0), dy).multiply(_q2);
+    setWorld(this.torso, _q, null);
+    this.gripPoint(this.hands[1], this.clipGrip);
+    this.gripPoint(this.hands[0], _g2);
+    f.subVectors(_g2, this.clipGrip).normalize();
+    // 조준 중에는 총을 수평에 가깝게 (총알은 수평으로 나감)
+    if (a.aim > 0) { const h = Math.hypot(f.x, f.z) || 1; _e.set(f.x / h, 0, f.z / h); f.lerp(_e, a.aim * 0.85).normalize(); }
+    // 총 위쪽 = 가슴 위쪽을 총 방향에 수직으로
+    this.torso.getWorldQuaternion(_q2).multiply(_q.copy(this.restTorsoQ).invert());
+    const up = _f.set(0, 1, 0).applyQuaternion(_q2);
+    up.addScaledVector(f, -up.dot(f)).normalize();
+    const x = _e.crossVectors(up, f);
+    _m.makeBasis(x, up, f);
+    this.clipGunQ.setFromRotationMatrix(_m);
+    for (let i = 0; i < 2; i++) this.arms[i].b.getWorldPosition(this.clipElbow[i]);
+    this.clipW = this.upW;
+  }
+
+  /** 손바닥 가운데 (손목 → 손가락 뿌리 55%) */
+  private gripPoint(H: Hand, out: THREE.Vector3): THREE.Vector3 {
+    H.palm.getWorldPosition(out);
+    return out.lerp(H.fingers.getWorldPosition(_d), 0.55);
   }
 
   /** 팔이 짧아 목표에 닿지 않으면 쇄골을 목표 쪽으로 최대 0.5 만큼 돌린다 */
