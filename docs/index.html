@@ -13,8 +13,8 @@
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <title>QUARANTINE</title>
-    <script type="module" crossorigin src="./assets/index-CsloS35y.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-B2FlHv57.css">
+    <script type="module" crossorigin src="./assets/index-BkHgkd3q.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BNQmnidO.css">
   </head>
   <body>
     <div id="app">
@@ -108,22 +108,96 @@
 
       <div id="debug" class="debug" hidden></div>
 
-      <div id="screen-start" class="screen">
-        <div class="panel menu-panel">
-          <p class="kicker">ZOMBIE SURVIVAL · ROGUELIKE ACTION</p>
-          <h2><span>QUARANTINE</span> <small class="app-version" data-version></small></h2>
-          <div class="menu-grid">
-            <div class="menu-main">
-              <h3 class="menu-h" data-en="Map">맵 선택</h3>
+      <div id="screen-start" class="screen start-screen">
+        <div class="start-grade" aria-hidden="true"></div>
+
+        <!-- 타이틀 화면: 아무 키 · 탭 → 메인 메뉴 -->
+        <div id="title-view" class="title-view" role="button" tabindex="0" aria-label="시작" data-en-aria="Start">
+          <div class="logo">
+            <p class="logo-kicker" data-en="A ROGUELIKE ZOMBIE SURVIVAL SHOOTER">로그라이크 좀비 서바이벌 슈터</p>
+            <h1 class="logo-word" aria-label="QUARANTINE"><span>QUARANTINE</span></h1>
+            <div class="logo-tape" aria-hidden="true"><i>QUARANTINE ZONE · DO NOT CROSS · 격리 구역 · 출입 금지 · QUARANTINE ZONE · DO NOT CROSS · 격리 구역 · 출입 금지 · QUARANTINE ZONE · DO NOT CROSS · 격리 구역 · 출입 금지 · QUARANTINE ZONE · DO NOT CROSS · 격리 구역 · 출입 금지 · QUARANTINE ZONE · DO NOT CROSS · 격리 구역 · 출입 금지 · QUARANTINE ZONE · DO NOT CROSS · 격리 구역 · 출입 금지 · QUARANTINE ZONE · DO NOT CROSS · 격리 구역 · 출입 금지 · QUARANTINE ZONE · DO NOT CROSS · 격리 구역 · 출입 금지 · </i></div>
+            <p class="logo-tag" data-en="The city is sealed. No one is coming. Survive.">도시는 봉쇄됐다. 구조는 오지 않는다. 살아남아라.</p>
+          </div>
+          <p class="press-start"><span class="pc-only" data-en="PRESS ANY KEY">아무 키나 누르세요</span><span class="touch-only" data-en="TAP TO START">화면을 탭하세요</span></p>
+          <div class="title-foot">
+            <span data-version></span>
+            <span class="tf-lang"><span class="lang-group" aria-label="언어" data-en-aria="Language"></span></span>
+            <span data-en="Best with headphones">헤드폰 착용을 권장합니다</span>
+          </div>
+        </div>
+
+        <!-- 메인 메뉴 -->
+        <div id="menu-view" class="menu-view" hidden>
+          <aside class="menu-nav">
+            <div class="nav-logo"><b>QUARANTINE</b><small data-version></small></div>
+            <nav class="nav-list" aria-label="메인 메뉴" data-en-aria="Main menu">
+              <button type="button" class="nav-item" data-tab="play" aria-pressed="true"><b data-en="Play">게임 시작</b><small data-en="Choose a zone and deploy">지역을 골라 출격</small></button>
+              <button type="button" class="nav-item" data-tab="settings" aria-pressed="false"><b data-en="Settings">설정</b><small data-en="Language · graphics · sound">언어 · 그래픽 · 사운드</small></button>
+              <button type="button" class="nav-item" data-tab="howto" aria-pressed="false"><b data-en="How to Play">조작법</b><small data-en="Controls and the infected">조작과 감염체</small></button>
+              <button type="button" class="nav-item" data-tab="credits" aria-pressed="false"><b data-en="Credits">크레딧</b><small data-en="Assets and licenses">에셋 · 라이선스</small></button>
+            </nav>
+            <p class="nav-foot" data-en="Records are saved on this device">기록은 이 기기에 저장됩니다</p>
+          </aside>
+
+          <section class="menu-content">
+            <div class="menu-tab" data-panel="play">
+              <h2 class="tab-h"><span data-en="Deploy">출격 준비</span></h2>
+              <h3 class="menu-h" data-en="Zone">지역</h3>
               <div class="map-cards" id="map-cards"></div>
-              <h3 class="menu-h" data-en="Mode">게임 모드</h3>
+              <h3 class="menu-h" data-en="Mode">모드</h3>
               <div class="mode-cards" id="mode-cards"></div>
-              <div class="quality difficulty"><span data-en="Difficulty">난이도</span><div class="difficulty-group"></div></div>
-              <p class="difficulty-note" data-diffnote></p>
-              <p class="menu-record" id="menu-record"></p>
-              <button id="btn-start" type="button" class="btn" data-en="Start game">게임 시작</button>
+              <div class="play-foot">
+                <div class="play-meta">
+                  <div class="quality difficulty"><span data-en="Difficulty">난이도</span><div class="difficulty-group"></div></div>
+                  <p class="difficulty-note" data-diffnote></p>
+                  <p class="menu-record" id="menu-record"></p>
+                </div>
+                <button id="btn-start" type="button" class="btn btn-deploy" data-en="Deploy">출격</button>
+              </div>
             </div>
-            <div class="menu-side">
+
+            <div class="menu-tab" data-panel="settings" hidden>
+              <h2 class="tab-h"><span data-en="Settings">설정</span></h2>
+              <div class="set-grid">
+                <section class="set-box">
+                  <h3 class="menu-h" data-en="General">일반</h3>
+                  <div class="quality"><span data-en="Language">언어</span><div class="lang-group"></div></div>
+                  <div class="quality"><span data-en="Controls">조작 방식</span><div class="controls-group"></div></div>
+                  <p class="quality-note control-note" data-controlnote></p>
+                </section>
+                <section class="set-box">
+                  <h3 class="menu-h" data-en="Graphics">그래픽</h3>
+                  <div class="quality"><span data-en="Quality">품질</span><div class="quality-group"></div></div>
+                  <p class="quality-note" data-en="If the frame rate is low, set graphics to 'Low'.">프레임이 낮으면 그래픽 '낮음'을 선택하세요.</p>
+                </section>
+                <section class="set-box">
+                  <h3 class="menu-h" data-en="Sound">사운드</h3>
+          <div class="audio-settings">
+            <label><span data-en="Master">전체</span><input type="range" min="0" max="100" data-vol="master" /></label>
+            <label><span data-en="Effects">효과음</span><input type="range" min="0" max="100" data-vol="sfx" /></label>
+            <label><span data-en="Music">배경음</span><input type="range" min="0" max="100" data-vol="music" /></label>
+            <label class="mute"><input type="checkbox" data-mute /> <span data-en="Mute (M)">음소거 (M)</span></label>
+          </div>
+                </section>
+                <section class="set-box">
+                  <h3 class="menu-h" data-en="Gameplay">게임플레이</h3>
+          <div class="game-settings">
+            <label><span data-en="Screen shake">화면 흔들림</span><input type="range" min="0" max="100" step="25" data-shake /></label>
+            <label class="mute"><input type="checkbox" data-dmgnum /> <span data-en="Damage numbers">데미지 숫자</span></label>
+            <label class="mute"><input type="checkbox" data-meleeauto /> <span data-en="Melee auto-aim (touch)">근접 자동 조준 (터치 버튼)</span></label>
+            <label class="mute"><input type="checkbox" data-vibrate /> <span data-en="Vibration (phone)">진동 (휴대폰)</span></label>
+            <label class="mute"><input type="checkbox" data-models3d /> <span data-en="3D character models">3D 캐릭터 모델</span></label>
+          </div>
+                </section>
+              </div>
+            </div>
+
+            <div class="menu-tab" data-panel="howto" hidden>
+              <h2 class="tab-h"><span data-en="How to Play">조작법</span></h2>
+              <div class="set-grid">
+                <section class="set-box">
+                  <h3 class="menu-h"><span class="pc-only" data-en="Keyboard &amp; Mouse">키보드 · 마우스</span><span class="touch-only" data-en="Touch">터치</span></h3>
               <ul class="howto howto-touch">
                 <li data-en="&lt;b class=&quot;tk&quot;&gt;Left&lt;/b&gt; Drag the left side to move"><b class="tk">왼쪽</b> 화면 왼쪽을 끌어 이동</li>
                 <li data-en="&lt;b class=&quot;tk&quot;&gt;Right&lt;/b&gt; Drag to aim · hold to auto-fire"><b class="tk">오른쪽</b> 끌어서 조준 · 밀고 있으면 자동 사격</li>
@@ -136,26 +210,43 @@
                 <li data-en="&lt;kbd&gt;F&lt;/kbd&gt; Melee · &lt;kbd&gt;1&lt;/kbd&gt;&lt;kbd&gt;2&lt;/kbd&gt;/wheel Switch gun"><kbd>F</kbd> 근접 · <kbd>1</kbd><kbd>2</kbd>/휠 총기 교체</li>
                 <li data-en="&lt;kbd&gt;ESC&lt;/kbd&gt; Pause · &lt;kbd&gt;M&lt;/kbd&gt; Sound"><kbd>ESC</kbd> 일시정지 · <kbd>M</kbd> 소리</li>
               </ul>
-              <div class="quality"><span data-en="Controls">조작 방식</span><div class="controls-group"></div></div>
-              <p class="quality-note control-note" data-controlnote></p>
-              <div class="quality"><span data-en="Language">언어</span><div class="lang-group"></div></div>
-              <div class="quality"><span data-en="Graphics">그래픽 품질</span><div class="quality-group"></div></div>
-          <div class="audio-settings">
-            <label><span data-en="Master">전체</span><input type="range" min="0" max="100" data-vol="master" /></label>
-            <label><span data-en="Effects">효과음</span><input type="range" min="0" max="100" data-vol="sfx" /></label>
-            <label><span data-en="Music">배경음</span><input type="range" min="0" max="100" data-vol="music" /></label>
-            <label class="mute"><input type="checkbox" data-mute /> <span data-en="Mute (M)">음소거 (M)</span></label>
-          </div>
-          <div class="game-settings">
-            <label><span data-en="Screen shake">화면 흔들림</span><input type="range" min="0" max="100" step="25" data-shake /></label>
-            <label class="mute"><input type="checkbox" data-dmgnum /> <span data-en="Damage numbers">데미지 숫자</span></label>
-            <label class="mute"><input type="checkbox" data-meleeauto /> <span data-en="Melee auto-aim (touch)">근접 자동 조준 (터치 버튼)</span></label>
-            <label class="mute"><input type="checkbox" data-vibrate /> <span data-en="Vibration (phone)">진동 (휴대폰)</span></label>
-            <label class="mute"><input type="checkbox" data-models3d /> <span data-en="3D character models">3D 캐릭터 모델</span></label>
-          </div>
-              <p class="quality-note" data-en="If the frame rate is low, set graphics to 'Low'.">프레임이 낮으면 그래픽 '낮음'을 선택하세요.</p>
+                </section>
+                <section class="set-box">
+                  <h3 class="menu-h" data-en="Survival">생존 수칙</h3>
+                  <ul class="tips">
+                    <li data-en="A new wave arrives every 60 seconds. A boss appears every 5th wave.">60초마다 새 웨이브가 몰려옵니다. 5웨이브마다 보스가 나타납니다.</li>
+                    <li data-en="Collect the glowing XP crystals to level up and choose an upgrade.">빛나는 경험치 결정을 모아 레벨을 올리고 강화를 고르세요.</li>
+                    <li data-en="Keep moving. Standing still in a crowd is how runs end.">계속 움직이세요. 무리 속에 멈춰 서는 순간 끝입니다.</li>
+                    <li data-en="Melee costs no ammo — use it while reloading.">근접 공격은 탄약이 들지 않습니다. 재장전 중에 활용하세요.</li>
+                  </ul>
+                </section>
+                <section class="set-box span2">
+                  <h3 class="menu-h" data-en="The Infected">감염체</h3>
+                  <dl class="bestiary">
+                    <div><dt data-en="Walker">워커</dt><dd data-en="Slow, but they come in numbers.">느리지만 떼로 몰려옵니다.</dd></div>
+                    <div><dt data-en="Runner">러너</dt><dd data-en="Crouches, then sprints at you.">웅크렸다가 순식간에 달려듭니다.</dd></div>
+                    <div><dt data-en="Spitter">스피터</dt><dd data-en="Keeps its distance and spits toxic bile.">거리를 두고 독성 체액을 뱉습니다.</dd></div>
+                    <div><dt data-en="Exploder">폭발 좀비</dt><dd data-en="Bursts when close. Kill it first.">가까이 오면 터집니다. 먼저 처치하세요.</dd></div>
+                    <div><dt data-en="Tank">탱커</dt><dd data-en="Shrugs off knockback. Its slam is marked on the ground.">넉백이 거의 통하지 않습니다. 내려치기는 바닥에 표시됩니다.</dd></div>
+                    <div><dt data-en="Elite">엘리트</dt><dd data-en="Gold-tinted. Tougher, deadlier, worth more XP.">금빛을 띱니다. 더 강하고 위험하지만 경험치가 많습니다.</dd></div>
+                  </dl>
+                </section>
+              </div>
             </div>
-          </div>
+
+            <div class="menu-tab" data-panel="credits" hidden>
+              <h2 class="tab-h"><span data-en="Credits">크레딧</span></h2>
+              <dl class="credits">
+                <div><dt data-en="Engine">엔진</dt><dd>three.js (MIT) · Vite · TypeScript</dd></div>
+                <div><dt data-en="Survivor &amp; guns">생존자 · 총기</dt><dd>Quaternius — Animated Men Characters · Ultimate Gun Pack (CC0)</dd></div>
+                <div><dt data-en="Infected">감염체</dt><dd>Polyart Zombies with Animations — Free Pack</dd></div>
+                <div><dt data-en="Boss">보스</dt><dd>BlindHunter</dd></div>
+                <div><dt data-en="Animation">애니메이션</dt><dd>Mixamo (Adobe)</dd></div>
+                <div><dt data-en="Sound">사운드</dt><dd data-en="Synthesized in real time (Web Audio)">실시간 합성 (Web Audio)</dd></div>
+              </dl>
+              <p class="quality-note" data-en="Thank you for playing.">플레이해 주셔서 감사합니다.</p>
+            </div>
+          </section>
         </div>
       </div>
 

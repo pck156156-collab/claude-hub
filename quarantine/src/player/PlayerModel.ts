@@ -107,6 +107,8 @@ export class PlayerModel {
   private readonly legs: { thigh: THREE.Group; knee: THREE.Group; foot: THREE.Mesh }[] = [];
   private readonly arms: ArmRig[] = [];
   private readonly aimMarker: THREE.Mesh;
+  /** 발밑 조준 원 표시 (메인 메뉴 배경에서는 숨김) */
+  showMarker = true;
   private readonly materials: THREE.Material[] = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
   /** 3D 모델 (불러오기 전 · 꺼짐이면 null 또는 숨김 → 직접 만든 몸을 보임) */
@@ -578,7 +580,7 @@ export class PlayerModel {
       // 살아 있는 동안은 항상 똑바로 선 자세 (사망 연출의 기울기가 남지 않게)
       this.root.rotation.set(0, s.aimYaw, 0);
       this.root.position.y = 0;
-      this.aimMarker.visible = true;
+      this.aimMarker.visible = this.showMarker;
     }
 
     // ── 이동 방향 → 하체 비틀림 · 걷기 주기

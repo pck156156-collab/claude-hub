@@ -10,7 +10,7 @@ const results = [];
 const rec = (id, name, pass, detail) => { results.push({ id, name, pass, detail }); console.log(`${pass ? 'PASS' : 'FAIL'} [${id}] ${name} — ${detail}`); };
 const allErrors = [];
 
-async function open(b, url, opts = {}, init) {
+async function open(b, url, opts = {}, init, keepTitle = false) {
   const ctx = await b.newContext({ viewport: { width: 1280, height: 720 }, locale: 'ko-KR', ...opts });
   if (init) await ctx.addInitScript(init);
   const p = await ctx.newPage();
@@ -20,6 +20,8 @@ async function open(b, url, opts = {}, init) {
   await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 });
   await p.waitForFunction(() => window.__game || !document.getElementById('screen-error').hidden, null, { timeout: 120000 });
   await p.waitForTimeout(300);
+  // 타이틀 화면(아무 키)을 넘겨 메인 메뉴에서 시작
+  if (!keepTitle) await p.evaluate(() => { const t = document.getElementById('title-view'); if (t && !t.hidden) t.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); });
   return { ctx, p, errs };
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -259,15 +261,24 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ══ S13. 언어: 영어 브라우저는 영어로 시작 · 메뉴/일시정지에서 한국어 ↔ 영어 전환 · 저장 · 한글 남지 않음
   {
-    const { ctx, p, errs } = await open(b, fileUrl, { locale: 'en-US' });
-    const hangul = () => p.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => e.offsetParent && e.children.length === 0 && /[가-힣]/.test(e.textContent) && !e.closest('.lang-group')).map((e) => e.textContent.trim()), '#screen-start *, #hud *');
+    const { ctx, p, errs } = await open(b, fileUrl, { locale: 'en-US' }, undefined, true);
+    const hangul = () => p.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => e.offsetParent && e.children.length === 0 && /[가-힣]/.test(e.textContent) && !e.closest('.lang-group, .logo-tape')).map((e) => e.textContent.trim()), '#screen-start *, #hud *');
     const r = {};
     r.lang0 = await p.evaluate(() => document.documentElement.lang);
+    r.title = { shown: await p.isVisible('#title-view'), menu: await p.isVisible('#menu-view'), press: (await p.textContent('.press-start .pc-only')).trim() };
+    r.titleKo = await hangul();
+    await p.keyboard.press('Enter');
+    await wait(200);
+    r.afterKey = { title: await p.isVisible('#title-view'), menu: await p.isVisible('#menu-view'), state: await p.evaluate(() => window.__game.state) };
     r.koLeft = await hangul();
     r.start = await p.textContent('#btn-start');
-    await p.click('#screen-start .lang-group button[data-lang="ko"]');
+    await p.click('.nav-item[data-tab="settings"]');
+    await p.click('#menu-view .lang-group button[data-lang="ko"]');
+    await p.click('.nav-item[data-tab="play"]');
     r.ko = { start: await p.textContent('#btn-start'), card: await p.textContent('.mode-card[data-mode="endless"] b'), saved: await p.evaluate(() => localStorage.getItem('quarantine.lang')) };
-    await p.click('#screen-start .lang-group button[data-lang="en"]');
+    await p.click('.nav-item[data-tab="settings"]');
+    await p.click('#menu-view .lang-group button[data-lang="en"]');
+    await p.click('.nav-item[data-tab="play"]');
     await p.click('#btn-start');
     await wait(500);
     await p.keyboard.press('Escape');
@@ -277,8 +288,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await p.click('#screen-pause .lang-group button[data-lang="ko"]');
     r.pauseKo = await p.textContent('#screen-pause h2');
     r.slotKo = await p.textContent('#slot-0 .s-name');
-    rec('S13', '언어: 영어 브라우저는 영어로 시작 · 메뉴에서 한국어 ↔ 영어 전환 · 선택 저장 · 플레이 중 일시정지에서 전환하면 HUD 도 바뀜',
-      r.lang0 === 'en' && r.koLeft.length === 0 && r.start === 'Start game' && r.ko.start === '게임 시작' && r.ko.card === '무한 생존' && r.ko.saved === 'ko' && r.pause === 'Paused' && /Assault Rifle/.test(r.slot) && r.pauseKo === '일시정지' && /돌격소총/.test(r.slotKo) && errs.length === 0,
+    rec('S13', '타이틀 · 언어: 타이틀(아무 키) → 메인 메뉴 · 영어 브라우저는 영어로 시작 · 설정 탭에서 한국어 ↔ 영어 전환 · 선택 저장 · 플레이 중 일시정지에서 전환하면 HUD 도 바뀜',
+      r.lang0 === 'en' && r.title.shown && !r.title.menu && r.title.press === 'PRESS ANY KEY' && r.titleKo.length === 0 && !r.afterKey.title && r.afterKey.menu && r.afterKey.state === 'start' && r.koLeft.length === 0 && r.start === 'Deploy' && r.ko.start === '출격' && r.ko.card === '무한 생존' && r.ko.saved === 'ko' && r.pause === 'Paused' && /Assault Rifle/.test(r.slot) && r.pauseKo === '일시정지' && /돌격소총/.test(r.slotKo) && errs.length === 0,
       `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();

@@ -115,6 +115,7 @@ export class GameUI {
     $('btn-menu-pause').addEventListener('click', () => this.onMenu?.());
     document.getElementById('btn-reload')?.addEventListener('click', () => location.reload());
     this.buildMenu();
+    this.wireTitle();
     for (const el of document.querySelectorAll<HTMLInputElement>('[data-vol]')) {
       el.addEventListener('input', () => this.onVolume?.(el.dataset.vol as 'master' | 'sfx' | 'music', Number(el.value) / 100));
       el.addEventListener('keydown', (e) => e.stopPropagation());
@@ -183,6 +184,42 @@ export class GameUI {
     }
   }
 
+  /** 타이틀(아무 키 · 탭) → 메인 메뉴, 메뉴 왼쪽 탭 전환 */
+  private titleSeen = false;
+  private wireTitle(): void {
+    const title = $('title-view');
+    const go = (e: Event) => {
+      if (title.hidden || this.screens.start.hidden) return;
+      // 타이틀 아래쪽 언어 버튼은 그대로 동작
+      if ((e.target as HTMLElement | null)?.closest?.('.lang-group')) return;
+      e.preventDefault();
+      this.showMenuView();
+    };
+    title.addEventListener('pointerdown', go);
+    window.addEventListener('keydown', (e) => { if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) go(e); }, true);
+    for (const b of document.querySelectorAll<HTMLButtonElement>('.nav-item')) {
+      b.addEventListener('click', () => this.showTab(b.dataset.tab ?? 'play'));
+    }
+  }
+
+  /** 메인 메뉴 탭 (play · settings · howto · credits) */
+  showTab(tab: string): void {
+    for (const b of document.querySelectorAll<HTMLElement>('.nav-item')) b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
+    for (const el of document.querySelectorAll<HTMLElement>('.menu-tab')) el.hidden = el.dataset.panel !== tab;
+    if (tab === 'play') $('btn-start').focus({ preventScroll: true });
+  }
+
+  get inMenuView(): boolean { return this.titleSeen; }
+
+  /** 타이틀을 건너뛰고 메인 메뉴로 */
+  showMenuView(): void {
+    this.titleSeen = true;
+    $('title-view').hidden = true;
+    $('menu-view').hidden = false;
+    this.app.classList.remove('at-title');
+    this.showTab('play');
+  }
+
   private syncLangButtons(): void {
     for (const b of this.langButtons) b.setAttribute('aria-pressed', String(b.dataset.lang === getLang()));
   }
@@ -231,8 +268,14 @@ export class GameUI {
     // 레벨업 화면은 LevelUpScreen 이 따로 관리
     for (const [k, el] of Object.entries(this.screens)) el.hidden = k !== name;
     this.app.classList.toggle('playing', name === null);
+    this.app.classList.toggle('at-menu', name === 'start');
+    if (name === 'start') {
+      $('title-view').hidden = this.titleSeen;
+      $('menu-view').hidden = !this.titleSeen;
+      this.app.classList.toggle('at-title', !this.titleSeen);
+    } else this.app.classList.remove('at-title');
     if (name === 'pause') this.pauseReason.textContent = reason;
-    if (name === 'start') $('btn-start').focus({ preventScroll: true });
+    if (name === 'start') (this.titleSeen ? $('btn-start') : $('title-view')).focus({ preventScroll: true });
     if (name === 'pause') $('btn-resume').focus({ preventScroll: true });
     if (name === 'gameover') $('btn-restart').focus({ preventScroll: true });
   }

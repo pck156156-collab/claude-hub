@@ -339,6 +339,8 @@ export class Game {
   }
 
   quality: QualityLevel = DEFAULT_QUALITY;
+  /** 메인 메뉴 배경 카메라 시간 */
+  private menuTime = 0;
   private gpuName = '';
   private cpuMs = 0;
 
@@ -1393,6 +1395,14 @@ export class Game {
     if (dt > 0) {
       const strength = Math.min(1, Math.max(0, (p.aimDistance - 2) / 8));
       this.gameCamera.update(dt, pos, Math.sin(yaw), Math.cos(yaw), strength);
+    }
+    this.model.showMarker = this.state !== 'start';
+    if (this.state === 'start') {
+      this.menuTime += dt;
+      // 타이틀은 로고 오른쪽, 메인 메뉴는 메뉴 판 오른쪽 가장자리에 캐릭터가 오도록
+      const portrait = this.gameCamera.framing.portrait;
+      // 세로 화면: 로고 · 메뉴는 위, 캐릭터는 화면 아래쪽
+      this.gameCamera.cinematic(pos, yaw, this.menuTime, portrait ? 0 : this.ui.inMenuView ? 2.1 : 1.55, portrait ? 2.2 : 1.2);
     }
     this.gameCamera.updateOcclusion(dt > 0 ? dt : 1, pos, this.world.occluders);
     this.world.updateShadow(this.gameCamera.focus);

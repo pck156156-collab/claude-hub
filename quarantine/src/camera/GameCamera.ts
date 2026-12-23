@@ -186,6 +186,20 @@ export class GameCamera {
 
   private readonly lookPoint = new THREE.Vector3();
 
+  /**
+   * 타이틀 · 메인 메뉴 배경: 캐릭터 앞쪽 낮은 시점에서 천천히 흔들리며 도는 카메라.
+   * shift 만큼 바라보는 점을 화면 왼쪽으로 밀어 캐릭터를 화면 오른쪽에 둔다 (세로 화면은 0).
+   * 게임이 시작되면 snap · update 가 원래 쿼터뷰로 되돌린다.
+   */
+  cinematic(target: THREE.Vector3, facingYaw: number, t: number, shift: number, lookY = 1.2): void {
+    const a = facingYaw + 0.5 + Math.sin(t * 0.07) * 0.3;
+    const r = (lookY > 1.5 ? 5.6 : 4.4) + Math.sin(t * 0.05) * 0.25;
+    this.camera.position.set(target.x + Math.sin(a) * r, 1.45 + Math.sin(t * 0.11) * 0.06, target.z + Math.cos(a) * r);
+    this.lookPoint.set(target.x - Math.cos(a) * shift, lookY, target.z + Math.sin(a) * shift);
+    this.camera.lookAt(this.lookPoint);
+    this.camera.updateMatrixWorld();
+  }
+
   private apply(): void {
     // 캐릭터 몸통 높이를 바라봐야 화면 중앙에 캐릭터가 온다
     this.lookPoint.set(this.focus.x, 1.0, this.focus.z);
