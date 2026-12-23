@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { EFFECTS_CONFIG, PLAYER_CONFIG, WEAPON_CONFIG } from '../config/GameConfig';
 import { clamp, damp, wrapAngle } from '../core/random';
 import { GUNS, GunId, MELEE, MeleeId, MeleeStyle } from '../weapons/WeaponData';
+import { PlayerSkin, RigPose } from './PlayerSkin';
 
 /** 애니메이션에 필요한 상태 (게임 로직 → 시각 계층, 한 방향) */
 export interface PlayerVisualState {
@@ -84,6 +85,17 @@ export class PlayerModel {
   private readonly aimMarker: THREE.Mesh;
   private readonly materials: THREE.Material[] = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
+  /** 3D 모델 (불러오기 전 · 꺼짐이면 null 또는 숨김 → 직접 만든 몸을 보임) */
+  private skin: PlayerSkin | null = null;
+  private skinOn = true;
+  /** 3D 모델을 쓸 때 숨기는 직접 만든 몸 부품 */
+  private readonly bodyParts: THREE.Object3D[] = [];
+  private readonly pose: RigPose = {
+    base: new THREE.Vector3(), hipCenter: new THREE.Vector3(), pelvisQ: new THREE.Quaternion(), chestQ: new THREE.Quaternion(), headQ: new THREE.Quaternion(),
+    elbow: [new THREE.Vector3(), new THREE.Vector3()], hand: [new THREE.Vector3(), new THREE.Vector3()],
+    knee: [new THREE.Vector3(), new THREE.Vector3()], ankle: [new THREE.Vector3(), new THREE.Vector3()],
+    footQ: [new THREE.Quaternion(), new THREE.Quaternion()],
+  };
 
   // 애니메이션 상태
   private phase = 0;
@@ -325,6 +337,11 @@ export class PlayerModel {
       });
     }
 
+    // 3D 모델로 바꿀 때 숨길 몸 부품: 골반 · 다리 · 가슴 · 머리 · 팔 (총 · 근접 무기 · 탄창 · 방향 표시는 그대로)
+    this.pelvis.traverse((o) => { if ((o as THREE.Mesh).isMesh) this.bodyParts.push(o); });
+    this.chest.traverse((o) => { if ((o as THREE.Mesh).isMesh) this.bodyParts.push(o); });
+    for (const a of this.arms) this.bodyParts.push(a.upper, a.fore, a.elbow, a.hand);
+
     // ── 바닥 방향 표시 (조준 방향을 가리키는 원 + 화살표)
     const ringGeo = geo(aimMarkerGeometry());
     const ringMat = new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false });
@@ -362,7 +379,33 @@ export class PlayerModel {
     if (!dead) { this.root.rotation.set(0, this.root.rotation.y, 0); this.root.position.y = 0; this.hurt = 0; this.applyHurt(); }
   }
 
+  /** 3D 모델 붙이기 (모델 파일을 불러온 뒤 호출). null 이면 떼어냄 */
+  setSkin(tpl: ConstructorParameters<typeof PlayerSkin>[0] | null): void {
+    this.skin?.dispose();
+    this.skin = null;
+    if (tpl) {
+      this.skin = new PlayerSkin(tpl, { skin: COLORS.skin, shirt: COLORS.jacket, pants: COLORS.pants }, 1.8, HIP_H - 0.04, HIP_H - 0.04 - THIGH - SHIN);
+      this.root.add(this.skin.holder);
+    }
+    this.setSkinEnabled(this.skinOn);
+  }
+
+  /** 3D 모델 켜기 / 끄기 (끄면 이전의 직접 만든 몸) */
+  setSkinEnabled(on: boolean): void {
+    this.skinOn = on;
+    const use = on && this.skin !== null;
+    if (this.skin) this.skin.holder.visible = use;
+    for (const o of this.bodyParts) o.visible = !use;
+  }
+
+  /** 3D 모델을 쓰는 중인지 */
+  get skinned(): boolean { return this.skinOn && this.skin !== null; }
+
+  /** 3D 모델 손이 손잡이에 닿지 못한 거리 [왼, 오른] (테스트용) */
+  get skinHandGap(): readonly number[] { return this.skin?.handGap ?? [0, 0]; }
+
   private applyHurt(): void {
+    if (this.skin) { const sm = this.skin.material; sm.emissive.copy(this.hurtColor); sm.emissiveIntensity = this.hurt * this.hurt * 0.45; }
     for (const m of this.materials) {
       const sm = m as THREE.MeshStandardMaterial;
       if (sm.isMeshStandardMaterial) { sm.emissive.copy(this.hurtColor); sm.emissiveIntensity = this.hurt * this.hurt * 0.45; }
@@ -541,9 +584,32 @@ export class PlayerModel {
       mm.group.position.copy(mm.holsterPos);
       mm.group.rotation.copy(mm.holsterRot);
     }
+    if (this.skin && this.skinOn) this.driveSkin();
+  }
+
+  /** 절차적 리그의 관절을 3D 모델 뼈로 옮긴다 */
+  private driveSkin(): void {
+    const P = this.pose;
+    this.root.updateMatrixWorld(true);
+    this.root.localToWorld(P.base.set(0, 0, 0));
+    this.pelvis.localToWorld(P.hipCenter.set(0, -0.04, 0));
+    this.pelvis.getWorldQuaternion(P.pelvisQ);
+    this.chest.getWorldQuaternion(P.chestQ);
+    this.head.getWorldQuaternion(P.headQ);
+    for (let i = 0; i < 2; i++) {
+      const arm = this.arms[i]; // 0 = 왼쪽 (side 1)
+      this.upper.localToWorld(P.elbow[i].copy(arm.elbow.position));
+      this.upper.localToWorld(P.hand[i].copy(arm.hand.position));
+      const leg = this.legs[i];
+      leg.knee.getWorldPosition(P.knee[i]);
+      leg.knee.localToWorld(P.ankle[i].set(0, -SHIN, 0));
+      leg.foot.getWorldQuaternion(P.footQ[i]);
+    }
+    this.skin!.apply(P);
   }
 
   dispose(): void {
+    this.skin?.dispose();
     this.root.removeFromParent();
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();

@@ -219,7 +219,14 @@ export class Game {
     const push = { hit: false, nx: 0, nz: 0 };
     // 쓰러지는 몸이 차 · 벽 속으로 들어가지 않게 (낮은 점만)
     this.zombieModels.collide = (p, r, y) => { if (y < 1.1) this.collision.resolveCircle(p, r, push); };
-    void this.zombieModels.load();
+    // 모델 파일을 불러오면 주인공도 3D 모델(긴소매 옷)로
+    void this.zombieModels.load().then(() => {
+      const tpl = this.zombieModels.menTemplate(1);
+      if (!tpl) return;
+      try { this.model.setSkin(tpl); } catch (err) { console.warn('주인공 모델을 붙이지 못해 기본 모델로 표시합니다:', err); }
+      this.model.setSkinEnabled(this.zombieModels.enabled);
+      if (this.state !== 'playing') this.renderFrame(0, 1);
+    });
     this.enemyShots = new EnemyProjectiles(this.scene, this.world.collision, this.player);
     this.telegraphs = new EnemyTelegraphs(this.scene);
     this.damageNumbers = new DamageNumbers(document.getElementById('app') ?? document.body);
@@ -1038,7 +1045,7 @@ export class Game {
     this.ui.onDifficulty = (id) => { if (this.state === 'playing' || this.state === 'levelup') return; this.settings.difficulty = id; save(); this.refreshMenu(); };
     this.ui.onShake = (v) => { this.settings.shake = v; this.gameCamera.shakeScale = v; save(); };
     this.ui.onMeleeAuto = (on) => { this.settings.meleeAutoTarget = on; save(); };
-    this.ui.onModels3d = (on) => { this.settings.models3d = on; this.zombieModels.enabled = on; save(); this.renderFrame(0, 1); };
+    this.ui.onModels3d = (on) => { this.settings.models3d = on; this.zombieModels.enabled = on; this.model.setSkinEnabled(on); save(); this.renderFrame(0, 1); };
     this.ui.onVibration = (on) => { this.settings.vibration = on; setHapticsEnabled(on); save(); };
     this.ui.onDamageNumbers = (on) => { this.settings.damageNumbers = on; if (!on) this.damageNumbers.clear(); save(); };
     this.gameCamera.shakeScale = this.settings.shake;

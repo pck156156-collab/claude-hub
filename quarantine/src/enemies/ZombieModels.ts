@@ -144,6 +144,9 @@ export class ZombieModels {
 
   get count(): number { return this.live.size; }
 
+  /** 사람 모델 템플릿 (0 캐주얼 · 1 긴소매 · 2 정장) — 주인공 모델용 */
+  menTemplate(i: number): Template | null { return this.ready ? this.men[i] ?? null : null; }
+
   dispose(): void {
     for (const inst of this.live.values()) this.release(inst);
     this.live.clear();

@@ -234,6 +234,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const P = g.player.position; const kinds = ['walker', 'runner', 'spitter', 'exploder', 'tank'];
       const zs = kinds.map((k, i) => { const z = g.zombies.spawnKind(k, P.x - 6 + i * 3, P.z - 10); z.state = 'chase'; z.stateTime = 9; return z; });
       for (let i = 0; i < 20; i++) g.advance(1 / 60, i % 5 === 0);
+      const player = { skinned: g.model.skinned, gap: g.model.skinHandGap.map((x) => +x.toFixed(3)) };
       const M = g.zombieModels; const clip = (z) => M['live'].get(z.id)?.curName ?? '';
       const moving = zs.map(clip);
       const T = P.constructor;
@@ -247,10 +248,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       for (let i = 0; i < 5; i++) g.advance(1 / 60, true);
       const pooled = M['pool'].zombie.length;
       const reusedRag = [...M['live'].values()].some((i) => i.ragOn);
-      return { ready: M.ready, moving, dead, before, afterRestart, reused: M.count, pooled, reusedRag };
+      return { ready: M.ready, player, moving, dead, before, afterRestart, reused: M.count, pooled, reusedRag };
     });
-    rec('S10', '좀비 3D 모델: 불러오기(단일 HTML 내장) · 종류별 이동 동작(스피터는 침 뱉기) · 사망 시 래그돌(재사용 시 자세 복구) · 다시 시작 후 정리 · 풀 재사용',
-      r.ready && r.moving.every((c, i) => /Zombie(Run|Walk)|Man_(Run|Walk)/.test(c) || (i === 2 && c === 'ZombieBite')) && r.dead.join() === 'rag,rag,rag,alive,rag' && !r.reusedRag && r.before === 5 && r.afterRestart === 0 && r.reused === 1 && r.pooled >= 3 && errs.length === 0,
+    rec('S10', '3D 모델: 불러오기(단일 HTML 내장) · 주인공 모델(오른손 손잡이) · 종류별 이동 동작(스피터는 침 뱉기) · 사망 시 래그돌(재사용 시 자세 복구) · 다시 시작 후 정리 · 풀 재사용',
+      r.ready && r.player.skinned && r.player.gap[1] < 0.01 && r.player.gap[0] < 0.08 && r.moving.every((c, i) => /Zombie(Run|Walk)|Man_(Run|Walk)/.test(c) || (i === 2 && c === 'ZombieBite')) && r.dead.join() === 'rag,rag,rag,alive,rag' && !r.reusedRag && r.before === 5 && r.afterRestart === 0 && r.reused === 1 && r.pooled >= 3 && errs.length === 0,
       `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();
