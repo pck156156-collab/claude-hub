@@ -3,6 +3,8 @@
  * - 워커 · 스피터 · 폭발 좀비 · 탱커: "Zombie" 모델 (달리기 · 걷기 · 물기 · 대기 동작)
  * - 러너: "Animated Men" 모델 3종을 감염자 색으로 (달리기 · 주먹 · 쓰러짐 동작)
  * - 보스: BlindHunter 모델(텍스처) + Mixamo 좀비 동작. 사망 시 래그돌. 엘리트 빛 고리 · 체력 바는 ZombieRenderer 가 그린다.
+ * - Polyart 좀비 10종(텍스처)을 읽으면 일반 좀비(워커 · 러너 · 스피터 · 폭발 · 탱커)는 모두 이 모델로.
+ *   동작은 파일을 더 싣지 않고 보스 동작을 불러올 때 각 뼈대로 옮겨 쓴다 (Retarget.ts).
  *
  * 모든 좀비가 재질 하나를 같이 쓰고(정점 색 + 각진 음영), 옷 · 피부색 · 피격 섬광은 좀비마다 정점 색으로 바꾼다.
  * 모델 파일은 scripts/convert-models.mjs 로 원본 FBX 에서 줄인 GLB.
@@ -17,12 +19,16 @@ import gunsUrl from '../assets/models/guns.glb?url';
 import playerAnimsUrl from '../assets/models/player-anims.glb?url';
 import bossUrl from '../assets/models/boss.glb?url';
 import bossAnimsUrl from '../assets/models/boss-anims.glb?url';
+import polyUrl from '../assets/models/polyart-zombies.glb?url';
+import { retargetClips } from './Retarget';
 import { EnemyKind } from '../config/GameConfig';
 import { clamp, wrapAngle } from '../core/random';
 import { ELITE_CONFIG } from './EnemyData';
 import { Zombie, ZombieState } from './Zombie';
 import { J, MEN_RAG, Ragdoll, ZOMBIE_RAG } from './Ragdoll';
 
+/** Polyart 좀비 교체 (작업 중: 원본 FBX 바인드 자세가 깨져 있어 꺼 둠) */
+const POLY_ZOMBIES = false;
 /** 모델로 그리는 종류 */
 const MODELED: ReadonlySet<EnemyKind> = new Set<EnemyKind>(['walker', 'runner', 'spitter', 'exploder', 'tank', 'boss']);
 /** 보스 모델 크기 (예전 절차적 보스 키에 맞춤: HEIGHT × scale × 이 값) */
@@ -51,6 +57,12 @@ interface Inst {
   zid: number;
   men: boolean;
   boss: boolean;
+  /** Polyart 좀비 (텍스처, 보스 동작을 옮긴 것) */
+  poly: boolean;
+  /** 동작 속도 비 (보스 동작 기준 걸음 폭) */
+  speedK: number;
+  /** 텍스처 재질 색 (엘리트는 금빛) */
+  tint: THREE.Color;
   /** 보스: 텍스처 재질 (피격 섬광 · 사망 어둡게는 재질 색으로) */
   mat: THREE.MeshStandardMaterial | null;
   /** 한 번 동작이 시작된 특수 행동 시각 (같은 행동이 다시 시작되면 처음부터) */
@@ -91,6 +103,9 @@ export class ZombieModels {
   enabled = true;
   private zombie: Template | null = null;
   private bossTpl: Template | null = null;
+  /** Polyart 좀비 10종 · 각 뼈대의 걸음 폭 비 */
+  private polyTpls: Template[] = [];
+  private polyK: number[] = [];
   /** 주인공 (생존자 모델, Mixamo 뼈대) · 그 뼈대로 옮긴 소총 동작 */
   private men: Template[] = [];
   /** 총 5종 모델 (gun_<id> 메시) */
@@ -100,7 +115,7 @@ export class ZombieModels {
   private readonly material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9, metalness: 0 });
   private readonly sphere = new THREE.SphereGeometry(1, 12, 9);
   private readonly live = new Map<number, Inst>();
-  private readonly pool: { zombie: Inst[]; men: Inst[][]; boss: Inst[] } = { zombie: [], men: [[], [], []], boss: [] };
+  private readonly pool: { zombie: Inst[]; men: Inst[][]; boss: Inst[]; poly: Inst[][] } = { zombie: [], men: [[], [], []], boss: [], poly: [] };
   private readonly frustum = new THREE.Frustum();
   private readonly projScreen = new THREE.Matrix4();
   private readonly bound = new THREE.Sphere();
@@ -131,6 +146,23 @@ export class ZombieModels {
         this.bossTpl = buildBossTemplate(bg, ba.animations);
       } catch (err) {
         console.warn('보스 모델을 불러오지 못해 기본 모델로 표시합니다:', err);
+      }
+      // 일반 좀비 새 모델: 못 읽으면 예전 모델(Quaternius · Animated Men)로
+      if (POLY_ZOMBIES && this.bossTpl) {
+        try {
+          const pg = await loader.parseAsync(await readBinary(polyUrl), '');
+          const src = cloneSkinned(this.bossTpl.root);
+          for (const tpl of buildPolyTemplates(pg)) {
+            const r = retargetClips(src, [...this.bossTpl.clips.values()], tpl.root);
+            tpl.clips = new Map(r.clips.map((c) => [c.name, c]));
+            this.polyTpls.push(tpl);
+            this.polyK.push(r.hipRatio);
+          }
+          this.pool.poly = this.polyTpls.map(() => []);
+        } catch (err) {
+          console.warn('새 좀비 모델을 불러오지 못해 예전 모델로 표시합니다:', err);
+          this.polyTpls = [];
+        }
       }
       this.ready = true;
     } catch (err) {
@@ -189,11 +221,13 @@ export class ZombieModels {
   // ── 인스턴스 (좀비가 사라지면 풀로 돌려 다시 씀)
 
   private acquire(z: Zombie): Inst {
-    const men = z.stats.kind === 'runner';
     const boss = z.stats.kind === 'boss';
+    const poly = !boss && this.polyTpls.length > 0;
+    const men = !poly && z.stats.kind === 'runner';
     const outfit = Math.floor(z.variant * 97) % 3;
-    const list = boss ? this.pool.boss : men ? this.pool.men[outfit] : this.pool.zombie;
-    const inst = list.pop() ?? (boss ? this.createBoss(this.bossTpl!) : this.create(men ? this.men[outfit] : this.zombie!, men));
+    const pi = Math.floor(z.variant * 997) % Math.max(1, this.polyTpls.length);
+    const list = boss ? this.pool.boss : poly ? this.pool.poly[pi] : men ? this.pool.men[outfit] : this.pool.zombie;
+    const inst = list.pop() ?? (boss ? this.createBoss(this.bossTpl!) : poly ? this.createTextured(this.polyTpls[pi], false, this.polyK[pi]) : this.create(men ? this.men[outfit] : this.zombie!, men));
     inst.onceT = -1;
     inst.zid = z.id;
     inst.holder.visible = true;
@@ -219,6 +253,8 @@ export class ZombieModels {
       inst.skin.lerp(this.tmp.set(0x8a9a80), 0.55);
     }
     if (z.stats.elite) inst.shirt.lerp(this.gold, 0.45);
+    inst.tint.set(1, 1, 1);
+    if (z.stats.elite) inst.tint.lerp(this.gold, 0.4);
     this.setupExtras(inst, z);
     this.scene.add(inst.holder);
     return inst;
@@ -229,7 +265,7 @@ export class ZombieModels {
     this.scene.remove(inst.holder);
     for (const e of inst.extras) this.scene.remove(e);
     inst.extras.length = 0;
-    const list = inst.boss ? this.pool.boss : inst.men ? this.pool.men[this.men.indexOf(inst.tpl)] : this.pool.zombie;
+    const list = inst.boss ? this.pool.boss : inst.poly ? this.pool.poly[this.polyTpls.indexOf(inst.tpl)] : inst.men ? this.pool.men[this.men.indexOf(inst.tpl)] : this.pool.zombie;
     list.push(inst);
   }
 
@@ -263,7 +299,7 @@ export class ZombieModels {
     root.traverse((o) => { if ((o as THREE.Bone).isBone) rest.push({ o, p: o.position.clone(), q: o.quaternion.clone() }); });
     return {
       rag: Ragdoll.create(root, men ? MEN_RAG : ZOMBIE_RAG), ragOn: false, rest,
-      zid: -1, men, boss: false, mat: null, onceT: -1, holder, pivot, mesh, mixer, actions, cur: null, curName: '', tpl, colors, paintKey: '',
+      zid: -1, men, boss: false, poly: false, speedK: 1, tint: new THREE.Color(1, 1, 1), mat: null, onceT: -1, holder, pivot, mesh, mixer, actions, cur: null, curName: '', tpl, colors, paintKey: '',
       skin: new THREE.Color(), shirt: new THREE.Color(), pants: new THREE.Color(), hit: 0,
       spine: root.getObjectByName(men ? 'Abdomen' : 'Spine1') ?? null,
       neck: root.getObjectByName('Neck') ?? null,
@@ -273,6 +309,11 @@ export class ZombieModels {
 
   /** 보스: 텍스처 모델 하나 (재질은 인스턴스마다 복제해 섬광 · 어둡게) */
   private createBoss(tpl: Template): Inst {
+    return this.createTextured(tpl, true, 1);
+  }
+
+  /** 텍스처 모델 (보스 · Polyart 좀비): 재질은 인스턴스마다 복제해 섬광 · 어둡게 */
+  private createTextured(tpl: Template, boss: boolean, speedK: number): Inst {
     const root = cloneSkinned(tpl.root);
     let mesh!: THREE.SkinnedMesh;
     root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) mesh = o as THREE.SkinnedMesh; });
@@ -284,7 +325,7 @@ export class ZombieModels {
     const pivot = new THREE.Group();
     pivot.add(root);
     const holder = new THREE.Group();
-    holder.name = 'zombie-model-boss';
+    holder.name = boss ? 'zombie-model-boss' : 'zombie-model-poly';
     holder.add(pivot);
     const mixer = new THREE.AnimationMixer(root);
     const actions = new Map<string, THREE.AnimationAction>();
@@ -293,10 +334,10 @@ export class ZombieModels {
     root.traverse((o) => { if ((o as THREE.Bone).isBone) rest.push({ o, p: o.position.clone(), q: o.quaternion.clone() }); });
     return {
       rag: Ragdoll.create(root, ZOMBIE_RAG), ragOn: false, rest,
-      zid: -1, men: false, boss: true, mat, onceT: -1, holder, pivot, mesh, mixer, actions, cur: null, curName: '', tpl,
+      zid: -1, men: false, boss, poly: !boss, speedK, tint: new THREE.Color(1, 1, 1), mat, onceT: -1, holder, pivot, mesh, mixer, actions, cur: null, curName: '', tpl,
       colors: new THREE.BufferAttribute(new Float32Array(0), 3), paintKey: '',
       skin: new THREE.Color(), shirt: new THREE.Color(), pants: new THREE.Color(), hit: 0,
-      spine: root.getObjectByName('Spine1') ?? null, neck: root.getObjectByName('Neck') ?? null,
+      spine: root.getObjectByName('Spine1') ?? root.getObjectByName('Spine2') ?? null, neck: root.getObjectByName('Neck') ?? null,
       extras: [], extraMat: null, bellyMat: null,
     };
   }
@@ -342,6 +383,8 @@ export class ZombieModels {
     const speed = Math.max(0.01, z.moveSpeed);
     if (inst.boss) {
       [name, ts, fade] = this.bossClip(inst, z, H, moving, speed);
+    } else if (inst.poly) {
+      [name, ts, fade] = this.polyClip(inst, z, H, moving, speed);
     } else if (!z.alive) {
       name = inst.men ? 'Man_Death' : inst.curName || 'ZombieIdle';
       ts = 1.5;
@@ -447,12 +490,33 @@ export class ZombieModels {
     return ['BossIdle', 1, 0.3];
   }
 
+  /** Polyart 좀비 동작 고르기 (보스 동작을 옮긴 것) → [동작, 배속, 섞는 시간] */
+  private polyClip(inst: Inst, z: Zombie, H: number, moving: boolean, speed: number): [string, number, number] {
+    const s = z.stats;
+    const special = z.state === ZombieState.Special;
+    if (!z.alive) return [inst.curName || 'BossIdle', 1, 0.12];
+    if (z.state === ZombieState.Spawn) return ['BossScream', clamp(2.8 / Math.max(0.5, s.spawnTime), 0.8, 2.5), 0.2];
+    // 할퀴기: 손이 닿는 순간이 공격 판정 시각에 맞게
+    if (z.state === ZombieState.Attack) return ['BossSwipe', clamp(BOSS_HIT.BossSwipe / Math.max(0.15, s.attackWindup), 0.6, 3), 0.12];
+    if (special && z.special === 'dashPrep') return ['BossGrab', 2, 0.15];
+    if (special && z.special === 'spit') return ['BossScream', 2.2, 0.15];
+    if (special && z.special === 'prime') return ['BossIdle', 3, 0.2];
+    if (moving && speed > 0.25) {
+      const tw = speed / (NATURAL.BossWalk * inst.speedK * H);
+      const tr = speed / (NATURAL.BossRun * inst.speedK * H);
+      return Math.abs(Math.log(tw)) < Math.abs(Math.log(tr)) ? ['BossWalk', clamp(tw, 0.35, 2.6), 0.25] : ['BossRun', clamp(tr, 0.35, 2.8), 0.25];
+    }
+    return ['BossIdle', 1, 0.25];
+  }
+
   private play(inst: Inst, name: string, ts: number, fade: number, z: Zombie): void {
     const next = inst.actions.get(name);
     if (!next) return;
     // 보스가 같은 공격을 연달아 하면 처음부터 다시
-    if (inst.boss && name in BOSS_HIT && inst.curName === name && z.state === ZombieState.Special && z.specialTime < inst.onceT) next.reset().play();
-    if (inst.boss) inst.onceT = z.state === ZombieState.Special ? z.specialTime : -1;
+    // (일반 좀비는 공격 상태가 다시 시작될 때)
+    const tKey = z.state === ZombieState.Special ? z.specialTime : !inst.boss && z.state === ZombieState.Attack ? z.stateTime : -1;
+    if ((inst.boss || inst.poly) && name in BOSS_HIT && inst.curName === name && tKey >= 0 && tKey < inst.onceT) next.reset().play();
+    if (inst.boss || inst.poly) inst.onceT = tKey;
     if (inst.curName !== name) {
       const once = name === 'Man_Death' || name in BOSS_HIT;
       next.reset();
@@ -475,7 +539,7 @@ export class ZombieModels {
     if (inst.mat) {
       // 보스: 재질 색으로 피격 섬광 · 2페이즈 붉은 기운 · 사망 어둡게
       const m = inst.mat;
-      m.color.setScalar(z.alive ? 1 : 0.65);
+      m.color.copy(inst.tint).multiplyScalar(z.alive ? 1 : 0.65);
       const rage = z.alive && z.phase === 2 ? 0.16 + 0.06 * Math.sin(this.clock * 6) : 0;
       m.emissive.setRGB(z.flash * 0.7 + rage, z.flash * 0.55 + rage * 0.15, z.flash * 0.5);
       return;
@@ -659,6 +723,42 @@ function buildBossTemplate(g: { scene: THREE.Object3D }, anims: THREE.AnimationC
   mat.side = THREE.FrontSide;
   mat.emissive = new THREE.Color(0, 0, 0);
   return { root, clips: new Map(anims.map((a) => [a.name, a])), regions: new Uint8Array(0), fixed: new Float32Array(0) };
+}
+
+/** Polyart 좀비 10종: 뼈대마다 하나씩 떼어 키 1 · 발바닥 원점으로 */
+function buildPolyTemplates(g: { scene: THREE.Object3D }): Template[] {
+  const out: Template[] = [];
+  for (let i = 0; ; i++) {
+    const rig = g.scene.getObjectByName(`PZRig${i}`);
+    if (!rig) break;
+    rig.removeFromParent();
+    rig.position.set(0, 0, 0);
+    const root = new THREE.Group();
+    root.name = 'PolyZombie';
+    root.add(rig);
+    // 같은 이름 뼈가 10벌이라 불러올 때 붙은 _1, _2 … 를 뗀다 (뼈대 하나 안에서는 이름이 겹치지 않음)
+    rig.traverse((o) => { o.name = o.name.replace(/_\d+$/, ''); });
+    root.updateMatrixWorld(true);
+    let mesh: THREE.SkinnedMesh | null = null;
+    rig.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) mesh = o as THREE.SkinnedMesh; });
+    if (!mesh) throw new Error('새 좀비 모델에 뼈대 메시가 없음');
+    // 크기는 뼈 위치로 (Biped 뼈대는 메시 경계 상자가 실제와 달라서): 정수리 뼈 ~ 발끝 뼈 = 키
+    const box = new THREE.Box3();
+    rig.traverse((o) => { if ((o as THREE.Bone).isBone) box.expandByPoint(o.getWorldPosition(new THREE.Vector3())); });
+    const k = 1 / Math.max(0.01, box.max.y - box.min.y);
+    const c = box.getCenter(new THREE.Vector3());
+    rig.scale.multiplyScalar(k);
+    rig.position.set(-c.x * k, -box.min.y * k, -c.z * k);
+    root.updateMatrixWorld(true);
+    const mat = (mesh as THREE.SkinnedMesh).material as THREE.MeshStandardMaterial;
+    mat.flatShading = true;
+    mat.side = THREE.FrontSide;
+    mat.emissive = new THREE.Color(0, 0, 0);
+    if (mat.map) { mat.map.magFilter = THREE.NearestFilter; mat.map.colorSpace = THREE.SRGBColorSpace; }
+    out.push({ root, clips: new Map(), regions: new Uint8Array(0), fixed: new Float32Array(0) });
+  }
+  if (!out.length) throw new Error('새 좀비 모델이 비어 있음');
+  return out;
 }
 
 const WHITE = new THREE.Color(1, 1, 1);
