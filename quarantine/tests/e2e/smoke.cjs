@@ -251,7 +251,33 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       return { ready: M.ready, player, moving, dead, before, afterRestart, reused: M.count, pooled, reusedRag };
     });
     rec('S10', '3D 모델: 불러오기(단일 HTML 내장) · 주인공 모델(오른손 손잡이 · 소총 대기 동작) · 종류별 이동 동작(스피터는 침 뱉기) · 사망 시 래그돌(재사용 시 자세 복구) · 다시 시작 후 정리 · 풀 재사용',
-      r.ready && r.player.skinned && r.player.anim === 'idle/idle' && r.player.gap[1] < 0.01 && r.player.gap[0] < 0.08 && r.moving.every((c, i) => /Zombie(Run|Walk)|Man_(Run|Walk)/.test(c) || (i === 2 && c === 'ZombieBite')) && r.dead.join() === 'rag,rag,rag,alive,rag' && !r.reusedRag && r.before === 5 && r.afterRestart === 0 && r.reused === 1 && r.pooled >= 3 && errs.length === 0,
+      r.ready && r.player.skinned && /^(idle|turn\w*)\/idle$/.test(r.player.anim) && r.player.gap[1] < 0.01 && r.player.gap[0] < 0.08 && r.moving.every((c, i) => /Zombie(Run|Walk)|Man_(Run|Walk)/.test(c) || (i === 2 && c === 'ZombieBite')) && r.dead.join() === 'rag,rag,rag,alive,rag' && !r.reusedRag && r.before === 5 && r.afterRestart === 0 && r.reused === 1 && r.pooled >= 3 && errs.length === 0,
+      `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
+  // ══ S11. 주인공 사망 래그돌: 맞은 방향으로 쓰러져 바닥에 눕고, 총은 손과 함께, 다시 시작하면 선 자세로
+  {
+    const { ctx, p, errs } = await open(b, fileUrl);
+    await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    const r = await p.evaluate(() => {
+      const g = window.__game; g.startRun(); g.stop(); g.zombies.spawningEnabled = false;
+      for (let i = 0; i < 30; i++) g.advance(1 / 60, false);
+      const V = g.player.position.constructor;
+      const P0 = g.player.position.clone();
+      const head = () => g.model.skin.head.getWorldPosition(new V());
+      const h0 = +head().y.toFixed(2);
+      g.player.receiveAttack({ damage: 9999, point: P0.clone(), direction: new V(1, 0, 0), sourceId: 'test' });
+      for (let i = 0; i < 180; i++) g.advance(1 / 60, false);
+      const hd = head();
+      const fell = { rag: g.model.ragdolling, state: g.state, head: +hd.y.toFixed(2), dx: +(hd.x - P0.x).toFixed(2), gunY: +g.model.gun.getWorldPosition(new V()).y.toFixed(2) };
+      g.startRun();
+      for (let i = 0; i < 10; i++) g.advance(1 / 60, false);
+      return { h0, fell, after: { rag: g.model.ragdolling, head: +head().y.toFixed(2) } };
+    });
+    rec('S11', '주인공 사망 래그돌: 맞은 방향으로 쓰러져 바닥에 누움 · 총은 손에 붙어 떨어짐 · 다시 시작하면 선 자세',
+      r.h0 > 1.4 && r.fell.rag && r.fell.state === 'gameover' && r.fell.head < 0.35 && r.fell.dx > 0.3 && r.fell.gunY < 0.5 && !r.after.rag && r.after.head > 1.4 && errs.length === 0,
       `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();

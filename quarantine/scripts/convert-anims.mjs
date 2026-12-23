@@ -25,13 +25,23 @@ const MAP = [
       [`UpperLeg${s}`, `${S}UpLeg`], [`LowerLeg${s}`, `${S}Leg`], [`Foot${s}`, `${S}Foot`]];
   }),
 ];
-/** 게임 이름 ← [원본 파일, 구간(초) 또는 null, 반복 여부] */
+/** 게임 이름 ← [원본 파일, 자르기('stop' 멈추는 부분 · 'turn' 제자리 돌기) 또는 null, 쓰는 부분('L' 다리 · 'U' 상체), 좌우 뒤집기] */
 const CLIPS = {
-  idle: ['Rifle Idle', null], run: ['Rifle Run', null], run2: ['Rifle Run (1)', null], walkFire: ['Shoot Rifle', null],
-  walkFire2: ['Firing Rifle (1)', null], runFire: ['Firing Rifle (2)', null], fire: ['Firing Rifle', null],
-  raise: ['Rifle Down To Aim', null], stop: ['Rifle Walk To Stop', 'stop'],
+  idle: ['Rifle Idle', null, 'LU'], run: ['Rifle Run', null, 'LU'], run2: ['Rifle Run (1)', null, 'L'], walkFire: ['Shoot Rifle', null, 'L'],
+  walkFire2: ['Firing Rifle (1)', null, 'LU'], runFire: ['Firing Rifle (2)', null, 'LU'], fire: ['Firing Rifle', null, 'U'],
+  raise: ['Rifle Down To Aim', null, 'U'], stop: ['Rifle Walk To Stop', 'stop', 'LU'],
+  // 2차: 8 방향 이동 (다리만) · 뒤로 · 멈춤 · 제자리 돌기
+  fl: ['Run Forward Left', null, 'L'], l: ['Run Left', null, 'L'], bl: ['Run Backward Left', null, 'L'], b: ['Sprint Backward', null, 'L'],
+  br: ['Run Backward Right', null, 'L'], r: ['Run Right', null, 'L'], fr: ['Sprint Forward Right', null, 'L'],
+  runBack: ['Run Backwards', null, 'L'], walkBack: ['Walk Backward', null, 'L'], bRun: ['Backwards Rifle Run', null, 'LU'], bWalk: ['Backwards Rifle Walk', null, 'LU'],
+  turnL: ['Rifle Turn', 'turn', 'L'], turnR: ['Rifle Turn', 'turn', 'L', true], turnL2: ['Rifle Turn (2)', 'turn', 'L'], turnR2: ['Rifle Turn (2)', 'turn', 'L', true],
+  turn180: ['Rifle Turn (1)', 'turn', 'L'],
+  runStop: ['Rifle Run To Stop', 'stop', 'LU'], backRunStop: ['Rifle Backward Run To Stop', 'stop', 'LU'], backWalkStop: ['Rifle Backward Walk To Stop', 'stop', 'LU'],
 };
-const FPS = 30;
+const LEG = new Set(['Body', 'UpperLegL', 'LowerLegL', 'FootL', 'UpperLegR', 'LowerLegR', 'FootR']);
+const swapLR = (n) => n.replace(/^Left/, '\0').replace(/^Right/, 'Left').replace(/^\0/, 'Right');
+const mirQ = (q) => new T.Quaternion(q.x, -q.y, -q.z, q.w);
+const FPS = 20;
 
 // ── 주인공 뼈대 (휴식 자세)
 const men = await new GLTFLoader().parseAsync(buf(menGlb), '');
@@ -48,17 +58,21 @@ const menHip = restMen.get('Body').p.y;
 const files = readdirSync(dir).filter((f) => f.endsWith('.fbx'));
 const clips = [];
 const report = {};
-for (const [name, [file, cut]] of Object.entries(CLIPS)) {
+for (const [name, [file, cut, parts, mirror]] of Object.entries(CLIPS)) {
   const f = files.find((x) => x === file + '.fbx');
   if (!f) throw new Error('파일 없음 ' + file);
   const src = new FBXLoader().parse(buf(`${dir}/${f}`), '');
   const clip = src.animations[0];
   if (!clip || !clip.tracks.length) throw new Error('동작 없음 ' + file);
-  const sb = (n) => src.getObjectByName('mixamorig' + n);
+  const sb0 = (n) => src.getObjectByName('mixamorig' + n);
+  // 좌우 뒤집기: 반대쪽 뼈를 읽어 X 축 거울상으로
+  const sb = (n) => sb0(mirror ? swapLR(n) : n);
+  const wq = (o) => { const q = o.getWorldQuaternion(new T.Quaternion()); return mirror ? mirQ(q) : q; };
+  const wp = (o) => { const p = o.getWorldPosition(new T.Vector3()); if (mirror) p.x = -p.x; return p; };
   src.updateMatrixWorld(true);
   // 휴식 자세: 동작을 적용하기 전 (FBX 기본 = T 자세)
   const restSrc = new Map();
-  for (const [, s] of MAP) if (!restSrc.has(s)) { const o = sb(s); restSrc.set(s, { q: o.getWorldQuaternion(new T.Quaternion()), p: o.getWorldPosition(new T.Vector3()) }); }
+  for (const [, s] of MAP) if (!restSrc.has(s)) { const o = sb(s); restSrc.set(s, { q: wq(o), p: wp(o) }); }
   const srcHip = restSrc.get('Hips').p.y;
   const ratio = menHip / srcHip;
   // 뼈마다: 주인공 휴식 방향 → Mixamo 휴식 방향 보정 (세계 좌표)
@@ -69,7 +83,7 @@ for (const [name, [file, cut]] of Object.entries(CLIPS)) {
   const act = mixer.clipAction(clip); act.setLoop(T.LoopOnce, 1); act.clampWhenFinished = true; act.play();
   let t0 = 0, t1 = clip.duration;
   // 걷다 멈춤: 엉덩이 앞 속도가 걷기 속도의 절반 아래로 떨어지기 조금 전부터 끝까지
-  const hipAt = (t) => { mixer.setTime(t); src.updateMatrixWorld(true); return sb('Hips').getWorldPosition(new T.Vector3()); };
+  const hipAt = (t) => { mixer.setTime(t); src.updateMatrixWorld(true); return wp(sb('Hips')); };
   if (cut === 'stop') {
     const v = []; for (let t = 0; t < clip.duration - 0.1; t += 0.1) v.push([t, hipAt(t + 0.1).distanceTo(hipAt(t)) / 0.1]);
     const walk = Math.max(...v.slice(0, 10).map((x) => x[1]));
@@ -77,12 +91,16 @@ for (const [name, [file, cut]] of Object.entries(CLIPS)) {
     t0 = Math.max(0, (slow ? slow[0] : 0) - 0.45);
   }
   t1 -= 1e-4;
-  const n = Math.max(2, Math.round((t1 - t0) * (name === 'idle' ? 15 : FPS)) + 1);
+  const n = Math.max(2, Math.round((t1 - t0) * (name === 'idle' ? 12 : FPS)) + 1);
   const times = new Float32Array(n);
   const qv = new Map(MAP.map(([m]) => [m, new Float32Array(n * 4)]));
   const bodyP = new Float32Array(n * 3);
   const pStart = hipAt(t0), pEnd = hipAt(t1);
   const loop = cut === null && name !== 'raise';
+  // 제자리 돌기: 엉덩이가 도는 각도(시작 기준)를 빼서 몸은 정면 그대로, 발만 디디게
+  const yawAt = (t) => { mixer.setTime(t); src.updateMatrixWorld(true); const v = new T.Vector3(0, 0, 1).applyQuaternion(wq(sb('Hips'))); return Math.atan2(v.x, v.z); };
+  const yaw0 = yawAt(t0);
+  let totalYaw = 0;
   const world = new Map();
   for (let i = 0; i < n; i++) {
     const t = t0 + ((t1 - t0) * i) / (n - 1);
@@ -90,9 +108,17 @@ for (const [name, [file, cut]] of Object.entries(CLIPS)) {
     mixer.setTime(t);
     src.updateMatrixWorld(true);
     world.clear();
+    let unYaw = null;
+    if (cut === 'turn') {
+      const v = new T.Vector3(0, 0, 1).applyQuaternion(wq(sb('Hips')));
+      let y = Math.atan2(v.x, v.z) - yaw0; y = Math.atan2(Math.sin(y), Math.cos(y));
+      totalYaw = y;
+      unYaw = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), -y);
+    }
     for (const [m, s] of MAP) {
       const so = sb(s);
-      const qs = so.getWorldQuaternion(new T.Quaternion());
+      const qs = wq(so);
+      if (unYaw) qs.premultiply(unYaw);
       // 원하는 세계 회전 = (Mixamo 현재 · Mixamo 휴식⁻¹) · 보정 · 주인공 휴식
       const delta = qs.multiply(restSrc.get(s).q.clone().invert());
       const qw = delta.multiply(off.get(m)).multiply(restMen.get(m).q);
@@ -105,21 +131,23 @@ for (const [name, [file, cut]] of Object.entries(CLIPS)) {
       qv.get(m).set([lq.x, lq.y, lq.z, lq.w], i * 4);
     }
     // 몸 위치: 엉덩이 이동(휴식 기준)을 주인공 비율로. 반복 동작은 앞으로 나아간 거리만큼 빼서 제자리로
-    const hp = sb('Hips').getWorldPosition(new T.Vector3()).sub(restSrc.get('Hips').p);
-    if (loop) hp.addScaledVector(new T.Vector3().subVectors(pEnd, pStart), -(t - t0) / (t1 - t0)).sub(new T.Vector3(pStart.x - restSrc.get('Hips').p.x, 0, pStart.z - restSrc.get('Hips').p.z));
+    const hp = wp(sb('Hips')).sub(restSrc.get('Hips').p);
+    if (cut === 'turn') { hp.x = 0; hp.z = 0; }
+    else if (loop) hp.addScaledVector(new T.Vector3().subVectors(pEnd, pStart), -(t - t0) / (t1 - t0)).sub(new T.Vector3(pStart.x - restSrc.get('Hips').p.x, 0, pStart.z - restSrc.get('Hips').p.z));
     else { const e = new T.Vector3().subVectors(pEnd, restSrc.get('Hips').p); hp.x -= e.x; hp.z -= e.z; }
     hp.multiplyScalar(ratio);
     const body = mb('Body');
-    const wp = restMen.get('Body').p.clone().add(hp);
-    body.parent.worldToLocal(wp);
-    bodyP.set([wp.x, wp.y, wp.z], i * 3);
+    const bw = restMen.get('Body').p.clone().add(hp);
+    body.parent.worldToLocal(bw);
+    bodyP.set([bw.x, bw.y, bw.z], i * 3);
   }
-  const tracks = [new T.VectorKeyframeTrack('Body.position', times, bodyP)];
-  for (const [m] of MAP) tracks.push(new T.QuaternionKeyframeTrack(`${m}.quaternion`, times, qv.get(m)));
+  const keep = (m) => parts.includes(LEG.has(m) ? 'L' : 'U');
+  const tracks = keep('Body') ? [new T.VectorKeyframeTrack('Body.position', times, bodyP)] : [];
+  for (const [m] of MAP) if (keep(m)) tracks.push(new T.QuaternionKeyframeTrack(`${m}.quaternion`, times, qv.get(m)));
   const c = new T.AnimationClip(name, times[n - 1], tracks);
   clips.push(c);
   const dist = pEnd.distanceTo(pStart) / 100;
-  report[name] = { file, sec: +(t1 - t0).toFixed(2), from: +t0.toFixed(2), speed: +(dist / clip.duration).toFixed(2), menSpeed: +((dist * ratio * 100) / clip.duration).toFixed(3) };
+  report[name] = { yaw: +(totalYaw * 57.3).toFixed(0), file, sec: +(t1 - t0).toFixed(2), from: +t0.toFixed(2), speed: +(dist / clip.duration).toFixed(2), menSpeed: +((dist * ratio * 100) / clip.duration).toFixed(3) };
 }
 // 동작만 담은 GLB (뼈 이름으로 연결되므로 빈 노드 하나에 붙여 내보냄)
 const scene = new T.Scene();

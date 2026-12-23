@@ -110,7 +110,8 @@ export class PlayerModel {
   private skin: PlayerSkin | null = null;
   private skinOn = true;
   /** 소총 동작 입력 (매 프레임 갱신) */
-  private readonly anim: AnimInput = { dt: 0, speed: 0, forward: 0, aim: 0, override: 0, dead: false };
+  private readonly anim: AnimInput = { dt: 0, speed: 0, forward: 0, lateral: 0, yawRate: 0, aim: 0, override: 0, dead: false };
+  private lastYaw = 0;
   private readonly gq = new THREE.Quaternion();
   private readonly gq2 = new THREE.Quaternion();
   private readonly gp = new THREE.Vector3();
@@ -406,9 +407,35 @@ export class PlayerModel {
   private flinch = 0;
   private flinchSide = 0;
 
+  // ── 사망 래그돌 (3D 모델일 때)
+  /** 마지막으로 맞은 방향(밀려나는 쪽) · 세기 0~1 */
+  private readonly hitDir = new THREE.Vector2(0, 0);
+  private hitForce = 0;
+  private ragStarted = false;
+  private readonly deathVel = new THREE.Vector3();
+  private readonly gunInHand = new THREE.Matrix4();
+  private readonly ragM = new THREE.Matrix4();
+  /** 래그돌이 벽 · 장애물에 막히게 (Game 이 연결) */
+  ragCollide: ((p: { x: number; z: number }, r: number, y: number) => void) | null = null;
+
+  /** 피격 방향 기록 (사망 시 그쪽으로 넘어짐) */
+  noteHit(dir: THREE.Vector3, damage: number): void {
+    const l = Math.hypot(dir.x, dir.z);
+    if (l > 1e-3) this.hitDir.set(dir.x / l, dir.z / l); else this.hitDir.set(0, 0);
+    this.hitForce = Math.min(1, damage / 40);
+  }
+
+  /** 래그돌로 쓰러지는 중인지 (테스트 · 디버그) */
+  get ragdolling(): boolean { return !!this.skin?.ragdolling; }
+
   /** 사망 시작 / 해제 */
   setDead(dead: boolean): void {
     this.deathT = dead ? 0 : -1;
+    if (!dead) {
+      this.skin?.resetRagdoll();
+      this.ragStarted = false;
+      if (this.meleeModels[this.shownMelee]) this.meleeModels[this.shownMelee].group.visible = true;
+    }
     // 부활: 쓰러질 때 기울인 회전(x · z)과 높이를 모두 되돌린다
     if (!dead) { this.root.rotation.set(0, this.root.rotation.y, 0); this.root.position.y = 0; this.hurt = 0; this.applyHurt(); }
   }
@@ -519,7 +546,16 @@ export class PlayerModel {
     this.root.position.set(s.position.x, 0, s.position.z);
     this.root.rotation.y = s.aimYaw;
     if (this.hurt > 0) { this.hurt = Math.max(0, this.hurt - dt * 7); this.applyHurt(); }
-    if (this.deathT >= 0) {
+    const ragdoll = this.deathT >= 0 && !!this.skin && this.skinOn && this.skin.hasRagdoll;
+    if (ragdoll) {
+      // 3D 모델: 래그돌로 쓰러짐 (몸 기준은 똑바로 두고 뼈만 넘어진다)
+      if (this.deathT === 0) this.deathVel.set(s.velocity.x, 0, s.velocity.z);
+      this.deathT += dt;
+      this.root.rotation.set(0, s.aimYaw, 0);
+      this.root.position.y = 0;
+      this.aimMarker.visible = false;
+      s = { ...s, velocity: ZERO, aiming: false, reloading: false };
+    } else if (this.deathT >= 0) {
       // 사망: 무릎이 꺾이며 옆으로 쓰러짐 (이동 애니메이션 정지)
       this.deathT += dt;
       const k = Math.min(1, this.deathT / 0.7);
@@ -666,16 +702,46 @@ export class PlayerModel {
       mm.group.position.copy(mm.holsterPos);
       mm.group.rotation.copy(mm.holsterRot);
     }
+    if (ragdoll) { this.driveRagdoll(dt, s.aimYaw); return; }
     if (this.skin && this.skinOn) {
       const A = this.anim;
       A.speed = speed;
       A.forward = lz;
+      A.lateral = lx;
+      A.yawRate = dt > 0 ? wrapAngle(s.aimYaw - this.lastYaw) / dt : 0;
+      this.lastYaw = s.aimYaw;
       A.aim = this.aimBlend;
       A.dead = this.deathT >= 0;
       // 재장전 · 근접 · 교체 · 권총은 직접 만든 팔 동작
       A.override = Math.min(1, Math.max(this.reloadBlend * 1.3, this.meleeBlend, dip, this.shownGun === 'p9' ? 1 : 0));
       this.driveSkin();
     }
+  }
+
+  /** 사망 래그돌: 맞은 방향으로 넘어지고, 총은 오른손에 붙어 같이 떨어진다 */
+  private driveRagdoll(dt: number, yaw: number): void {
+    const skin = this.skin!;
+    const palm = skin.rightPalm;
+    if (!this.ragStarted) {
+      // 마지막 자세의 손 → 총 관계를 기억
+      this.gun.updateMatrixWorld(true);
+      palm.updateMatrixWorld(true);
+      this.gunInHand.copy(palm.matrixWorld).invert().multiply(this.gun.matrixWorld);
+      let dx = this.hitDir.x, dz = this.hitDir.y;
+      if (dx === 0 && dz === 0) { dx = -Math.sin(yaw); dz = -Math.cos(yaw); }
+      skin.ragdoll(dt, dx, dz, this.hitForce, this.deathVel, this.ragCollide ?? undefined);
+      this.ragStarted = true;
+      this.handMag.visible = false;
+      if (this.meleeModels[this.shownMelee]) this.meleeModels[this.shownMelee].group.visible = false;
+    } else {
+      skin.ragdoll(dt, 0, 0, 0, this.deathVel, this.ragCollide ?? undefined);
+    }
+    palm.updateMatrixWorld(true);
+    this.upper.updateMatrixWorld(true);
+    this.ragM.copy(this.upper.matrixWorld).invert().multiply(palm.matrixWorld).multiply(this.gunInHand);
+    this.ragM.decompose(this.gun.position, this.gun.quaternion, this.gun.scale);
+    this.gun.updateMatrix();
+    this.gun.updateMatrixWorld(true);
   }
 
   /** 절차적 리그의 관절을 3D 모델 뼈로 옮긴다 */

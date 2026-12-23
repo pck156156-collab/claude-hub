@@ -220,6 +220,7 @@ export class Game {
     const push = { hit: false, nx: 0, nz: 0 };
     // 쓰러지는 몸이 차 · 벽 속으로 들어가지 않게 (낮은 점만)
     this.zombieModels.collide = (p, r, y) => { if (y < 1.1) this.collision.resolveCircle(p, r, push); };
+    this.model.ragCollide = this.zombieModels.collide;
     // 모델 파일을 불러오면 주인공도 3D 모델(긴소매 옷)로
     void this.zombieModels.load().then(() => {
       const tpl = this.zombieModels.menTemplate(1);
@@ -967,7 +968,8 @@ export class Game {
       emit: (type, z, value = 0) => this.onEnemyEvent(type, z, value),
     };
     this.enemyShots.onImpact = (x, y, z) => this.effects.toxicSplash(x, y, z);
-    this.player.onDamaged = () => {
+    this.player.onDamaged = (hit) => {
+      this.model.noteHit(hit.direction, hit.damage);
       this.ui.hurt();
       this.model.flashHurt();
       this.audio.hurt();
