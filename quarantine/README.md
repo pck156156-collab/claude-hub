@@ -91,7 +91,9 @@ npm run dev          # 개발 서버 http://localhost:5173 (같은 와이파이�
 - 상의 · 바지 · 장갑 · 신발: 주인공 몸 메시(스킨 메시) 자체의 정점 색(위장 · 체크 · 줄무늬)과 굵기를 바꿈 → 애니메이션 · 래그돌을 그대로 따라감
 - 모자 · 비니 · 조끼: 몸 메시 표면을 떼어 부풀린 껍질 메시를 같은 뼈대로 스킨, 헬멧 · 안전모: 머리 크기에 맞춘 매끈한 돔 (자체 제작 **임시 모델**)
 - 배낭 · 판 · 파우치 · 고글 · 무릎 보호대: 뼈(머리 · 몸통 · 팔 · 정강이)에 붙인 모서리 둥근 로우폴리 부품 (**임시 모델**)
-- 주인공 체형: 좀비와 체격을 맞추려고 몸통 · 팔 · 다리를 함께 약 1.2배 넓힘 (`BODY_BULK`, 스킨 가중치로 섞어 이음매 없음)
+- 주인공 모델: 사용자가 제공한 캐주얼 남자 로우폴리 모델 (`src/assets/models/hero.glb`). `scripts/hero-rig/casual.py` (Blender) 가 3ds Max biped 뼈대를 Animated Men 과 같은 뼈 이름 · 구조로 바꾸고, 색 팔레트 텍스처를 면마다 읽어 피부 · 상의 · 바지 · 안쪽 티셔츠 · 고정색 재질로 나눔. 체형은 모델 그대로 (굵기 변형 없음)
+- 소총 동작은 같은 Mixamo 동작을 `scripts/convert-anims.mjs ... casual` 로 이 뼈대에 다시 옮김 (`hero-anims.glb`)
+- 근접 무기를 쥘 때 왼손이 손잡이를 감아쥐고, 손목 비틀림은 아래팔에 절반 나눔. 몸에 거는 무기 자리는 모델 표면 · 배낭 두께를 재서 붙임 (칼 오른 허벅지 · 마체테 왼 허리 · 방망이/도끼 등 대각선)
 - 상점 · 장비 화면에 "임시 모델" 표시. 정식 장비 3D 에셋이 생기면 같은 슬롯 데이터(`look`)만 바꾸면 됨
 
 장비 화면: 가운데 3D 캐릭터를 드래그(터치)로 돌려 뒤쪽 배낭까지 확인, 휠 · 두 번 클릭으로 확대.
@@ -213,6 +215,7 @@ npm run android:apk
 | Polyart Zombies with Animations (Free Pack, 사용자 제공) | 일반 좀비 10종 몸 · 텍스처. three FBXLoader 로 바인드 자세를 읽어 GLB 로 변환 (scripts/polyart), 동작은 보스용 Mixamo 동작을 실행 중에 옮겨 씀 |
 | BlindHunter 보스 모델 (사용자 제공, 상업적 이용 가능) | 보스 모델 · 텍스처. 뼈대는 Blender 자동 가중치로 직접 넣음 |
 | [Mixamo](https://www.mixamo.com/) (Adobe) 좀비 동작 (사용자 제공 Scary Zombie Pack) | 보스 대기 · 걷기 · 달리기 · 휘두르기 · 붙잡기 · 포효 동작. 원본 FBX 는 넣지 않고 옮긴 동작 데이터만 포함 |
+| 사용자 제공 "Casual LowPoly Male (rig, T-pose)" | 주인공 3D 모델 (`src/assets/models/hero.glb`, `scripts/hero-rig/casual.py` 로 변환) | 사용자 제공 (압축 파일에 라이선스 정보 없음, 상업 이용 가능 여부 확인 필요) |
 | [Quaternius](https://quaternius.com/) "Ultimate Gun Pack" | 주인공 총 5종 3D 모델 (`src/assets/models/guns.glb`, 원본 OBJ 를 `scripts/convert-guns.mjs` 로 변환) | CC0 1.0 (퍼블릭 도메인) |
 | [Vite](https://vitejs.dev/) 5 | 개발 서버 · 빌드 (개발용) | MIT |
 | [TypeScript](https://www.typescriptlang.org/) 5.6 | 타입 검사 (개발용) | Apache-2.0 |

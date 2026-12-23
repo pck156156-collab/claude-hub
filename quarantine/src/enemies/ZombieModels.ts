@@ -18,6 +18,8 @@ import menUrl from '../assets/models/men.glb?url';
 import gunsUrl from '../assets/models/guns.glb?url';
 import playerAnimsUrl from '../assets/models/player-anims.glb?url';
 import bossUrl from '../assets/models/boss.glb?url';
+import heroUrl from '../assets/models/hero.glb?url';
+import heroAnimsUrl from '../assets/models/hero-anims.glb?url';
 import bossAnimsUrl from '../assets/models/boss-anims.glb?url';
 import polyUrl from '../assets/models/polyart-zombies.glb?url';
 import { retargetClips } from './Retarget';
@@ -37,7 +39,7 @@ const BOSS_SIZE = 0.85;
 const BOSS_HIT = { BossSwipe: 1.0, BossScream: 1.1, BossGrab: 0.9 } as const;
 
 /** 정점 영역 (색을 바꾸는 단위) */
-const enum R { Skin = 0, Shirt = 1, Pants = 2, Fixed = 3 }
+const enum R { Skin = 0, Shirt = 1, Pants = 2, Fixed = 3, Inner = 4 }
 
 /** 사람 키 (모델은 키 1 로 저장) */
 const HEIGHT = 1.75;
@@ -51,6 +53,8 @@ interface Template {
   regions: Uint8Array;
   /** 고정 영역 정점의 원래 색 (rgb) */
   fixed: Float32Array;
+  /** 모델 원래 옷 색 (피부 · 상의 · 바지, sRGB hex) */
+  colors?: { skin: number; shirt: number; pants: number };
 }
 
 interface Inst {
@@ -106,7 +110,9 @@ export class ZombieModels {
   /** Polyart 좀비 10종 · 각 뼈대의 걸음 폭 비 */
   private polyTpls: Template[] = [];
   private polyK: number[] = [];
-  /** 주인공 (생존자 모델, Mixamo 뼈대) · 그 뼈대로 옮긴 소총 동작 */
+  /** 주인공 (캐주얼 남자 모델, Animated Men 과 같은 뼈 이름) · 그 뼈대로 옮긴 소총 동작 */
+  heroTpl: Template | null = null;
+  heroClips: THREE.AnimationClip[] = [];
   private men: Template[] = [];
   /** 총 5종 모델 (gun_<id> 메시) */
   private guns: THREE.Object3D | null = null;
@@ -140,6 +146,14 @@ export class ZombieModels {
       this.playerClips = pa.animations;
       this.zombie = buildZombieTemplate(zg);
       this.men = buildMenTemplates(mg);
+      // 주인공 모델: 못 읽으면 예전 주인공(Animated Men)으로
+      try {
+        const [hg, ha] = await Promise.all([heroUrl, heroAnimsUrl].map(async (u) => loader.parseAsync(await readBinary(u), '')));
+        this.heroTpl = mergeTemplate(hg.scene, new Map());
+        this.heroClips = ha.animations;
+      } catch (err) {
+        console.warn('주인공 모델을 불러오지 못해 예전 모델로 표시합니다:', err);
+      }
       // 보스는 따로: 못 읽으면 보스만 기존 절차적 모델
       try {
         const [bg, ba] = await Promise.all([bossUrl, bossAnimsUrl].map(async (u) => loader.parseAsync(await readBinary(u), '')));
@@ -681,34 +695,45 @@ function buildMenTemplates(g: { scene: THREE.Object3D; animations: THREE.Animati
     if (!root) throw new Error(`모델 없음: ${nm}`);
     // 같은 이름 뼈가 여러 벌이라 로더가 붙인 _1 · _2 를 떼어 동작 트랙과 이름을 맞춘다
     root.traverse((o) => { if (!(o as THREE.Mesh).isMesh && o !== root) o.name = o.name.replace(/_\d+$/, ''); });
+    return mergeTemplate(root, clips);
+  });
+}
+
+/**
+ * 재질별로 나뉜 스킨 메시 조각을 하나로 합치고 재질 이름으로 영역을 정한다
+ * (Skin · Shirt · Pants · Tee = 안쪽 옷(고정색이지만 몸통 옷으로 침) · 나머지 고정색)
+ */
+function mergeTemplate(root: THREE.Object3D, clips: Map<string, THREE.AnimationClip>): Template {
     const parts: THREE.SkinnedMesh[] = [];
     root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) parts.push(o as THREE.SkinnedMesh); });
     const geos: THREE.BufferGeometry[] = [];
     const regionList: number[] = [];
     const fixedList: number[] = [];
     const c = new THREE.Color();
+    const colors: Partial<Record<'skin' | 'shirt' | 'pants', number>> = {};
     for (const p of parts) {
       const geo = p.geometry.clone();
       for (const k of Object.keys(geo.attributes)) if (!['position', 'skinIndex', 'skinWeight'].includes(k)) geo.deleteAttribute(k);
       const g2 = geo.index ? geo.toNonIndexed() : geo;
       const mat = (Array.isArray(p.material) ? p.material[0] : p.material) as THREE.MeshStandardMaterial;
       const name = mat.name;
-      const r = name === 'Skin' ? R.Skin : name === 'Shirt' ? R.Shirt : name === 'Pants' ? R.Pants : R.Fixed;
+      const r = name === 'Skin' ? R.Skin : name === 'Shirt' ? R.Shirt : name === 'Pants' ? R.Pants : name === 'Tee' ? R.Inner : R.Fixed;
       c.copy(mat.color ?? WHITE);
       if (name === 'TieTexture') c.setRGB(0.35, 0.05, 0.06);
+      if (r === R.Skin) colors.skin = c.getHex(); else if (r === R.Shirt) colors.shirt = c.getHex(); else if (r === R.Pants) colors.pants = c.getHex();
       for (let i = 0; i < g2.attributes.position.count; i++) { regionList.push(r); fixedList.push(c.r, c.g, c.b); }
       geos.push(g2);
     }
     const merged = mergeGeometries(geos, false);
-    if (!merged) throw new Error(`모델 합치기 실패: ${nm}`);
+    if (!merged) throw new Error(`모델 합치기 실패: ${root.name}`);
     const first = parts[0];
     const mesh = new THREE.SkinnedMesh(merged, first.material);
     mesh.name = 'body';
     first.parent!.add(mesh);
     mesh.bind(first.skeleton, first.bindMatrix);
     for (const p of parts) p.removeFromParent();
-    return { root, clips, regions: Uint8Array.from(regionList), fixed: Float32Array.from(fixedList) };
-  });
+    const full = colors.skin !== undefined && colors.shirt !== undefined && colors.pants !== undefined;
+    return { root, clips, regions: Uint8Array.from(regionList), fixed: Float32Array.from(fixedList), colors: full ? colors as Template['colors'] : undefined };
 }
 
 /** 보스: Blender 로 뼈대를 넣은 BlindHunter. 키 1 로 맞춰 다른 모델과 같은 크기 체계로 */

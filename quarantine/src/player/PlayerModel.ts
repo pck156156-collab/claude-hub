@@ -129,7 +129,7 @@ export class PlayerModel {
     elbow: [new THREE.Vector3(), new THREE.Vector3()], hand: [new THREE.Vector3(), new THREE.Vector3()],
     knee: [new THREE.Vector3(), new THREE.Vector3()], ankle: [new THREE.Vector3(), new THREE.Vector3()],
     footQ: [new THREE.Quaternion(), new THREE.Quaternion()],
-    gunQ: new THREE.Quaternion(), gripW: [1, 1], pistol: false,
+    gunQ: new THREE.Quaternion(), gripW: [1, 1], pistol: false, meleeDir: new THREE.Vector3(0, 1, 0), meleeW: 0,
   };
 
   // 애니메이션 상태
@@ -451,7 +451,7 @@ export class PlayerModel {
     this.skin?.dispose();
     this.skin = null;
     if (tpl) {
-      this.skin = new PlayerSkin(tpl, { skin: COLORS.skin, shirt: COLORS.jacket, pants: COLORS.pants }, 1.8, HIP_H - 0.04, HIP_H - 0.04 - THIGH - SHIN, rig);
+      this.skin = new PlayerSkin(tpl, tpl.colors ?? { skin: COLORS.skin, shirt: COLORS.jacket, pants: COLORS.pants }, 1.8, HIP_H - 0.04, HIP_H - 0.04 - THIGH - SHIN, rig);
       this.root.add(this.skin.holder);
       this.skin.setOutfit(this.looks);
     }
@@ -814,6 +814,9 @@ export class PlayerModel {
     P.gripW[0] = Math.max(0, 1 - this.reloadBlend * 1.4) * (1 - this.meleeBlend);
     P.gripW[1] = this.deathT >= 0 ? 0 : 1;
     P.pistol = this.shownGun === 'p9';
+    // 근접 무기: 왼손이 손잡이를 감아쥔다 (무기 길이 방향, 월드)
+    P.meleeW = this.holstered ? 0 : this.meleeBlend;
+    if (P.meleeW > 0) P.meleeDir.copy(this.kMeleeDir).applyQuaternion(this.upper.getWorldQuaternion(this.gq2)).normalize();
     const skin = this.skin!;
     skin.apply(P, this.anim);
     const w = skin.clipW;
@@ -1004,7 +1007,7 @@ function meleePath(style: MeleeStyle, p: number, h: number, outHand: THREE.Vecto
       // 수평 베기 · 휘두르기: 왼쪽 뒤에서 오른쪽 앞으로 (theta 0 = 정면)
       const wide = style === 'swing';
       const th = seg(0.7, wide ? 1.9 : 1.6, wide ? -1.7 : -1.4, -0.3);
-      const r = wide ? 0.46 : 0.5;
+      const r = wide ? 0.42 : 0.44;
       const y = wide ? 0.36 : 0.44;
       outHand.set(Math.sin(th) * r, y, Math.cos(th) * r + 0.05);
       outDir.set(Math.sin(th), wide ? 0.05 : -0.08, Math.cos(th)).normalize();

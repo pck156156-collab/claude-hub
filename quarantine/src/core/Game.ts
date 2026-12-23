@@ -7,6 +7,7 @@ import { Effects } from '../effects/Effects';
 import { Player } from '../player/Player';
 import { PlayerController } from '../player/PlayerController';
 import { PlayerModel } from '../player/PlayerModel';
+import { CASUAL_SKIN } from '../player/PlayerSkin';
 import { Zombie, ZombieState } from '../enemies/Zombie';
 import { ZombieManager } from '../enemies/ZombieManager';
 import { ZombieRenderer } from '../enemies/ZombieRenderer';
@@ -237,12 +238,13 @@ export class Game {
     this.model.ragCollide = this.zombieModels.collide;
     // 모델 파일을 불러오면 주인공도 3D 모델(긴소매 옷)로
     void this.zombieModels.load().then(() => {
-      const tpl = this.zombieModels.menTemplate(1);
+      const hero = this.zombieModels.heroTpl;
+      const tpl = hero ?? this.zombieModels.menTemplate(1);
       if (!tpl) return;
       this.model.setGunModels((id) => this.zombieModels.gunMesh(id));
       try {
-        this.model.setSkin(tpl);
-        this.model.setSkinClips(this.zombieModels.playerClips);
+        if (hero) { this.model.setSkin(hero, CASUAL_SKIN); this.model.setSkinClips(this.zombieModels.heroClips); }
+        else { this.model.setSkin(tpl); this.model.setSkinClips(this.zombieModels.playerClips); }
       } catch (err) { console.warn('주인공 모델을 붙이지 못해 기본 모델로 표시합니다:', err); }
       this.model.setSkinEnabled(this.zombieModels.enabled);
       if (this.state !== 'playing') this.renderFrame(0, 1);

@@ -29,6 +29,9 @@ export interface RigPose {
   gunQ: THREE.Quaternion;
   gripW: [number, number];
   pistol: boolean;
+  /** 근접 무기 길이 방향 (월드, 손에서 날 쪽) · 왼손이 그 손잡이를 쥔 정도 0~1 */
+  meleeDir: THREE.Vector3;
+  meleeW: number;
 }
 
 /** 동작 선택에 쓰는 상태 (PlayerModel 이 매 프레임 넘김) */
@@ -72,6 +75,8 @@ export interface SkinRig {
   gear: boolean;
   /** 이 체형이 든 총의 총구 - 기본 총구 (옆 · 높이 · 앞, m). 소총 동작 사격 자세에서 잰 평균 */
   muzzleAdjust: [number, number, number];
+  /** 몸 굵기 배율 (없으면 1 = 모델 그대로) */
+  bulk?: { torso: number; arm: number; leg: number; hand: number };
 }
 
 /** Quaternius Animated Men (정점 색 · 손가락 한 덩어리 · IK 발) */
@@ -153,7 +158,19 @@ export const MEN_SKIN: SkinRig = {
   hand: (['L', 'R'] as const).map((s) => ({ clav: `Shoulder${s}`, fingers: [[`Fingers${s}`]], thumb: [`Thumb1${s}`], base: `Fingers${s}` })) as [HandSpec, HandSpec],
   curl: [1.5],
   legBones: new Set(['Body', 'UpperLegL', 'LowerLegL', 'FootL', 'UpperLegR', 'LowerLegR', 'FootR']),
-  rag: MEN_RAG, textured: false, gear: true, muzzleAdjust: [0, 0, 0],
+  rag: MEN_RAG, textured: false, gear: true, muzzleAdjust: [0, 0, 0], bulk: BODY_BULK,
+};
+
+/**
+ * 캐주얼 남자 모델 (scripts/hero-rig/casual.py 로 Animated Men 과 같은 뼈 이름 · 구조로 바꿈).
+ * 손가락이 두 마디(뿌리 MiddleHand · 끝 Fingers), 엄지도 두 마디. 손바닥 길이는 손목 → 손가락 뿌리
+ */
+export const CASUAL_SKIN: SkinRig = {
+  ...MEN_SKIN,
+  hand: (['L', 'R'] as const).map((s) => ({ clav: `Shoulder${s}`, fingers: [[`MiddleHand${s}`, `Fingers${s}`]], thumb: [`Thumb1${s}`, `Thumb2${s}`], base: `MiddleHand${s}` })) as [HandSpec, HandSpec],
+  curl: [0.95, 1.15],
+  // 모델 체형 그대로 (굵기 변형 없음)
+  bulk: undefined,
 };
 
 /** Mixamo 표준 뼈대 (접두어 없는 이름 · 손가락 4개 × 3마디) */
@@ -204,6 +221,8 @@ const GRIP_FRAME = {
   left: [new THREE.Vector3(-0.75, 0, 0.66).normalize(), new THREE.Vector3(0, 1, 0)],
   leftPistol: [new THREE.Vector3(-0.2, 0.1, 1).normalize(), new THREE.Vector3(-1, 0, 0)],
 } as const;
+/** 근접 무기를 쥔 왼손의 손바닥 방향 부호 (무기 축 × 손끝) */
+const MELEE_PALM_SIDE = 1;
 /** 엄지 굽힘 (rad) */
 const THUMB_CURL = 0.7;
 
@@ -212,6 +231,7 @@ interface SkinTemplate {
   root: THREE.Object3D;
   regions: Uint8Array;
   fixed: Float32Array;
+  colors?: { skin: number; shirt: number; pants: number };
 }
 
 
@@ -245,6 +265,7 @@ const _g2 = new THREE.Vector3();
 const _g3 = new THREE.Vector3();
 const _q2 = new THREE.Quaternion();
 const _m2 = new THREE.Matrix4();
+const _Y = new THREE.Vector3(0, 1, 0);
 
 /** 손끝 방향 f(x 축) · 손바닥 방향 n(y 축) 기준틀을 회전으로 */
 function basisQ(f: THREE.Vector3, n: THREE.Vector3, out: THREE.Quaternion): THREE.Quaternion {
@@ -348,7 +369,7 @@ export class PlayerSkin {
       else { col[i * 3] = tpl.fixed[i * 3]; col[i * 3 + 1] = tpl.fixed[i * 3 + 1]; col[i * 3 + 2] = tpl.fixed[i * 3 + 2]; }
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    bulkBody(g, mesh, B, BODY_BULK);
+    if (B.bulk) bulkBody(g, mesh, B, B.bulk);
     g.boundingSphere = src.boundingSphere?.clone() ?? null;
     this.geometries.push(g);
     mesh.geometry = g;
@@ -519,10 +540,21 @@ export class PlayerSkin {
     // 팔 · 손: 손바닥 가운데가 손잡이에 오도록 손목 목표를 옮기고, 손을 총 방향에 맞춰 손가락을 감는다
     for (let i = 0; i < 2; i++) {
       const H = this.hands[i];
-      const w = p.gripW[i];
+      const melee = i === 0 && p.meleeW > 0.001;
+      const w = melee ? p.meleeW : p.gripW[i];
       const fr = i === 1 ? GRIP_FRAME.right : p.pistol ? GRIP_FRAME.leftPistol : GRIP_FRAME.left;
       const f1 = _g1.copy(fr[0]).applyQuaternion(p.gunQ);
       const n1 = _g2.copy(fr[1]).applyQuaternion(p.gunQ);
+      if (melee) {
+        // 망치 쥐기: 손가락은 아래팔 연장선(무기 축에 수직)으로 뻗었다가 손잡이를 감고, 손바닥은 손잡이 쪽.
+        // 엄지 · 검지 쪽이 날 방향(무기 축)을 향한다
+        const d = p.meleeDir;
+        f1.subVectors(p.hand[i], p.elbow[i]);
+        f1.addScaledVector(d, -f1.dot(d));
+        if (f1.lengthSq() < 1e-6) f1.set(0, 0, 1).addScaledVector(d, -d.z);
+        f1.normalize();
+        n1.crossVectors(d, f1).multiplyScalar(MELEE_PALM_SIDE);
+      }
       n1.addScaledVector(f1, -n1.dot(f1)).normalize();
       _t.copy(p.hand[i]).addScaledVector(n1, -0.03 * w).addScaledVector(f1, -H.palmLen * 0.55 * w);
       // 쇄골: 손이 멀면 어깨를 앞으로 내밀어 닿게 (동작이 없으면 휴식 자세에서 시작)
@@ -537,6 +569,8 @@ export class PlayerSkin {
       H.palm.getWorldQuaternion(_q2);
       basisQ(f1, n1, _q).multiply(H.restBasisInv).multiply(this.arms[i].restQC);
       setWorld(H.palm, _q2.slerp(_q, w), null);
+      // 손목 비틀림의 절반을 아래팔로: 손목에 몰리면 손목이 사탕 껍질처럼 꼬여 보인다
+      this.shareTwist(this.arms[i], H.palm, 0.5);
       // 손가락 · 엄지 굽힘: 손끝을 손바닥 쪽으로
       const axis = _g3.crossVectors(f1, n1).normalize();
       const curl = this.rig.curl;
@@ -731,7 +765,7 @@ export class PlayerSkin {
   }
 
   /** 장비 외형 적용 (메뉴 · 상점 미리보기 · 장비 관리 · 전투 모두 이 모델 하나를 쓴다) */
-  setOutfit(looks: OutfitLooks): void { this.outfit?.apply(looks); }
+  setOutfit(looks: OutfitLooks): void { this.outfit?.apply(looks); this.fitBackHolsters(); }
   get outfitParts(): number { return this.outfit?.partCount ?? -1; }
 
   dispose(): void {
@@ -773,6 +807,24 @@ export class PlayerSkin {
     return gap;
   }
 
+  /** 끝 뼈(손바닥)의 아래 뼈 축 비틀림 중 k 만큼을 아래 뼈로 옮긴다 (끝 뼈 월드 방향은 그대로) */
+  private shareTwist(L: Limb, tip: THREE.Object3D, k: number): void {
+    const fw = L.b.getWorldQuaternion(new THREE.Quaternion());
+    const tw = tip.getWorldQuaternion(new THREE.Quaternion());
+    const df = fw.clone().multiply(_pq.copy(L.restQB).invert());
+    const dp = tw.clone().multiply(_pq.copy(L.restQC).invert());
+    // 아래 뼈 기준 끝 뼈의 상대 회전 → 아래 뼈 축(현재 월드) 둘레 비틀림만
+    const rel = df.clone().invert().multiply(dp);
+    const ax = _f.copy(L.restDirB);
+    const d = rel.x * ax.x + rel.y * ax.y + rel.z * ax.z;
+    const twist = new THREE.Quaternion(ax.x * d, ax.y * d, ax.z * d, rel.w);
+    if (twist.lengthSq() < 1e-10) return;
+    twist.normalize();
+    const part = new THREE.Quaternion().slerp(twist, k);
+    setWorld(L.b, df.multiply(part).multiply(L.restQB), null);
+    setWorld(tip, tw, null);
+  }
+
   /** 아래 뼈 끝 (발목) 위치 */
   private tipPos(L: Limb, out: THREE.Vector3): THREE.Vector3 {
     L.b.getWorldPosition(out);
@@ -788,25 +840,63 @@ export class PlayerSkin {
 
   holster(id: string): THREE.Object3D | null { return this.holsters.get(id) ?? null; }
 
+  /** 등에 메는 무기(방망이 · 도끼) 자리: 몸통 뼈 기준 기본 위치 · 등 방향(몸통 지역) · 몸 등 표면까지 거리 */
+  private backSpot: { low: THREE.Vector3; top: THREE.Vector3; back: THREE.Vector3; lowD: number; topD: number } | null = null;
+
+  /**
+   * 근접 무기 거는 자리. 모델 메시 표면(휴식 자세 정점)을 재서 몸에 붙인다 (떠 있거나 몸을 뚫지 않게).
+   * 무기 원점 = 손잡이 끝, 무기 길이 방향 = 원점에서 +y.
+   * - 칼: 오른 허벅지 바깥, 날은 아래 (허벅지 뼈에 붙어 다리와 같이 움직임)
+   * - 마체테: 왼 허리 · 허벅지 바깥, 날은 아래 · 살짝 뒤
+   * - 방망이 · 도끼: 등에 비스듬히, 손잡이는 오른 어깨 뒤 위. 배낭을 메면 배낭 바깥으로 (fitBackHolsters)
+   */
   private addHolsters(): void {
     const get = (n: string) => this.model.getObjectByName(n)!;
     const R = this.rig;
     this.holder.updateMatrixWorld(true);
+    let mesh!: THREE.SkinnedMesh;
+    this.model.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh && !mesh) mesh = o as THREE.SkinnedMesh; });
+    const g = mesh.geometry;
+    const si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight');
+    const names = mesh.skeleton.bones.map((b) => b.name);
+    // 정점: 휴식 자세 월드 위치 · 가장 큰 가중치 뼈
+    const n = g.getAttribute('position').count;
+    const P = new Float32Array(n * 3);
+    const dom: string[] = new Array(n);
+    const v = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld);
+      P[i * 3] = v.x; P[i * 3 + 1] = v.y; P[i * 3 + 2] = v.z;
+      let best = 0, bw = -1;
+      for (let c = 0; c < 4; c++) { const w = sw.getComponent(i, c); if (w > bw) { bw = w; best = si.getComponent(i, c); } }
+      dom[i] = names[best];
+    }
     const hipL = get(R.leg[0][0]).getWorldPosition(new THREE.Vector3());
     const hipR = get(R.leg[1][0]).getWorldPosition(new THREE.Vector3());
     const kneeR = get(R.leg[1][1]).getWorldPosition(new THREE.Vector3());
-    const chest = this.torso.getWorldPosition(new THREE.Vector3());
-    const hw = Math.abs(hipL.x - hipR.x);
-    // 몸 두께 추정: 엉덩이 관절 간격 기준
-    const spots: [string, THREE.Object3D, THREE.Vector3, THREE.Euler][] = [
-      // 칼: 허벅지 바깥에 칼집, 손잡이 위 · 날 아래 (살짝 앞으로)
-      ['knife', get(R.leg[1][0]), hipR.clone().lerp(kneeR, 0.22).add(new THREE.Vector3(-hw * 0.62, 0.06, 0.01)), new THREE.Euler(Math.PI + 0.12, 0, -0.08)],
-      // 마체테: 왼 허리 옆, 날은 아래 뒤로
-      ['machete', this.root, hipL.clone().add(new THREE.Vector3(hw * 0.75, 0.1, -0.05)), new THREE.Euler(Math.PI - 0.25, 0, 0.1)],
-      // 방망이 · 도끼: 등에 비스듬히 (손잡이 끝이 위)
-      ['bat', this.torso, chest.clone().add(new THREE.Vector3(-0.07, 0.2, -hw * 1.0)), new THREE.Euler(-0.08, 0, 2.78)],
-      ['axe', this.torso, chest.clone().add(new THREE.Vector3(0.07, 0.2, -hw * 1.0)), new THREE.Euler(-0.08, 0, -2.78)],
-    ];
+    const thighLen = hipR.distanceTo(kneeR);
+    // 높이 y0~y1 · 쪽(side: +1 왼쪽 +x, -1 오른쪽) 정점 중 가장 바깥 x 와 그 높이대 평균 z
+    const outer = (y0: number, y1: number, side: number, ok: (b: string) => boolean) => {
+      let x = 0, zs = 0, cnt = 0;
+      for (let i = 0; i < n; i++) {
+        const y = P[i * 3 + 1];
+        if (y < y0 || y > y1 || P[i * 3] * side <= 0 || !ok(dom[i])) continue;
+        x = Math.max(x, P[i * 3] * side); zs += P[i * 3 + 2]; cnt++;
+      }
+      return cnt ? { x: x * side, z: zs / cnt } : null;
+    };
+    const legR = (b: string) => b === R.leg[1][0] || b === R.leg[1][1] || b === R.root || /Hips|Abdomen/.test(b);
+    const legL = (b: string) => b === R.leg[0][0] || b === R.leg[0][1] || b === R.root || /Hips|Abdomen/.test(b);
+    const spots: [string, THREE.Object3D, THREE.Vector3, THREE.Euler][] = [];
+    // 칼: 허벅지 위쪽 1/4 높이에 손잡이, 칼집 두께만큼 띄움
+    const ky = hipR.y - thighLen * 0.18;
+    const k = outer(ky - thighLen * 0.25, ky + 0.02, -1, legR);
+    if (k) spots.push(['knife', get(R.leg[1][0]), new THREE.Vector3(k.x - 0.022, ky, k.z + 0.01), new THREE.Euler(Math.PI + 0.04, 0, 0.06)]);
+    // 마체테: 허리띠 높이 왼쪽에 손잡이, 날은 허벅지 바깥을 따라 아래 · 살짝 뒤로
+    const my = hipL.y + 0.02;
+    const m = outer(my - thighLen * 0.45, my + 0.03, 1, legL);
+    if (m) spots.push(['machete', get(R.leg[0][0]), new THREE.Vector3(m.x + 0.028, my, m.z - 0.01), new THREE.Euler(Math.PI + 0.16, 0, -0.05)]);
+    // 등: 손잡이는 왼 엉덩이 뒤, 끝(방망이 굵은 쪽 · 도끼 머리)은 오른 어깨 뒤 위로 비스듬히
     for (const [id, bone, pos, rot] of spots) {
       const o = new THREE.Object3D();
       o.name = `holster-${id}`;
@@ -814,6 +904,70 @@ export class PlayerSkin {
       _m.decompose(o.position, o.quaternion, o.scale);
       bone.add(o);
       this.holsters.set(id, o);
+    }
+    const neck = get('Neck').getWorldPosition(new THREE.Vector3());
+    const hipY = (hipL.y + hipR.y) / 2;
+    const inv = this.torso.matrixWorld.clone().invert();
+    const back = new THREE.Vector3(0, 0, -1).transformDirection(inv);
+    // 아래 끝: 왼 엉덩이 뒤 (엉덩이 표면), 위 끝: 오른 어깨 뒤 (등 표면)
+    const lowW = new THREE.Vector3(0.1, hipY + 0.06, 0), topW = new THREE.Vector3(-0.17, neck.y + 0.03, 0);
+    const surf = (c: THREE.Vector3, r: number, dy: number) => {
+      let z = 0;
+      for (let i = 0; i < n; i++) {
+        if (Math.abs(P[i * 3 + 1] - c.y) > dy || Math.abs(P[i * 3] - c.x) > r || /Arm|Palm|Hand|Finger|Thumb|Shoulder/.test(dom[i])) continue;
+        z = Math.min(z, P[i * 3 + 2]);
+      }
+      return z;
+    };
+    lowW.z = surf(lowW, 0.1, 0.06);
+    topW.z = surf(topW, 0.12, 0.12);
+    const low = lowW.applyMatrix4(inv), top = topW.applyMatrix4(inv);
+    this.backSpot = { low, top, back, lowD: low.dot(back), topD: top.dot(back) };
+    for (const id of ['bat', 'axe']) {
+      const o = new THREE.Object3D();
+      o.name = `holster-${id}`;
+      this.torso.add(o);
+      this.holsters.set(id, o);
+    }
+    this.fitBackHolsters();
+  }
+
+  /**
+   * 방망이 · 도끼 자리: 아래 끝은 엉덩이 표면 + 여유, 위 끝은 등 · 배낭 · 조끼 바깥면 + 여유.
+   * 몸통 뼈 지역 좌표에서 재므로 자세와 무관 (배낭을 바꿀 때마다 다시 잼)
+   */
+  private fitBackHolsters(): void {
+    const S = this.backSpot;
+    if (!S) return;
+    this.torso.updateMatrixWorld(true);
+    const inv = this.torso.matrixWorld.clone().invert();
+    let d = S.topD;
+    const v = new THREE.Vector3();
+    for (const part of this.outfit?.parts ?? []) {
+      // 몸통 뼈에 붙은 부품(배낭 · 판)만: 다른 뼈 부품은 자세에 따라 위치가 바뀐다
+      let up: THREE.Object3D | null = part.parent;
+      while (up && up !== this.torso) up = up.parent;
+      if (!up) continue;
+      part.updateMatrixWorld(true);
+      part.traverse((o) => {
+        const me = o as THREE.Mesh;
+        if (!me.isMesh || (me as THREE.SkinnedMesh).isSkinnedMesh) return;
+        const pos = me.geometry.getAttribute('position');
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(me.matrixWorld).applyMatrix4(inv);
+          d = Math.max(d, v.dot(S.back));
+        }
+      });
+    }
+    const clear = 0.03 / this.scale;
+    const a = S.low.clone().addScaledVector(S.back, clear);
+    const b = S.top.clone().addScaledVector(S.back, d - S.topD + clear);
+    const dir = b.sub(a).normalize();
+    for (const id of ['bat', 'axe']) {
+      const o = this.holsters.get(id);
+      if (!o) continue;
+      o.position.copy(a);
+      o.quaternion.setFromUnitVectors(_Y, dir);
     }
   }
 

@@ -116,6 +116,8 @@ export class OutfitRenderer {
   }
 
   /** 붙어 있는 장비 부품 수 (테스트 · 디버그) */
+  /** 지금 붙은 장비 부품 전부 (껍질 메시 · 뼈 부품) */
+  get parts(): THREE.Object3D[] { return [...this.attached.values()].flat(); }
   get partCount(): number { let c = 0; for (const l of this.attached.values()) c += l.length; return c; }
 
   dispose(): void {
@@ -239,7 +241,7 @@ export class OutfitRenderer {
       const nm = this.boneNames[this.dom[i]];
       v.fromArray(this.base, i * 3);
       if (nm === 'Head') head.expandByPoint(v);
-      if (this.regions[i] === 1 && TORSO_BONES.test(nm)) torso.expandByPoint(v);
+      if ((this.regions[i] === 1 || this.regions[i] === 4) && TORSO_BONES.test(nm)) torso.expandByPoint(v);
     }
     head.getCenter(this.headC);
     this.headH = head.max.y - head.min.y;
@@ -357,7 +359,7 @@ export class OutfitRenderer {
         const k = look.kind === 'soft' ? 1.1 : 1.15;
         const top = this.neckY - (this.neckY - this.waistY) * 0.12;
         const bottom = this.waistY - (this.neckY - this.waistY) * 0.12;
-        const shell = this.shell((i) => this.regions[i] === 1 && TORSO_BONES.test(this.boneNames[this.dom[i]]) && this.base[i * 3 + 1] <= top && this.base[i * 3 + 1] >= bottom, k, this.mat(look.color));
+        const shell = this.shell((i) => (this.regions[i] === 1 || this.regions[i] === 4) && TORSO_BONES.test(this.boneNames[this.dom[i]]) && this.base[i * 3 + 1] <= top && this.base[i * 3 + 1] >= bottom, k, this.mat(look.color));
         const out: THREE.Object3D[] = [shell];
         const T = this.torsoBox, W = T.max.x - T.min.x, D = T.max.z - T.min.z, cx = (T.min.x + T.max.x) / 2;
         const chestY = (top + this.waistY) / 2 + (top - this.waistY) * 0.15;

@@ -1,6 +1,7 @@
 // Mixamo 소총 애니메이션(FBX) → 주인공(Quaternius Animated Men) 뼈대용 동작 GLB
-// 사용: node scripts/convert-anims.mjs <프로젝트 루트> <FBX 폴더> <주인공 GLB> <출력 GLB> [men|survivor]
+// 사용: node scripts/convert-anims.mjs <프로젝트 루트> <FBX 폴더> <주인공 GLB> <출력 GLB> [men|survivor|casual]
 //   men: Quaternius Animated Men (긴소매) · survivor: Mixamo 뼈대 주인공 (뼈 이름 접두어 없음)
+//   casual: 캐주얼 남자 (scripts/hero-rig/casual.py 로 Animated Men 과 같은 뼈 이름 · 구조로 바꾼 hero.glb)
 // - 원본 캐릭터 메시는 버리고 동작만 옮긴다 (Mixamo 원본 파일은 저장소에 넣지 않음)
 // - 휴식 자세 차이(Mixamo T 자세 ↔ 주인공 A 자세)는 뼈 방향(Y 축)을 맞추는 보정 회전으로 처리
 // - 루트 이동(앞으로 걸어가는 거리)은 지우고 제자리 동작으로 만든다
@@ -56,8 +57,8 @@ const FPS = 20;
 // ── 주인공 뼈대 (휴식 자세)
 const men = await new GLTFLoader().parseAsync(buf(menGlb), '');
 // 게임과 같은 템플릿(긴소매)의 뼈대. 게임(ZombieModels)처럼 뼈 이름의 _숫자 꼬리를 뗀다
-const menRoot = RIG === 'survivor' ? men.scene : men.scene.getObjectByName('Model_Male_LongSleeve');
-if (RIG !== 'survivor') menRoot.traverse((o) => { if (!o.isMesh && o !== menRoot) o.name = o.name.replace(/_\d+$/, ''); });
+const menRoot = RIG === 'men' ? men.scene.getObjectByName('Model_Male_LongSleeve') : men.scene;
+if (RIG === 'men') menRoot.traverse((o) => { if (!o.isMesh && o !== menRoot) o.name = o.name.replace(/_\d+$/, ''); });
 men.scene.updateMatrixWorld(true);
 const mb = (n) => { const o = menRoot.getObjectByName(n); if (!o) throw new Error('뼈 없음 ' + n); return o; };
 const restMen = new Map();
