@@ -171,6 +171,7 @@ export class PlayerSkin {
   private restFootY = 0;
   private legW = 0;
   private upW = 0;
+  private readonly procTorsoW = new THREE.Quaternion();
   /** 걷다 멈춤 · 총 올리기 동작 남은 시간 */
   private stopT = 0;
   private raiseT = 0;
@@ -495,6 +496,9 @@ export class PlayerSkin {
     if (this.legW < 1e-3 && this.upW < 1e-3) return;
     for (const t of this.tracked) t.procQ.copy(t.bone.quaternion);
     this.procBodyP.copy(this.root.position);
+    // 직접 만든 자세의 가슴 방향(세계) — 재장전처럼 상체만 직접 만든 동작일 때 다리 동작의 엉덩이 흔들림을 받지 않게
+    this.model.updateMatrixWorld(true);
+    this.torso.getWorldQuaternion(this.procTorsoW);
     this.mixer!.update(a.dt);
     for (const t of this.tracked) {
       _q.copy(t.bone.quaternion);
@@ -516,6 +520,11 @@ export class PlayerSkin {
         L.c.getWorldQuaternion(_q2);
         setWorld(L.c, _q2, _f);
       }
+    }
+    const kp = (1 - this.upW) * this.legW;
+    if (kp > 0.01) {
+      this.torso.getWorldQuaternion(_q2).slerp(this.procTorsoW, kp);
+      setWorld(this.torso, _q2, null);
     }
     if (this.upW < 1e-3) return;
     // 옆 · 대각선 달리기 동작(총 없는 달리기)의 큰 몸 흔들림이 상체로 옮겨지지 않게:
