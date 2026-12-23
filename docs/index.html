@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#1a1c1d" />
+    <meta name="description" content="QUARANTINE — 3D 쿼터뷰 로그라이크 좀비 서바이벌 슈팅 (PC · 모바일 웹)" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <title>QUARANTINE</title>
+    <script type="module" crossorigin src="./assets/index-CvGnpmXq.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-C9ibB3-A.css">
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+      <div id="post-fx" class="post-fx"></div>
+
+      <div id="damage-vignette" class="damage-vignette"></div>
+      <div id="hud" class="hud">
+        <section class="hud-tc">
+          <div class="wave-box">
+            <span class="wave-label">WAVE <b id="wave-num">1</b></span>
+            <span class="wave-time" id="survive-time">00:00</span>
+          </div>
+          <div class="wave-progress"><i id="wave-progress"></i></div>
+          <div class="objective" aria-label="생존 목표">
+            <span>다음 웨이브 <b id="obj-next">01:00</b></span>
+            <span>보스 <b id="obj-boss">WAVE 5</b></span>
+            <span>최고 <b id="obj-best">00:00</b></span>
+            <em id="obj-goal"></em>
+          </div>
+        </section>
+        <section class="hud-boss" id="boss-hud" hidden>
+          <div class="boss-name"><span id="boss-name">THE ABOMINATION</span><em id="boss-phase"></em></div>
+          <div class="boss-bar"><i class="boss-trail" id="boss-trail"></i><i class="boss-fill" id="boss-fill"></i><i class="boss-mark"></i></div>
+          <div class="boss-hp" id="boss-hp"></div>
+        </section>
+        <section class="hud-tr">
+          <div class="stat kills"><span>처치</span><b id="kill-count">0</b></div>
+          <div class="stat"><span>생존 좀비</span><b id="alive-count">0</b></div>
+        </section>
+        <section class="hud-tl">
+          <h1 class="title"><span>QUARANTINE</span></h1>
+          <div class="health">
+            <div class="health-label"><span>체력</span><b id="hp-text">100 / 100</b></div>
+            <div class="bar"><div id="hp-fill" class="bar-fill"></div></div>
+          </div>
+          <ul class="upgrade-list" id="upgrade-list" aria-label="보유 강화"></ul>
+        </section>
+
+        <section class="hud-br">
+          <div class="loadout" aria-label="장착 무기">
+            <div class="slot" id="slot-0"><kbd>1</kbd><span class="s-name"></span><span class="s-ammo"></span><span class="s-mastery"></span><i class="s-bar"></i></div>
+            <div class="slot" id="slot-1"><kbd>2</kbd><span class="s-name"></span><span class="s-ammo"></span><span class="s-mastery"></span><i class="s-bar"></i></div>
+            <div class="slot melee-slot" id="melee-slot"><kbd>F</kbd><span class="s-name"></span><span class="s-ammo">근접</span><span class="s-mastery"></span><i class="s-bar"></i></div>
+          </div>
+          <div class="weapon-name" id="weapon-name">AR-12 돌격소총</div>
+          <div class="ammo">
+            <b id="ammo-current">30</b><span class="sep">/</span><span id="ammo-max">30</span>
+          </div>
+          <div class="ammo-pips" id="ammo-pips"></div>
+          <div class="reload-hint" id="reload-hint"></div>
+        </section>
+
+        <section class="hud-bc">
+          <div class="xp">
+            <span class="xp-level">LV <b id="xp-level">1</b></span>
+            <div class="xp-bar"><i id="xp-fill"></i></div>
+            <span class="xp-text" id="xp-text">0 / 30 XP</span>
+          </div>
+        </section>
+
+        <section class="hud-bl">
+          <ul class="controls">
+            <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동</li>
+            <li><kbd class="wide">마우스 좌클릭</kbd> 사격 (누르고 있으면 연사)</li>
+            <li><kbd>R</kbd> 재장전 · <kbd>F</kbd> 근접 공격</li>
+            <li><kbd>1</kbd><kbd>2</kbd> / 휠 총기 교체</li>
+            <li class="muted"><kbd>ESC</kbd> 일시정지 · <kbd>F3</kbd> 디버그 · <kbd>M</kbd> 소리</li>
+          </ul>
+        </section>
+      </div>
+
+      <div id="wave-banner" class="wave-banner" aria-live="polite">
+        <div class="wb-wave">WAVE <span id="wb-num">1</span></div>
+        <div class="wb-sub">SURVIVE!</div>
+      </div>
+
+      <div id="toast" class="toast" aria-live="polite"></div>
+      <div id="alert-banner" class="alert-banner" aria-live="polite">
+        <div class="ab-title" id="ab-title"></div>
+        <div class="ab-sub" id="ab-sub"></div>
+      </div>
+
+      <div id="crosshair" class="crosshair">
+        <div class="ch-ring"></div>
+        <div class="ch-dot"></div>
+        <i class="ch-tick t"></i><i class="ch-tick r"></i><i class="ch-tick b"></i><i class="ch-tick l"></i>
+        <svg class="ch-reload" viewBox="0 0 44 44"><circle cx="22" cy="22" r="19" /></svg>
+        <div class="ch-hit"><i></i><i></i><i></i><i></i></div>
+      </div>
+
+      <div id="debug" class="debug" hidden></div>
+
+      <div id="screen-start" class="screen">
+        <div class="panel menu-panel">
+          <p class="kicker">ZOMBIE SURVIVAL · ROGUELIKE ACTION</p>
+          <h2><span>QUARANTINE</span> <small class="app-version" data-version></small></h2>
+          <div class="menu-grid">
+            <div class="menu-main">
+              <h3 class="menu-h">맵 선택</h3>
+              <div class="map-cards" id="map-cards"></div>
+              <h3 class="menu-h">게임 모드</h3>
+              <div class="mode-cards" id="mode-cards"></div>
+              <div class="quality difficulty"><span>난이도</span><div class="difficulty-group"></div></div>
+              <p class="difficulty-note" data-diffnote></p>
+              <p class="menu-record" id="menu-record"></p>
+              <button id="btn-start" type="button" class="btn">게임 시작</button>
+            </div>
+            <div class="menu-side">
+              <ul class="howto howto-touch">
+                <li><b class="tk">왼쪽</b> 화면 왼쪽을 끌어 이동</li>
+                <li><b class="tk">오른쪽</b> 끌어서 조준 · 밀고 있으면 자동 사격</li>
+                <li><b class="tk">버튼</b> 근접 · 재장전 · 총기 1/2 · 일시정지</li>
+              </ul>
+              <ul class="howto howto-pc">
+                <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 화면 기준 이동</li>
+                <li><kbd class="wide">마우스</kbd> 조준 (이동과 독립)</li>
+                <li><kbd class="wide">좌클릭</kbd> 사격 · <kbd>R</kbd> 재장전</li>
+                <li><kbd>F</kbd> 근접 · <kbd>1</kbd><kbd>2</kbd>/휠 총기 교체</li>
+                <li><kbd>ESC</kbd> 일시정지 · <kbd>M</kbd> 소리</li>
+              </ul>
+              <div class="quality"><span>조작 방식</span><div class="controls-group"></div></div>
+              <p class="quality-note control-note" data-controlnote></p>
+              <div class="quality"><span>그래픽 품질</span><div class="quality-group"></div></div>
+          <div class="audio-settings">
+            <label><span>전체</span><input type="range" min="0" max="100" data-vol="master" /></label>
+            <label><span>효과음</span><input type="range" min="0" max="100" data-vol="sfx" /></label>
+            <label><span>배경음</span><input type="range" min="0" max="100" data-vol="music" /></label>
+            <label class="mute"><input type="checkbox" data-mute /> <span>음소거 (M)</span></label>
+          </div>
+          <div class="game-settings">
+            <label><span>화면 흔들림</span><input type="range" min="0" max="100" step="25" data-shake /></label>
+            <label class="mute"><input type="checkbox" data-dmgnum /> <span>데미지 숫자</span></label>
+            <label class="mute"><input type="checkbox" data-meleeauto /> <span>근접 자동 조준 (터치 버튼)</span></label>
+            <label class="mute"><input type="checkbox" data-vibrate /> <span>진동 (휴대폰)</span></label>
+            <label class="mute"><input type="checkbox" data-models3d /> <span>3D 캐릭터 모델</span></label>
+          </div>
+              <p class="quality-note">프레임이 낮으면 그래픽 '낮음'을 선택하세요.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="screen-pause" class="screen" hidden>
+        <div class="panel">
+          <h2>일시정지</h2>
+          <p class="lead" id="pause-reason">게임이 일시정지되었습니다.</p>
+          <div class="quality"><span>그래픽 품질</span><div class="quality-group"></div></div>
+          <div class="quality"><span>조작 방식</span><div class="controls-group"></div></div>
+          <div class="audio-settings">
+            <label><span>전체</span><input type="range" min="0" max="100" data-vol="master" /></label>
+            <label><span>효과음</span><input type="range" min="0" max="100" data-vol="sfx" /></label>
+            <label><span>배경음</span><input type="range" min="0" max="100" data-vol="music" /></label>
+            <label class="mute"><input type="checkbox" data-mute /> <span>음소거 (M)</span></label>
+          </div>
+          <div class="game-settings">
+            <label><span>화면 흔들림</span><input type="range" min="0" max="100" step="25" data-shake /></label>
+            <label class="mute"><input type="checkbox" data-dmgnum /> <span>데미지 숫자</span></label>
+            <label class="mute"><input type="checkbox" data-meleeauto /> <span>근접 자동 조준 (터치 버튼)</span></label>
+            <label class="mute"><input type="checkbox" data-vibrate /> <span>진동 (휴대폰)</span></label>
+            <label class="mute"><input type="checkbox" data-models3d /> <span>3D 캐릭터 모델</span></label>
+          </div>
+          <p class="quality-note">프레임이 낮으면 '낮음'을 선택하세요. 30FPS 에서 멈춰 있다면 브라우저 · 노트북의 절전 모드를 확인하세요.</p>
+          <button id="btn-resume" type="button" class="btn">클릭하여 계속</button>
+          <button id="btn-menu-pause" type="button" class="btn-decline">메인 메뉴로 (이번 판 종료)</button>
+        </div>
+      </div>
+
+      <div id="screen-levelup" class="screen screen-levelup" hidden>
+        <div class="levelup">
+          <p class="lv-title">LEVEL UP!</p>
+          <p class="lv-sub">레벨 <b id="lv-level">2</b> · 강화를 하나 선택하세요<span id="lv-more"></span></p>
+          <div class="cards" id="lv-cards"></div>
+          <p class="lv-equipped" id="lv-equipped" hidden></p>
+          <p class="lv-hint" id="lv-hint"><span class="pc-only">카드를 클릭하거나 <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 키로 선택</span><span class="touch-only">카드를 탭하여 선택</span></p>
+          <button type="button" class="btn-decline" id="lv-decline" hidden>획득하지 않음</button>
+        </div>
+      </div>
+
+      <div id="screen-gameover" class="screen screen-gameover" hidden>
+        <div class="panel">
+          <p class="kicker" id="go-kicker">YOU DIED</p>
+          <h2 class="gameover-title" id="go-title">GAME OVER</h2>
+          <p class="go-meta" id="go-meta"></p>
+          <dl class="result">
+            <div><dt>생존 시간</dt><dd id="go-time">00:00</dd><em id="go-time-new" hidden>NEW</em></div>
+            <div><dt>도달 웨이브</dt><dd id="go-wave">1</dd><em id="go-wave-new" hidden>NEW</em></div>
+            <div><dt>처치한 좀비</dt><dd id="go-kills">0</dd><em id="go-kills-new" hidden>NEW</em></div>
+          </dl>
+          <dl class="result result-sub">
+            <div><dt>최종 레벨</dt><dd id="go-level">1</dd></div>
+            <div><dt>획득한 강화</dt><dd id="go-upgrades">0종</dd></div>
+          </dl>
+          <p class="best" id="go-weapons"></p>
+          <p class="best" id="go-best">최고 기록 — 생존 00:00 · 웨이브 1 · 처치 0</p>
+          <div class="go-buttons"><button id="btn-restart" type="button" class="btn">다시 시작</button><button id="btn-menu" type="button" class="btn btn-ghost">메인 메뉴</button></div>
+        </div>
+      </div>
+
+      <div id="screen-error" class="screen" hidden>
+        <div class="panel">
+          <h2>실행할 수 없습니다</h2>
+          <p class="lead" id="error-text"></p>
+          <button id="btn-reload" class="btn" type="button">새로고침</button>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
