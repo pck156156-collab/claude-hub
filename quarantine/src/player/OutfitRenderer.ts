@@ -12,6 +12,7 @@
  * 성능: 껍질 · 부품 지오메트리는 장비별로 한 번 만들어 캐시(교체 시 재사용), 재질은 색별 공유. dispose 에서 모두 해제.
  */
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Look, SlotId } from '../meta/Equipment';
 
 export type OutfitLooks = Partial<Record<SlotId, Look>>;
@@ -46,6 +47,9 @@ export class OutfitRenderer {
   private readonly headC = new THREE.Vector3();
   private headH = 0.2;
   private headMinY = 0;
+  /** 머리 너비 · 깊이 (몸 공간) */
+  private headW = 0.15;
+  private headD = 0.18;
   private torsoBox = new THREE.Box3();
   private neckY = 0;
   private waistY = 0;
@@ -133,6 +137,8 @@ export class OutfitRenderer {
     const legs = looks.legs?.slot === 'legs' ? looks.legs : null;
     const hands = looks.hands?.slot === 'hands' ? looks.hands : null;
     const feet = looks.feet?.slot === 'feet' ? looks.feet : null;
+    const hardHead = looks.head?.slot === 'head' && (looks.head.kind === 'helmet' || looks.head.kind === 'hardhat');
+    const hairCut = this.headMinY + this.headH * 0.64;
     const shirt = new THREE.Color(body?.color ?? this.colors.shirt), shirt2 = new THREE.Color(body?.color2 ?? body?.color ?? this.colors.shirt);
     const pants = new THREE.Color(legs?.color ?? this.colors.pants), pants2 = new THREE.Color(legs?.color2 ?? legs?.color ?? this.colors.pants);
     const skin = new THREE.Color(this.colors.skin);
@@ -161,6 +167,9 @@ export class OutfitRenderer {
             if (t >= 1 - feet.boot) { set(i, c1.set(feet.color)); bulk = (feet.bulk ?? 1) * 1.04; }
           }
           if (feet && /^Foot[LR]$/.test(nm)) { set(i, c1.set(feet.color)); bulk = feet.bulk ?? 1; }
+        } else if (hardHead && nm === 'Head' && B[i * 3 + 1] > hairCut) {
+          // 딱딱한 헬멧 아래 머리카락: 헬멧을 뚫고 나오지 않게 머리 쪽으로 눌러 넣음
+          bulk = 0.82;
         } else if (feet && (/^Foot[LR]$/.test(nm) || /^LowerLeg[LR]$/.test(nm))) {
           // 원래 신발 (고정 색 영역): 밑창은 아래쪽 정점
           const y = B[i * 3 + 1];
@@ -235,6 +244,8 @@ export class OutfitRenderer {
     head.getCenter(this.headC);
     this.headH = head.max.y - head.min.y;
     this.headMinY = head.min.y;
+    this.headW = head.max.x - head.min.x;
+    this.headD = head.max.z - head.min.z;
     // 머리 중심은 아래턱 쪽이 아니라 머리통 가운데
     this.headC.y = head.min.y + this.headH * 0.55;
     this.torsoBox = torso;
@@ -255,11 +266,11 @@ export class OutfitRenderer {
 
   // ── 껍질 메시 · 부품
 
-  private mat(color: number, opts: { emissive?: number; opacity?: number; metal?: number } = {}): THREE.MeshStandardMaterial {
-    const key = `${color}|${opts.emissive ?? 0}|${opts.opacity ?? 1}|${opts.metal ?? 0}`;
+  private mat(color: number, opts: { emissive?: number; opacity?: number; metal?: number; smooth?: boolean } = {}): THREE.MeshStandardMaterial {
+    const key = `${color}|${opts.emissive ?? 0}|${opts.opacity ?? 1}|${opts.metal ?? 0}|${opts.smooth ? 1 : 0}`;
     let m = this.mats.get(key);
     if (!m) {
-      m = new THREE.MeshStandardMaterial({ color, roughness: opts.metal ? 0.45 : 0.85, metalness: opts.metal ?? 0, flatShading: true, side: THREE.DoubleSide });
+      m = new THREE.MeshStandardMaterial({ color, roughness: opts.metal ? 0.5 : 0.85, metalness: opts.metal ?? 0, flatShading: !opts.smooth, side: THREE.DoubleSide });
       if (opts.emissive) { m.emissive.setHex(opts.emissive); m.emissiveIntensity = 1.4; }
       if (opts.opacity !== undefined && opts.opacity < 1) { m.transparent = true; m.opacity = opts.opacity; m.depthWrite = false; }
       this.mats.set(key, m);
@@ -268,6 +279,11 @@ export class OutfitRenderer {
   }
 
   private geo<T extends THREE.BufferGeometry>(g: T): T { this.geos.push(g); return g; }
+
+  /** 모서리를 둥글린 상자 (천 · 판의 각진 느낌 줄이기) */
+  private rbox(w: number, h: number, d: number): THREE.BufferGeometry {
+    return new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.3);
+  }
 
   /** 장비 외형 → 붙일 오브젝트 (캐시) */
   private partsFor(look: Look): THREE.Object3D[] {
@@ -285,29 +301,35 @@ export class OutfitRenderer {
     const H = this.headH;
     switch (look.slot) {
       case 'head': {
-        const cut = { cap: 0.6, beanie: 0.52, hardhat: 0.55, helmet: 0.47 }[look.kind];
+        const cut = { cap: 0.6, beanie: 0.52, hardhat: 0.56, helmet: 0.5 }[look.kind];
         const k = { cap: 1.07, beanie: 1.1, hardhat: 1.16, helmet: 1.15 }[look.kind];
         const minY = this.headMinY + H * cut;
-        const shell = this.shell((i) => this.boneNames[this.dom[i]] === 'Head' && this.base[i * 3 + 1] >= minY, k, this.mat(look.color, { metal: look.kind === 'hardhat' ? 0.1 : 0 }));
-        const out: THREE.Object3D[] = [shell];
         const head = this.bone('Head');
+        const hard = look.kind === 'helmet' || look.kind === 'hardhat';
+        // 천 모자(야구모자 · 비니)는 머리 모양을 따라가는 껍질, 딱딱한 헬멧 · 안전모는 머리에 맞춘 매끈한 돔
+        const shell = hard
+          ? this.onBone(new THREE.Mesh(this.geo(new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI * 0.5)), this.mat(look.color, { metal: look.kind === 'hardhat' ? 0.15 : 0.05, smooth: true })), head,
+            new THREE.Vector3(this.headC.x, minY, this.headC.z - this.headD * 0.02), new THREE.Euler(), new THREE.Vector3(this.headW * 0.6, (this.headMinY + H - minY) * 1.12, this.headD * 0.6))
+          : this.shell((i) => this.boneNames[this.dom[i]] === 'Head' && this.base[i * 3 + 1] >= minY, k, this.mat(look.color));
+        const out: THREE.Object3D[] = [shell];
         const front = this.headFrontZ();
         if (look.kind === 'cap') {
           // 챙: 앞쪽으로 납작한 반원판
           const g = this.geo(new THREE.CylinderGeometry(H * 0.36, H * 0.38, H * 0.025, 14, 1, false, -Math.PI / 2, Math.PI));
           out.push(this.onBone(new THREE.Mesh(g, this.mat(look.color)), head, new THREE.Vector3(this.headC.x, minY + H * 0.02, front - H * 0.12), new THREE.Euler(-0.12, 0, 0)));
         } else if (look.kind === 'hardhat') {
-          const g = this.geo(new THREE.CylinderGeometry(H * 0.62, H * 0.64, H * 0.035, 18));
-          out.push(this.onBone(new THREE.Mesh(g, this.mat(look.color, { metal: 0.1 })), head, new THREE.Vector3(this.headC.x, minY + H * 0.02, this.headC.z + H * 0.04)));
-          const ridge = this.geo(new THREE.BoxGeometry(H * 0.12, H * 0.12, H * 0.9));
-          out.push(this.onBone(new THREE.Mesh(ridge, this.mat(look.color, { metal: 0.1 })), head, new THREE.Vector3(this.headC.x, this.headMinY + H * 1.06, this.headC.z)));
+          const g = this.geo(new THREE.CylinderGeometry(1, 1.04, 0.05, 32));
+          out.push(this.onBone(new THREE.Mesh(g, this.mat(look.color, { metal: 0.15, smooth: true })), head, new THREE.Vector3(this.headC.x, minY + H * 0.01, this.headC.z + this.headD * 0.06), new THREE.Euler(), new THREE.Vector3(this.headW * 0.78, H * 0.5, this.headD * 0.78)));
+          const ridge = this.geo(new RoundedBoxGeometry(1, 1, 1, 2, 0.3));
+          out.push(this.onBone(new THREE.Mesh(ridge, this.mat(look.color, { metal: 0.15, smooth: true })), head, new THREE.Vector3(this.headC.x, minY + (this.headMinY + H - minY) * 1.06, this.headC.z), new THREE.Euler(), new THREE.Vector3(this.headW * 0.14, H * 0.05, this.headD * 0.95)));
         } else if (look.kind === 'beanie') {
           const g = this.geo(new THREE.TorusGeometry(H * 0.5, H * 0.07, 6, 18));
           out.push(this.onBone(new THREE.Mesh(g, this.mat(look.color)), head, new THREE.Vector3(this.headC.x, minY + H * 0.04, this.headC.z), new THREE.Euler(Math.PI / 2, 0, 0)));
         } else if (look.kind === 'helmet') {
           // 테두리 + 앞 장치
-          const rim = this.geo(new THREE.TorusGeometry(H * 0.47, H * 0.035, 5, 20));
-          out.push(this.onBone(new THREE.Mesh(rim, this.mat(0x1c1c1c)), head, new THREE.Vector3(this.headC.x, minY + H * 0.01, this.headC.z), new THREE.Euler(Math.PI / 2, 0, 0)));
+          // 테두리: 돔 아랫단에 맞춘 타원 고리
+          const rim = this.geo(new THREE.TorusGeometry(1, 0.045, 6, 32));
+          out.push(this.onBone(new THREE.Mesh(rim, this.mat(look.color, { smooth: true })), head, new THREE.Vector3(this.headC.x, minY, this.headC.z - this.headD * 0.02), new THREE.Euler(Math.PI / 2, 0, 0), new THREE.Vector3(this.headW * 0.62, this.headD * 0.62, this.headW * 0.62)));
           const eyeY = this.headMinY + H * 0.56;
           if (look.extra === 'goggles') {
             const lens = this.geo(new THREE.BoxGeometry(H * 0.2, H * 0.12, H * 0.08));
@@ -346,11 +368,11 @@ export class OutfitRenderer {
         }
         if (look.kind !== 'soft') {
           // 앞 · 뒤 판 + 배 파우치
-          const plate = this.geo(new THREE.BoxGeometry(W * 0.66, (top - this.waistY) * 0.78, D * 0.14));
-          out.push(this.onBone(new THREE.Mesh(plate, this.mat(look.color)), torso, new THREE.Vector3(cx, chestY, T.max.z * k + D * 0.06)));
-          out.push(this.onBone(new THREE.Mesh(plate, this.mat(look.color)), torso, new THREE.Vector3(cx, chestY, T.min.z * k - D * 0.06)));
-          const pouch = this.geo(new THREE.BoxGeometry(W * 0.19, W * 0.22, D * 0.2));
-          for (const sx of [-1, 0, 1]) out.push(this.onBone(new THREE.Mesh(pouch, this.mat(look.accent ?? look.color)), abdomen!, new THREE.Vector3(cx + sx * W * 0.22, this.waistY + (top - this.waistY) * 0.12, T.max.z * k + D * 0.16)));
+          const plate = this.geo(this.rbox(W * 0.6, (top - this.waistY) * 0.6, D * 0.1));
+          out.push(this.onBone(new THREE.Mesh(plate, this.mat(look.color)), torso, new THREE.Vector3(cx, chestY + (top - this.waistY) * 0.06, T.max.z * k - D * 0.01)));
+          out.push(this.onBone(new THREE.Mesh(plate, this.mat(look.color)), torso, new THREE.Vector3(cx, chestY + (top - this.waistY) * 0.06, T.min.z * k + D * 0.01)));
+          const pouch = this.geo(this.rbox(W * 0.19, W * 0.22, D * 0.2));
+          for (const sx of [-1, 0, 1]) out.push(this.onBone(new THREE.Mesh(pouch, this.mat(look.accent ?? look.color)), abdomen!, new THREE.Vector3(cx + sx * W * 0.22, this.waistY + (top - this.waistY) * 0.12, T.max.z * k + D * 0.04)));
         }
         if (look.kind === 'heavy') {
           // 어깨 보호대 (위팔에) · 목 보호대
@@ -366,7 +388,7 @@ export class OutfitRenderer {
           out.push(this.onBone(new THREE.Mesh(collar, this.mat(look.color)), torso, new THREE.Vector3(cx, top + W * 0.02, (T.min.z + T.max.z) / 2), new THREE.Euler(Math.PI / 2, 0, Math.PI * 1.35)));
           if (look.accent !== undefined) {
             const strip = this.geo(new THREE.BoxGeometry(W * 0.5, W * 0.045, D * 0.04));
-            out.push(this.onBone(new THREE.Mesh(strip, this.mat(look.accent, { emissive: look.accent })), torso, new THREE.Vector3(cx, chestY + (top - this.waistY) * 0.3, T.max.z * k + D * 0.14)));
+            out.push(this.onBone(new THREE.Mesh(strip, this.mat(look.accent, { emissive: look.accent })), torso, new THREE.Vector3(cx, chestY + (top - this.waistY) * 0.22, T.max.z * k + D * 0.05)));
           }
         }
         return out;
@@ -394,12 +416,13 @@ export class OutfitRenderer {
     const T = this.torsoBox, W = T.max.x - T.min.x, cx = (T.min.x + T.max.x) / 2;
     const torso = this.bone('Torso');
     if (!torso) return [];
-    const backZ = T.min.z;
+    // 등에 살짝 파묻히게 (자세가 바뀌어도 틈이 보이지 않도록)
+    const backZ = T.min.z + W * 0.06;
     const midY = (this.neckY + this.waistY) / 2;
     const m = this.mat(look.color), a = this.mat(look.accent ?? 0x1b1c1c);
     const out: THREE.Object3D[] = [];
     const box = (w: number, h: number, d: number, x: number, y: number, z: number, mat = m) =>
-      out.push(this.onBone(new THREE.Mesh(this.geo(new THREE.BoxGeometry(w, h, d)), mat), torso, new THREE.Vector3(x, y, z)));
+      out.push(this.onBone(new THREE.Mesh(this.geo(this.rbox(w, h, d)), mat), torso, new THREE.Vector3(x, y, z)));
     const cyl = (r: number, h: number, x: number, y: number, z: number, rot: THREE.Euler, mat = a, seg = 10) =>
       out.push(this.onBone(new THREE.Mesh(this.geo(new THREE.CylinderGeometry(r, r, h, seg)), mat), torso, new THREE.Vector3(x, y, z), rot));
     // 어깨끈은 없음: 몸에 붙지 않고 떠 보여서 뺐다 (사용자 요청)

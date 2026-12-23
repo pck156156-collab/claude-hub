@@ -75,68 +75,72 @@ export interface SkinRig {
 }
 
 /** Quaternius Animated Men (정점 색 · 손가락 한 덩어리 · IK 발) */
-/**
- * 바지 굵기 배율 (1 = 원래 모델). 좀비들(Polyart)보다 다리가 가늘어 보여 바지 부분만 다리 축에서 바깥으로 넓힌다.
- * 허리 위 · 발목 쪽은 점점 줄여 셔츠 · 신발과 이어지게 한다.
- */
-export const PANTS_BULK: number = 1.3;
+/** 몸 굵기 (1 = Animated Men 원래 체형). 좀비(Polyart)와 체격을 맞추려고 몸통 · 팔 · 다리를 함께 넓힌다 */
+export const BODY_BULK = { torso: 1.2, arm: 1.22, leg: 1.2, hand: 1.06 };
 
-/** 바지 정점(regions === 2)을 가까운 다리의 축(엉덩이 관절 → 발목)에서 바깥으로 넓힌다 (휴식 자세 기준) */
-function thickenPants(g: THREE.BufferGeometry, mesh: THREE.SkinnedMesh, regions: ArrayLike<number>, rig: SkinRig, k: number): void {
+/**
+ * 몸 전체 굵기 (좀비와 체격 맞추기): 몸통 · 팔 · 다리를 각각의 축에서 바깥으로 넓힌다.
+ * 정점마다 스킨 가중치(최대 4개 뼈)로 각 뼈의 결과를 섞어 이음매 없이 이어지게 한다. 머리 · 손 · 발은 거의 그대로.
+ * 다리: 허리 · 엉덩이는 골반 세로축, 허벅지부터는 다리 축 기준으로 자연스럽게 넘어간다.
+ */
+function bulkBody(g: THREE.BufferGeometry, mesh: THREE.SkinnedMesh, rig: SkinRig, k: { torso: number; arm: number; leg: number; hand: number }): void {
   const src = g.getAttribute('position') as THREE.BufferAttribute;
   const pos = new THREE.BufferAttribute(new Float32Array(src.array as ArrayLike<number>), 3);
+  const si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight');
   const sk = mesh.skeleton;
+  const names = sk.bones.map((b) => b.name);
   const m = new THREE.Matrix4(), bindInv = new THREE.Matrix4().copy(mesh.bindMatrix).invert();
-  const at = (name: string) => {
-    const i = sk.bones.findIndex((b) => b.name === name);
-    if (i < 0) return null;
-    m.copy(sk.boneInverses[i]).invert().premultiply(bindInv);
-    return new THREE.Vector3().setFromMatrixPosition(m);
-  };
+  const bp = sk.boneInverses.map((bi) => new THREE.Vector3().setFromMatrixPosition(m.copy(bi).invert().premultiply(bindInv)));
+  const at = (n: string) => { const i = names.indexOf(n); return i < 0 ? null : bp[i]; };
   const legs = rig.leg.map(([up, , foot]) => ({ hip: at(up), ankle: at(foot) }));
   const neck = at('Neck') ?? at(rig.head);
   if (legs.some((l) => !l.hip || !l.ankle) || !neck) return;
-  // 골반 축: 두 엉덩이 관절 가운데에서 목 쪽 (메시 공간 축과 무관)
   const hipC = new THREE.Vector3().addVectors(legs[0].hip!, legs[1].hip!).multiplyScalar(0.5);
   const up = new THREE.Vector3().subVectors(neck, hipC);
-  const torsoLen = up.length();
-  up.divideScalar(torsoLen);
-  // 상의 아랫단 높이 (골반 기준): 바지와 맞닿는 곳
-  let hem = Infinity;
-  const v = new THREE.Vector3(), d = new THREE.Vector3(), a = new THREE.Vector3(), r = new THREE.Vector3(), ax = new THREE.Vector3(), P = new THREE.Vector3();
-  for (let i = 0; i < pos.count; i++) if (regions[i] === 1) { v.fromBufferAttribute(pos, i); const h = v.sub(hipC).dot(up); if (h < hem && h > -0.3 * torsoLen) hem = h; }
+  up.normalize();
+  // 팔 뼈 → 다음 관절 (축)
+  const next: Record<string, string> = {};
+  for (const s of ['L', 'R']) Object.assign(next, { [`Shoulder${s}`]: `UpperArm${s}`, [`UpperArm${s}`]: `LowerArm${s}`, [`LowerArm${s}`]: `Palm${s}`, [`Palm${s}`]: `MiddleHand${s}` });
+  const kind = names.map((n) => /^(Body|Hips|Abdomen|Torso)$/.test(n) ? 'torso' : /^(Shoulder|UpperArm|LowerArm)[LR]$/.test(n) ? 'arm' : /^(UpperLeg|LowerLeg)[LR]$/.test(n) ? 'leg' : /^(Palm|MiddleHand|Fingers|Thumb1|Thumb2)[LR]$/.test(n) ? 'hand' : 'none');
   const sstep = (e0: number, e1: number, x: number) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+  const v = new THREE.Vector3(), out = new THREE.Vector3(), acc = new THREE.Vector3(), tmp = new THREE.Vector3(), ax = new THREE.Vector3(), dir = new THREE.Vector3(), d = new THREE.Vector3(), a = new THREE.Vector3();
+  // 축 ax · 방향 dir 에서 수직 성분만 f 배
+  const widen = (f: number) => { tmp.subVectors(v, ax); const along = tmp.dot(dir); tmp.addScaledVector(dir, -along); return out.copy(ax).addScaledVector(dir, along).addScaledVector(tmp, f); };
   for (let i = 0; i < pos.count; i++) {
-    const reg = regions[i];
-    if (reg !== 1 && reg !== 2) continue;
     v.fromBufferAttribute(pos, i);
-    const h = r.subVectors(v, hipC).dot(up);
-    P.copy(hipC).addScaledVector(up, h); // 골반 · 몸통 세로축 위 같은 높이 점
-    if (reg === 1) {
-      // 상의: 아랫단은 바지 허리와 같은 굵기, 가슴 쪽으로 갈수록 원래대로 (팔은 제외: 몸통 축에서 먼 정점)
-      const f = 1 + (k - 1) * 0.9 * (1 - sstep(hem, hem + 0.45 * torsoLen, h));
-      if (f === 1) continue;
-      r.subVectors(v, P);
-      if (r.length() > 0.42 * torsoLen) continue;
-      v.copy(P).add(r.multiplyScalar(f));
-      pos.setXYZ(i, v.x, v.y, v.z);
-      continue;
+    acc.set(0, 0, 0);
+    let wsum = 0;
+    for (let c = 0; c < 4; c++) {
+      const w = sw.getComponent(i, c);
+      if (w <= 0) continue;
+      const b = si.getComponent(i, c);
+      const kd = kind[b];
+      if (kd === 'torso') {
+        ax.copy(hipC); dir.copy(up);
+        widen(k.torso);
+      } else if (kd === 'arm' || kd === 'hand') {
+        const n2 = next[names[b]];
+        const j = n2 ? names.indexOf(n2) : -1;
+        if (j < 0) { out.copy(v); } else { ax.copy(bp[b]); dir.subVectors(bp[j], bp[b]).normalize(); widen(kd === 'arm' ? k.arm : k.hand); }
+      } else if (kd === 'leg') {
+        const L = Math.abs(v.x - legs[0].hip!.x) <= Math.abs(v.x - legs[1].hip!.x) ? legs[0] : legs[1];
+        d.subVectors(L.ankle!, L.hip!);
+        const len = d.length();
+        d.divideScalar(len);
+        const t = tmp.subVectors(v, L.hip!).dot(d) / len;
+        a.copy(L.hip!).addScaledVector(d, Math.min(1, Math.max(0, t)) * len);
+        const s = sstep(0.0, 0.3, t); // 0 = 골반 축, 1 = 다리 축
+        const h = tmp.subVectors(v, hipC).dot(up);
+        ax.copy(hipC).addScaledVector(up, h).lerp(a, s);
+        dir.copy(up).lerp(d, s).normalize();
+        widen(1 + (k.leg - 1) * (1 - 0.4 * sstep(0.82, 1.0, t)) + (k.torso - k.leg) * (1 - s));
+      } else {
+        out.copy(v);
+      }
+      acc.addScaledVector(out, w);
+      wsum += w;
     }
-    // 바지: 허리 · 엉덩이는 골반 축 기준, 허벅지부터는 각 다리 축 기준으로 자연스럽게 넘어감
-    const L = Math.abs(v.x - legs[0].hip!.x) <= Math.abs(v.x - legs[1].hip!.x) ? legs[0] : legs[1];
-    d.subVectors(L.ankle!, L.hip!);
-    const len = d.length();
-    d.divideScalar(len);
-    const t = r.subVectors(v, L.hip!).dot(d) / len;
-    a.copy(L.hip!).addScaledVector(d, Math.min(1, Math.max(0, t)) * len);
-    const s = sstep(0.0, 0.3, t); // 0 = 골반 축, 1 = 다리 축
-    ax.copy(P).lerp(a, s);
-    const dir = r.copy(up).lerp(d, s).normalize();
-    const rad = new THREE.Vector3().subVectors(v, ax);
-    rad.addScaledVector(dir, -rad.dot(dir));
-    const f = 1 + (k - 1) * (1 - 0.45 * sstep(0.8, 1.0, t)) * (0.9 + 0.1 * s);
-    v.sub(rad).add(rad.multiplyScalar(f));
-    pos.setXYZ(i, v.x, v.y, v.z);
+    if (wsum > 0) { acc.divideScalar(wsum); pos.setXYZ(i, acc.x, acc.y, acc.z); }
   }
   g.setAttribute('position', pos);
   g.computeBoundingBox();
@@ -344,7 +348,7 @@ export class PlayerSkin {
       else { col[i * 3] = tpl.fixed[i * 3]; col[i * 3 + 1] = tpl.fixed[i * 3 + 1]; col[i * 3 + 2] = tpl.fixed[i * 3 + 2]; }
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    if (PANTS_BULK !== 1) thickenPants(g, mesh, tpl.regions, B, PANTS_BULK);
+    bulkBody(g, mesh, B, BODY_BULK);
     g.boundingSphere = src.boundingSphere?.clone() ?? null;
     this.geometries.push(g);
     mesh.geometry = g;
