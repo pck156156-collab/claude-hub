@@ -21,6 +21,7 @@ npm run dev          # 개발 서버 http://localhost:5173 (같은 와이파이�
 | `npm test` | 단위 테스트 (Vitest, 게임 규칙 53개) |
 | `npm run build` | 타입 검사 + 배포용 빌드 → `dist/` (서비스 워커 · 매니페스트 포함) |
 | `npm run preview` | `dist/` 를 로컬 정적 서버로 실행 (http://localhost:4173) |
+| `npm run android:apk` | Android 앱(APK) 빌드 → `android/app/build/outputs/apk/release/app-release.apk` (아래 "Android 앱" 참고) |
 | `npm run build:single` | 빌드 후 단일 HTML 파일 하나로 합침 → `dist-single/project-dead-zone.html` (서버 없이 파일로 실행 · 공유, PWA 제외) |
 | `npm run verify` | 타입 검사 + 단위 테스트 + 빌드 한 번에 |
 | `npm run test:e2e` | 실제 Chromium 브라우저 통합 테스트 (아래 "테스트" 참고) |
@@ -131,17 +132,52 @@ node tests/e2e/perf.cjs http://localhost:4173/   # 실시간 FPS 측정 (npm run
 | 중복 입력 (연타 · 키 반복 · 보상 카드 연속 클릭) | 근접 · 반자동은 누를 때마다 1회, 쿨다운 중 무시, 보상은 선택마다 1회만 지급 |
 | 외부 리소스 로딩 실패 | 외부 리소스가 없습니다 (모델 · 텍스처 · 소리 모두 코드로 생성). 스크립트 자체를 못 받으면 브라우저 기본 오류 |
 
+## Android 앱 (APK)
+
+같은 웹 게임을 [Capacitor](https://capacitorjs.com) 로 Android 앱에 담았습니다. 게임 파일은 앱 안에 들어 있어 인터넷 없이 실행됩니다.
+
+| 항목 | 내용 |
+|---|---|
+| 패키지 ID | `io.deadzone.game` · 버전 1.0.0 (versionCode 1) |
+| 지원 | Android 7.0 (API 24) 이상, 대상 API 36 |
+| 권한 | 인터넷(앱 기본값, 게임은 사용하지 않음) · 진동 |
+| 화면 | 전체 화면(상태 표시줄 · 내비게이션 바 숨김), 가로 · 세로 모두, 게임 중 화면 꺼짐 방지 |
+| 뒤로 가기 | 플레이 중 → 일시정지, 시작 화면 → 앱 종료, 일시정지 · 레벨 업 · 게임 오버 화면 → 무시(화면 안 버튼 사용) |
+| 백그라운드 | 홈 버튼 · 앱 전환 · 전화 수신 시 일시정지 |
+| 진동 | 피격 · 근처 폭발 · 레벨 업 · 보스 등장 · 사망. 설정의 "진동 (휴대폰)" 으로 끄고 켬 (휴대폰 웹브라우저도 지원하는 곳에서 동작) |
+| 아이콘 · 시작 화면 | 게임 아이콘(크로스헤어)으로 만든 적응형 아이콘 · 어두운 시작 화면 |
+
+### 빌드
+
+필요: Node 22, JDK 21, Android SDK (platform 36, build-tools 36). `ANDROID_HOME` 또는 `android/local.properties` 의 `sdk.dir` 로 SDK 위치를 지정합니다.
+
+```bash
+npm run android:apk
+```
+
+결과: `android/app/build/outputs/apk/release/app-release.apk`
+
+- 릴리스 서명은 `android/keystore.properties` (storeFile · storePassword · keyAlias · keyPassword) 가 있을 때만 적용됩니다. 이 파일과 키(.jks)는 저장소에 올리지 않습니다(.gitignore). 없으면 서명되지 않은 APK 가 나옵니다.
+- **같은 서명 키로 빌드해야 기존 설치 위에 업데이트됩니다.** 키를 잃어버리면 앱을 지우고 다시 설치해야 하고, Play 스토어 업로드 키로 쓴 경우 업데이트를 올릴 수 없습니다.
+- Android Studio 로 열기: `npx cap open android`. 웹 코드를 고친 뒤에는 `npm run android:sync`.
+
+### 확인한 것 · 못 한 것
+
+- 확인: APK 빌드 · 서명 검증(apksigner) · 패키지 정보(이름 · 버전 · 권한 · 대상 API) · 앱 안 웹 파일 포함, 단위 테스트(뒤로 가기 규칙 · 진동 간격 · 설정 끔 · 오류 무시), 웹 통합 테스트(기존 스모크 10개).
+- **못 한 것: 실제 Android 기기나 에뮬레이터에서 실행하지 못했습니다** (작업 환경에 가상화 · 기기 없음). 설치 · 실행 · 전체 화면 · 진동 · 뒤로 가기 · 화면 꺼짐 방지 · 성능(FPS) · 발열은 실제 기기에서 확인이 필요합니다.
+
 ## 사용한 라이브러리 · 라이선스 · 출처
 
 | 이름 | 용도 | 라이선스 |
 |---|---|---|
 | [three.js](https://threejs.org/) 0.170.0 | 3D 렌더링 (번들에 포함) | MIT |
+| [Capacitor](https://capacitorjs.com/) 8 (core · android · app · haptics · splash-screen) | Android 앱 포장 · 뒤로 가기 · 진동 (앱 · 번들에 포함) | MIT |
 | [Vite](https://vitejs.dev/) 5 | 개발 서버 · 빌드 (개발용) | MIT |
 | [TypeScript](https://www.typescriptlang.org/) 5.6 | 타입 검사 (개발용) | Apache-2.0 |
 | [Vitest](https://vitest.dev/) 2 | 단위 테스트 (개발용) | MIT |
 | [Playwright](https://playwright.dev/) | 브라우저 통합 테스트 (개발용, 선택) | Apache-2.0 |
 
-- 배포 번들에 포함되는 외부 코드는 three.js 뿐입니다. 배포 시 three.js 의 MIT 라이선스 고지(저작권 표시)를 함께 유지하세요.
+- 배포 번들에 포함되는 외부 코드는 three.js 와 Capacitor 입니다. 배포 시 두 라이브러리의 MIT 라이선스 고지(저작권 표시)를 함께 유지하세요.
 - **외부 에셋 없음:** 3D 모델 · 텍스처 · 아이콘 · 효과음 · 배경음은 모두 이 프로젝트 코드로 절차적으로 생성했습니다(Web Audio 합성 · Canvas 텍스처 · 기본 도형).
   별도 저작권 표기가 필요한 외부 리소스는 없습니다. 글꼴은 사용자 기기의 시스템 글꼴을 씁니다.
 

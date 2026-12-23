@@ -95,6 +95,7 @@ export class GameUI {
   onShake: ((v: number) => void) | null = null;
   onDamageNumbers: ((on: boolean) => void) | null = null;
   onMeleeAuto: ((on: boolean) => void) | null = null;
+  onVibration: ((on: boolean) => void) | null = null;
   private readonly difficultyButtons: HTMLButtonElement[] = [];
   /** 소리 설정 변경 (슬라이더 · 음소거) */
   onVolume: ((kind: 'master' | 'sfx' | 'music', value: number) => void) | null = null;
@@ -121,6 +122,7 @@ export class GameUI {
       el.addEventListener('keydown', (e) => e.stopPropagation());
     }
     for (const el of document.querySelectorAll<HTMLInputElement>('[data-dmgnum]')) el.addEventListener('change', () => this.onDamageNumbers?.(el.checked));
+    for (const el of document.querySelectorAll<HTMLInputElement>('[data-vibrate]')) el.addEventListener('change', () => this.onVibration?.(el.checked));
     for (const el of document.querySelectorAll<HTMLInputElement>('[data-meleeauto]')) el.addEventListener('change', () => this.onMeleeAuto?.(el.checked));
     for (const group of document.querySelectorAll('.difficulty-group')) {
       for (const [id, d] of Object.entries(DIFFICULTIES)) {
@@ -171,13 +173,14 @@ export class GameUI {
   }
 
   /** 난이도 버튼 · 설명 · 흔들림 · 데미지 숫자 표시 동기화 */
-  setGameSettings(st: { difficulty: DifficultyId; shake: number; damageNumbers: boolean; meleeAutoTarget?: boolean }): void {
+  setGameSettings(st: { difficulty: DifficultyId; shake: number; damageNumbers: boolean; meleeAutoTarget?: boolean; vibration?: boolean }): void {
     for (const b of this.difficultyButtons) b.setAttribute('aria-pressed', String(b.dataset.difficulty === st.difficulty));
 
     for (const el of document.querySelectorAll<HTMLElement>('[data-diffnote]')) el.textContent = DIFFICULTIES[st.difficulty].desc + (st.difficulty !== 'normal' ? ' · 최고 기록은 난이도별로 따로 저장' : '');
     for (const el of document.querySelectorAll<HTMLInputElement>('[data-shake]')) el.value = String(Math.round(st.shake * 100));
     for (const el of document.querySelectorAll<HTMLInputElement>('[data-dmgnum]')) el.checked = st.damageNumbers;
     for (const el of document.querySelectorAll<HTMLInputElement>('[data-meleeauto]')) el.checked = st.meleeAutoTarget !== false;
+    for (const el of document.querySelectorAll<HTMLInputElement>('[data-vibrate]')) el.checked = st.vibration !== false;
   }
 
   /** 소리 설정 화면 값 동기화 (시작 · 일시정지 화면 양쪽) */

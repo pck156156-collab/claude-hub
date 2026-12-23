@@ -47,6 +47,7 @@ import { RecordResult, RecordSet, Records } from './Records';
 import { InputManager } from './InputManager';
 import { TouchInput } from './TouchInput';
 import { resolveTouch } from './Platform';
+import { haptic, setHapticsEnabled, setWebHaptics } from './Haptics';
 
 /** levelup: 보상 선택 중 (강화 · 총기 · 근접 무기; 게임 로직 정지, 렌더 · UI 입력만 유지). gameover 가 항상 우선 */
 type State = 'start' | 'playing' | 'paused' | 'levelup' | 'gameover' | 'error';
@@ -178,6 +179,8 @@ export class Game {
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.touchMode = resolveTouch(this.settings.controls);
+    setWebHaptics(this.touchMode);
+    setHapticsEnabled(this.settings.vibration);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -463,6 +466,7 @@ export class Game {
   private enterLevelUp(): void {
     this.state = 'levelup';
     this.audio.levelUp();
+    haptic('levelup');
     this.input.reset();
     this.weapon.releaseTrigger();
     this.accumulator = 0;
@@ -712,6 +716,7 @@ export class Game {
   /** 조작 방식(자동 · 터치 · 키보드마우스) 적용: 화면 구성 · 커서 · 해상도 상한 */
   applyControlMode(): void {
     this.touchMode = resolveTouch(this.settings.controls);
+    setWebHaptics(this.touchMode);
     this.touch.setEnabled(this.touchMode);
     this.touch.setVisible(this.touchMode && this.state === 'playing');
     document.getElementById('app')?.classList.toggle('touch', this.touchMode);
@@ -929,6 +934,7 @@ export class Game {
       if (final) this.finalBossId = boss.id;
       this.ui.showAlert(boss.stats.name, final ? `WAVE ${wave} · 최종 보스 — 처치하면 승리` : index > 1 ? `WAVE ${wave} · 강화 보스 (${index}번째)` : `WAVE ${wave} · 보스 등장`, 'boss');
       this.audio.bossAppear();
+      haptic('boss');
       this.effects.dustBurst(boss.position, 3);
       this.gameCamera.shake(0.25);
     };
@@ -944,12 +950,14 @@ export class Game {
       this.ui.hurt();
       this.model.flashHurt();
       this.audio.hurt();
+      haptic('hurt');
     };
     this.player.onDeath = () => {
       this.state = 'gameover';
       this.input.reset();
       this.weapon.releaseTrigger();
       this.model.setDead(true);
+      haptic('death');
       this.gameOverDelay = 1.3;
       // 결과 확정 (시간은 이 순간 멈춤) + 최고 기록 저장
       const run: RecordSet = { time: this.waves.time, wave: this.waves.wave, kills: this.zombies.kills, level: this.experience.levels.level };
@@ -1018,6 +1026,7 @@ export class Game {
     this.ui.onDifficulty = (id) => { if (this.state === 'playing' || this.state === 'levelup') return; this.settings.difficulty = id; save(); this.refreshMenu(); };
     this.ui.onShake = (v) => { this.settings.shake = v; this.gameCamera.shakeScale = v; save(); };
     this.ui.onMeleeAuto = (on) => { this.settings.meleeAutoTarget = on; save(); };
+    this.ui.onVibration = (on) => { this.settings.vibration = on; setHapticsEnabled(on); save(); };
     this.ui.onDamageNumbers = (on) => { this.settings.damageNumbers = on; if (!on) this.damageNumbers.clear(); save(); };
     this.gameCamera.shakeScale = this.settings.shake;
     this.ui.setGameSettings(this.settings);
@@ -1293,6 +1302,7 @@ export class Game {
       case 'explode':
         this.effects.explosion(z.position, z.stats.explode?.radius ?? 4);
         this.audio.explosion();
+        if (near > 0.35) haptic('explosion');
         this.gameCamera.shake(0.4 * near);
         break;
       case 'slam':

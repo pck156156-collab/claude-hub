@@ -1,6 +1,7 @@
 import './style.css';
 import WebGL from 'three/examples/jsm/capabilities/WebGL.js';
 import { Game } from './core/Game';
+import { initNativeApp, isNativeApp } from './native/NativeApp';
 
 function showFatal(text: string): void {
   const screen = document.getElementById('screen-error');
@@ -21,7 +22,8 @@ document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: fals
 for (const el of document.querySelectorAll<HTMLElement>('[data-version]')) el.textContent = `v${__APP_VERSION__}`;
 
 // PWA: 배포 빌드에서만 서비스 워커 등록 (오프라인 실행 · 홈 화면 설치). 단일 HTML 빌드 · 파일 직접 열기 · 개발 서버는 제외
-if (import.meta.env.PROD && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol) && document.querySelector('link[rel="manifest"]')) {
+// Android 앱은 파일이 앱 안에 들어 있으므로 서비스 워커가 필요 없다
+if (import.meta.env.PROD && !isNativeApp() && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol) && document.querySelector('link[rel="manifest"]')) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('서비스 워커 등록 실패 (온라인 실행에는 영향 없음):', err));
   });
@@ -33,6 +35,7 @@ if (!WebGL.isWebGL2Available()) {
   try {
     const game = new Game(canvas);
     game.start();
+    initNativeApp(game);
     // 테스트 · 디버그용 접근
     (window as unknown as { __game: Game }).__game = game;
     if (import.meta.hot) import.meta.hot.dispose(() => game.dispose());
