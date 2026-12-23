@@ -79,39 +79,63 @@ export interface SkinRig {
  * 바지 굵기 배율 (1 = 원래 모델). 좀비들(Polyart)보다 다리가 가늘어 보여 바지 부분만 다리 축에서 바깥으로 넓힌다.
  * 허리 위 · 발목 쪽은 점점 줄여 셔츠 · 신발과 이어지게 한다.
  */
-export const PANTS_BULK: number = 1.35;
+export const PANTS_BULK: number = 1.3;
 
 /** 바지 정점(regions === 2)을 가까운 다리의 축(엉덩이 관절 → 발목)에서 바깥으로 넓힌다 (휴식 자세 기준) */
 function thickenPants(g: THREE.BufferGeometry, mesh: THREE.SkinnedMesh, regions: ArrayLike<number>, rig: SkinRig, k: number): void {
   const src = g.getAttribute('position') as THREE.BufferAttribute;
   const pos = new THREE.BufferAttribute(new Float32Array(src.array as ArrayLike<number>), 3);
   const sk = mesh.skeleton;
-  const m = new THREE.Matrix4();
+  const m = new THREE.Matrix4(), bindInv = new THREE.Matrix4().copy(mesh.bindMatrix).invert();
   const at = (name: string) => {
     const i = sk.bones.findIndex((b) => b.name === name);
     if (i < 0) return null;
-    m.copy(sk.boneInverses[i]).invert().premultiply(mesh.bindMatrixInverse);
+    m.copy(sk.boneInverses[i]).invert().premultiply(bindInv);
     return new THREE.Vector3().setFromMatrixPosition(m);
   };
   const legs = rig.leg.map(([up, , foot]) => ({ hip: at(up), ankle: at(foot) }));
-  if (legs.some((l) => !l.hip || !l.ankle)) return;
-  const v = new THREE.Vector3(), d = new THREE.Vector3(), a = new THREE.Vector3(), r = new THREE.Vector3();
+  const neck = at('Neck') ?? at(rig.head);
+  if (legs.some((l) => !l.hip || !l.ankle) || !neck) return;
+  // 골반 축: 두 엉덩이 관절 가운데에서 목 쪽 (메시 공간 축과 무관)
+  const hipC = new THREE.Vector3().addVectors(legs[0].hip!, legs[1].hip!).multiplyScalar(0.5);
+  const up = new THREE.Vector3().subVectors(neck, hipC);
+  const torsoLen = up.length();
+  up.divideScalar(torsoLen);
+  // 상의 아랫단 높이 (골반 기준): 바지와 맞닿는 곳
+  let hem = Infinity;
+  const v = new THREE.Vector3(), d = new THREE.Vector3(), a = new THREE.Vector3(), r = new THREE.Vector3(), ax = new THREE.Vector3(), P = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) if (regions[i] === 1) { v.fromBufferAttribute(pos, i); const h = v.sub(hipC).dot(up); if (h < hem && h > -0.3 * torsoLen) hem = h; }
   const sstep = (e0: number, e1: number, x: number) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
   for (let i = 0; i < pos.count; i++) {
-    if (regions[i] !== 2) continue;
+    const reg = regions[i];
+    if (reg !== 1 && reg !== 2) continue;
     v.fromBufferAttribute(pos, i);
-    // 가까운 다리 (엉덩이 관절의 좌우 위치로)
+    const h = r.subVectors(v, hipC).dot(up);
+    P.copy(hipC).addScaledVector(up, h); // 골반 · 몸통 세로축 위 같은 높이 점
+    if (reg === 1) {
+      // 상의: 아랫단은 바지 허리와 같은 굵기, 가슴 쪽으로 갈수록 원래대로 (팔은 제외: 몸통 축에서 먼 정점)
+      const f = 1 + (k - 1) * 0.9 * (1 - sstep(hem, hem + 0.45 * torsoLen, h));
+      if (f === 1) continue;
+      r.subVectors(v, P);
+      if (r.length() > 0.42 * torsoLen) continue;
+      v.copy(P).add(r.multiplyScalar(f));
+      pos.setXYZ(i, v.x, v.y, v.z);
+      continue;
+    }
+    // 바지: 허리 · 엉덩이는 골반 축 기준, 허벅지부터는 각 다리 축 기준으로 자연스럽게 넘어감
     const L = Math.abs(v.x - legs[0].hip!.x) <= Math.abs(v.x - legs[1].hip!.x) ? legs[0] : legs[1];
     d.subVectors(L.ankle!, L.hip!);
     const len = d.length();
     d.divideScalar(len);
     const t = r.subVectors(v, L.hip!).dot(d) / len;
     a.copy(L.hip!).addScaledVector(d, Math.min(1, Math.max(0, t)) * len);
-    r.subVectors(v, a);
-    r.addScaledVector(d, -r.dot(d)); // 축에 수직인 성분만
-    const f = 1 + (k - 1) * sstep(-0.22, 0.06, t) * (1 - 0.55 * sstep(0.82, 1.0, t));
-    // 축 위 위치 (관절 범위 밖이면 넘은 만큼 그대로) + 넓힌 수직 성분
-    v.copy(a).addScaledVector(d, (t - Math.min(1, Math.max(0, t))) * len).add(r.multiplyScalar(f));
+    const s = sstep(0.0, 0.3, t); // 0 = 골반 축, 1 = 다리 축
+    ax.copy(P).lerp(a, s);
+    const dir = r.copy(up).lerp(d, s).normalize();
+    const rad = new THREE.Vector3().subVectors(v, ax);
+    rad.addScaledVector(dir, -rad.dot(dir));
+    const f = 1 + (k - 1) * (1 - 0.45 * sstep(0.8, 1.0, t)) * (0.9 + 0.1 * s);
+    v.sub(rad).add(rad.multiplyScalar(f));
     pos.setXYZ(i, v.x, v.y, v.z);
   }
   g.setAttribute('position', pos);

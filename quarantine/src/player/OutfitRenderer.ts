@@ -382,7 +382,7 @@ export class OutfitRenderer {
           if (ki < 0 || !lower) continue;
           const knee = this.bonePos[ki];
           const r = this.legRadius(ki) * (look.bulk ?? 1);
-          out.push(this.onBone(new THREE.Mesh(pad, this.mat(look.kneepads)), lower, new THREE.Vector3(knee.x, knee.y - r * 0.6, knee.z + r * 0.92), new THREE.Euler(Math.PI / 2, 0, 0), new THREE.Vector3(r * 0.75, r * 0.4, r * 0.95)));
+          out.push(this.onBone(new THREE.Mesh(pad, this.mat(look.kneepads)), lower, new THREE.Vector3(knee.x, knee.y - r * 0.6, knee.z - r * 0.92), new THREE.Euler(-Math.PI / 2, 0, 0), new THREE.Vector3(r * 0.75, r * 0.4, r * 0.95)));
         }
         return out;
       }
@@ -402,9 +402,7 @@ export class OutfitRenderer {
       out.push(this.onBone(new THREE.Mesh(this.geo(new THREE.BoxGeometry(w, h, d)), mat), torso, new THREE.Vector3(x, y, z)));
     const cyl = (r: number, h: number, x: number, y: number, z: number, rot: THREE.Euler, mat = a, seg = 10) =>
       out.push(this.onBone(new THREE.Mesh(this.geo(new THREE.CylinderGeometry(r, r, h, seg)), mat), torso, new THREE.Vector3(x, y, z), rot));
-    // 어깨끈 (앞에서 보이는 두 줄)
-    const strapH = (this.neckY - this.waistY) * 0.75;
-    for (const sx of [-1, 1]) box(W * 0.07, strapH, W * 0.03, cx + sx * W * 0.2, midY + strapH * 0.12, T.max.z + W * 0.02, a);
+    // 어깨끈은 없음: 몸에 붙지 않고 떠 보여서 뺐다 (사용자 요청)
     switch (look.kind) {
       case 'daypack': {
         const d = W * 0.32;

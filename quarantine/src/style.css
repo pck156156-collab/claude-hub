@@ -1013,3 +1013,6 @@ body.touch .map-card, body.touch .mode-card { min-height: 56px; }
 }
 @media (max-width: 420px) { .eq-list { grid-template-columns: 1fr; } .eq-slots { grid-template-columns: repeat(4, minmax(0, 1fr)); } .eq-slot span { font-size: 11px; } }
 .at-equip .eq-tab .tab-h { padding-right: 110px; }
+/* 장비 화면: 캐릭터가 잘 보이도록 검은 그라데이션 · 주사선을 걷어냄 (왼쪽 메뉴 목록만 불투명 배경) */
+.at-equip .start-grade { display: none; }
+.at-equip .menu-nav { background: rgba(10, 11, 12, 0.9); }
