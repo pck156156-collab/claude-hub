@@ -74,6 +74,49 @@ export interface SkinRig {
 }
 
 /** Quaternius Animated Men (정점 색 · 손가락 한 덩어리 · IK 발) */
+/**
+ * 바지 굵기 배율 (1 = 원래 모델). 좀비들(Polyart)보다 다리가 가늘어 보여 바지 부분만 다리 축에서 바깥으로 넓힌다.
+ * 허리 위 · 발목 쪽은 점점 줄여 셔츠 · 신발과 이어지게 한다.
+ */
+export const PANTS_BULK: number = 1.35;
+
+/** 바지 정점(regions === 2)을 가까운 다리의 축(엉덩이 관절 → 발목)에서 바깥으로 넓힌다 (휴식 자세 기준) */
+function thickenPants(g: THREE.BufferGeometry, mesh: THREE.SkinnedMesh, regions: ArrayLike<number>, rig: SkinRig, k: number): void {
+  const src = g.getAttribute('position') as THREE.BufferAttribute;
+  const pos = new THREE.BufferAttribute(new Float32Array(src.array as ArrayLike<number>), 3);
+  const sk = mesh.skeleton;
+  const m = new THREE.Matrix4();
+  const at = (name: string) => {
+    const i = sk.bones.findIndex((b) => b.name === name);
+    if (i < 0) return null;
+    m.copy(sk.boneInverses[i]).invert().premultiply(mesh.bindMatrixInverse);
+    return new THREE.Vector3().setFromMatrixPosition(m);
+  };
+  const legs = rig.leg.map(([up, , foot]) => ({ hip: at(up), ankle: at(foot) }));
+  if (legs.some((l) => !l.hip || !l.ankle)) return;
+  const v = new THREE.Vector3(), d = new THREE.Vector3(), a = new THREE.Vector3(), r = new THREE.Vector3();
+  const sstep = (e0: number, e1: number, x: number) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+  for (let i = 0; i < pos.count; i++) {
+    if (regions[i] !== 2) continue;
+    v.fromBufferAttribute(pos, i);
+    // 가까운 다리 (엉덩이 관절의 좌우 위치로)
+    const L = Math.abs(v.x - legs[0].hip!.x) <= Math.abs(v.x - legs[1].hip!.x) ? legs[0] : legs[1];
+    d.subVectors(L.ankle!, L.hip!);
+    const len = d.length();
+    d.divideScalar(len);
+    const t = r.subVectors(v, L.hip!).dot(d) / len;
+    a.copy(L.hip!).addScaledVector(d, Math.min(1, Math.max(0, t)) * len);
+    r.subVectors(v, a);
+    r.addScaledVector(d, -r.dot(d)); // 축에 수직인 성분만
+    const f = 1 + (k - 1) * sstep(-0.22, 0.06, t) * (1 - 0.55 * sstep(0.82, 1.0, t));
+    // 축 위 위치 (관절 범위 밖이면 넘은 만큼 그대로) + 넓힌 수직 성분
+    v.copy(a).addScaledVector(d, (t - Math.min(1, Math.max(0, t))) * len).add(r.multiplyScalar(f));
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.setAttribute('position', pos);
+  g.computeBoundingBox();
+}
+
 export const MEN_SKIN: SkinRig = {
   root: 'Body', torso: 'Torso', head: 'Head',
   arm: [['UpperArmL', 'LowerArmL', 'PalmL'], ['UpperArmR', 'LowerArmR', 'PalmR']],
@@ -275,6 +318,7 @@ export class PlayerSkin {
       else { col[i * 3] = tpl.fixed[i * 3]; col[i * 3 + 1] = tpl.fixed[i * 3 + 1]; col[i * 3 + 2] = tpl.fixed[i * 3 + 2]; }
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    if (PANTS_BULK !== 1) thickenPants(g, mesh, tpl.regions, B, PANTS_BULK);
     g.boundingSphere = src.boundingSphere?.clone() ?? null;
     this.geometries.push(g);
     mesh.geometry = g;
