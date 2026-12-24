@@ -264,6 +264,8 @@ const _g1 = new THREE.Vector3();
 const _g2 = new THREE.Vector3();
 const _g3 = new THREE.Vector3();
 const _q2 = new THREE.Quaternion();
+const _yawQ = new THREE.Quaternion();
+const DEG = Math.PI / 180;
 const _m2 = new THREE.Matrix4();
 const _Y = new THREE.Vector3(0, 1, 0);
 
@@ -317,6 +319,11 @@ export class PlayerSkin {
   private raiseT = 0;
   private movedT = 0;
   private phase = 0;
+  /** 옆 · 대각선 이동 때 골반 · 다리를 이동 방향으로 돌린 각 (라디안, + 왼쪽). 상체는 반대로 돌려 조준 방향 유지 */
+  private hipYaw = 0;
+  /** 옆으로 갈 때 다리를 앞쪽(앞 대각선 달리기)으로 쓸지 뒤쪽(뒤 대각선)으로 쓸지 */
+  private hipBack = false;
+  private abdomen: THREE.Object3D | null = null;
   private turnT = 0;
   private turnAcc = 0;
   private turnDir = 0;
@@ -392,6 +399,8 @@ export class PlayerSkin {
     this.root = get(B.root);
     this.torso = get(B.torso);
     this.head = get(B.head);
+    // 몸통 가운데 뼈 (있으면 골반 비틀림을 배 · 가슴에 나눠 받음)
+    this.abdomen = this.torso.parent && this.torso.parent !== this.root ? this.torso.parent : null;
 
     // 크기: 키를 맞춘다 (좀비와 같은 기준). 다리 비율은 리그와 달라 하체 관절을 비율대로 줄여 따라감
     this.holder.updateMatrixWorld(true);
@@ -595,7 +604,21 @@ export class PlayerSkin {
     const k = 1 - Math.exp(-10 * a.dt);
     const moving = a.speed > 0.6;
     const firing = a.aim > 0.5;
-    const ang = Math.atan2(a.lateral, a.forward); // 0 앞, + 왼쪽
+    const ang0 = Math.atan2(a.lateral, a.forward); // 0 앞, + 왼쪽
+    // 골반 비틀기: 옆으로 갈 때 다리는 앞(또는 뒤) 대각선으로 달리고 상체만 조준 방향을 본다.
+    // 옆 달리기 동작(다리를 꼬며 옆으로 뜀)보다 자연스럽다. 앞 · 뒤 경계(약 90°)는 겹치게 두어 왔다 갔다 하지 않음
+    let wantYaw = 0;
+    if (a.speed > 0.6 && !a.dead) {
+      const aa = Math.abs(ang0);
+      if (this.hipBack ? aa < 75 * DEG : aa > 105 * DEG) this.hipBack = !this.hipBack;
+      const side = Math.sign(ang0) || 1;
+      // 앞쪽: 앞에서 옆까지 0 → 60°, 뒤쪽: 뒤에서 옆까지 0 → -60° (골반이 반대로 돌아 뒤 대각선)
+      wantYaw = this.hipBack
+        ? -side * (Math.PI - Math.max(aa, Math.PI / 2)) * (2 / 3)
+        : side * Math.min(aa, Math.PI / 2) * (2 / 3);
+    }
+    this.hipYaw += (wantYaw - this.hipYaw) * (1 - Math.exp(-9 * a.dt));
+    const ang = ang0 - this.hipYaw;
     this.legW += ((a.dead ? 0 : 1) - this.legW) * k;
     this.upW += ((a.dead ? 0 : 1 - a.override) - this.upW) * (1 - Math.exp(-14 * a.dt));
     const legT = new Map<string, number>();
@@ -683,6 +706,14 @@ export class PlayerSkin {
     _a.copy(this.root.position);
     this.root.position.copy(this.procBodyP).lerp(_a, this.legW);
     this.model.updateMatrixWorld(true);
+    // 골반 비틀기 적용: 몸 전체를 돌린 뒤 배 · 가슴을 반씩 되돌려 상체는 조준 방향 그대로
+    const hy = this.hipYaw * this.legW;
+    if (Math.abs(hy) > 1e-3) {
+      this.root.getWorldQuaternion(_q2);
+      setWorld(this.root, _q2.premultiply(_yawQ.setFromAxisAngle(_Y, hy)), null);
+      const parts = this.abdomen ? [this.abdomen, this.torso] : [this.torso];
+      for (const o of parts) { o.getWorldQuaternion(_q2); setWorld(o, _q2.premultiply(_yawQ.setFromAxisAngle(_Y, -hy / parts.length)), null); }
+    }
     // 동작 다리: 발(IK 뼈)을 정강이 끝에 놓고, 낮은 발이 땅에 닿게 몸 높이 보정
     if (this.legW > 1e-3) {
       const hy = this.holder.matrixWorld.elements[13];
