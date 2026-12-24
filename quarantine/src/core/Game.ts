@@ -1452,14 +1452,17 @@ export class Game {
     const p = this.player;
     const pos = p.interpolatedPosition(alpha, this.renderPos);
     const yaw = p.interpolatedYaw(alpha);
-    const aiming = this.controller.fire || this.time - this.lastShotTime < 1.2;
     const w = this.weapons;
     const m = this.melee;
+    // 메뉴(타이틀 · 상점 · 장비 관리)에서는 판에서 쓰던 무기 · 조준 · 재장전 상태와 상관없이
+    // 첫 번째 총(소총)을 내려 든 기본 자세로 보여 준다
+    const menu = this.state === 'start';
+    const aiming = !menu && (this.controller.fire || this.time - this.lastShotTime < 1.2);
     this.model.update(dt, {
       position: pos, aimYaw: yaw, velocity: p.velocity, aiming,
-      reloading: this.weapon.reloading, reloadProgress: this.weapon.reloadProgress,
-      gunId: w.currentId, switchFrom: w.switchFrom, switchProgress: w.switchProgress,
-      meleeId: w.meleeId, meleeProgress: m.progress, swingId: m.swingId,
+      reloading: !menu && this.weapon.reloading, reloadProgress: menu ? 0 : this.weapon.reloadProgress,
+      gunId: menu ? w.slots[0] : w.currentId, switchFrom: w.switchFrom, switchProgress: menu ? -1 : w.switchProgress,
+      meleeId: w.meleeId, meleeProgress: menu ? -1 : m.progress, swingId: m.swingId,
       swingHitFraction: m.swingDuration > 0 ? m.swingHitTime / m.swingDuration : 0.35,
     });
 
