@@ -221,7 +221,7 @@ const GRIP_FRAME = {
   left: [new THREE.Vector3(-0.75, 0, 0.66).normalize(), new THREE.Vector3(0, 1, 0)],
   leftPistol: [new THREE.Vector3(-0.2, 0.1, 1).normalize(), new THREE.Vector3(-1, 0, 0)],
 } as const;
-/** 근접 무기를 쥔 왼손의 손바닥 방향 부호 (무기 축 × 손끝) */
+/** 근접 무기를 쥔 손의 손바닥 방향 부호 (왼손 기준, 무기 축 × 손끝; 오른손은 반대) */
 const MELEE_PALM_SIDE = 1;
 /** 엄지 굽힘 (rad) */
 const THUMB_CURL = 0.7;
@@ -540,7 +540,7 @@ export class PlayerSkin {
     // 팔 · 손: 손바닥 가운데가 손잡이에 오도록 손목 목표를 옮기고, 손을 총 방향에 맞춰 손가락을 감는다
     for (let i = 0; i < 2; i++) {
       const H = this.hands[i];
-      const melee = i === 0 && p.meleeW > 0.001;
+      const melee = i === 1 && p.meleeW > 0.001;
       const w = melee ? p.meleeW : p.gripW[i];
       const fr = i === 1 ? GRIP_FRAME.right : p.pistol ? GRIP_FRAME.leftPistol : GRIP_FRAME.left;
       const f1 = _g1.copy(fr[0]).applyQuaternion(p.gunQ);
@@ -553,7 +553,7 @@ export class PlayerSkin {
         f1.addScaledVector(d, -f1.dot(d));
         if (f1.lengthSq() < 1e-6) f1.set(0, 0, 1).addScaledVector(d, -d.z);
         f1.normalize();
-        n1.crossVectors(d, f1).multiplyScalar(MELEE_PALM_SIDE);
+        n1.crossVectors(d, f1).multiplyScalar(-MELEE_PALM_SIDE);
       }
       n1.addScaledVector(f1, -n1.dot(f1)).normalize();
       _t.copy(p.hand[i]).addScaledVector(n1, -0.03 * w).addScaledVector(f1, -H.palmLen * 0.55 * w);
