@@ -651,6 +651,54 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await ctx.close();
   }
 
+  // ══ S20. 한 판 하다가(실제 키 입력: 옆 · 뒤 이동 + 다른 방향 조준 사격 / 달리기 / 권총 재장전 / 근접 후 사망) 메뉴 · 상점으로 오면
+  //        배경 캐릭터의 모든 뼈 회전이 처음 메뉴와 같아야 함 (옆걸음 중 · 몸이 돌아간 채 굳으면 실패)
+  {
+    const bones = () => window.__game.model.root ? (() => { const o = {}; window.__game.model.root.traverse((n) => { if (n.isBone) o[n.name] = n.quaternion.toArray(); }); return o; })() : {};
+    const maxAng = ([a, c]) => { let m = 0, w = ''; for (const k in a) { if (!c[k]) continue; const d = Math.abs(a[k][0] * c[k][0] + a[k][1] * c[k][1] + a[k][2] * c[k][2] + a[k][3] * c[k][3]); const g = 2 * Math.acos(Math.min(1, d)) * 57.2958; if (g > m) { m = g; w = k; } } return [+m.toFixed(2), w, Object.keys(a).length]; };
+    const res = {};
+    let errsAll = [];
+    for (const sc of ['strafe-fire-pause', 'run-fire-die-shop', 'strafe-pistol-reload-pause', 'strafe-melee-die-menu']) {
+      const { ctx, p, errs } = await open(b, fileUrl, { viewport: { width: 412, height: 860 } });
+      await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+      await p.evaluate(() => window.__game.ui.showTab('shop'));
+      await wait(300);
+      const fresh = await p.evaluate(bones);
+      await p.evaluate(() => window.__game.ui.showTab('play'));
+      await p.click('#btn-start');
+      await wait(800);
+      await p.evaluate(() => { window.__game.zombies.spawningEnabled = false; });
+      const keys = sc.startsWith('strafe') ? ['KeyA', 'KeyS'] : ['KeyW'];
+      for (const k of keys) await p.keyboard.down(k);
+      await p.mouse.move(380, 200);
+      if (sc.includes('fire')) await p.mouse.down();
+      if (sc.includes('pistol')) await p.keyboard.press('Digit2');
+      await wait(1500);
+      if (sc.includes('reload')) { await p.keyboard.press('KeyR'); await wait(250); }
+      if (sc.includes('melee')) { await p.keyboard.press('KeyF'); await wait(120); }
+      if (sc.includes('die')) {
+        await p.evaluate(() => { const g = window.__game; g.player.invulnerable = 0; g.player.receiveAttack({ damage: 1e6, point: g.player.position.clone(), direction: g.player.position.clone().set(1, 0, 0), sourceId: 't', attackId: 1 }); });
+        for (const k of keys) await p.keyboard.up(k); await p.mouse.up();
+        await p.waitForFunction(() => !document.getElementById('screen-gameover').hidden, null, { timeout: 20000 });
+        await p.click(sc.endsWith('shop') ? '#btn-go-shop' : '#btn-menu');
+      } else {
+        await p.keyboard.press('Escape');
+        for (const k of keys) await p.keyboard.up(k); await p.mouse.up();
+        await wait(250);
+        await p.click('#btn-menu-pause');
+      }
+      await wait(300);
+      await p.evaluate(() => window.__game.ui.showTab('shop'));
+      await wait(600);
+      res[sc] = maxAng([fresh, await p.evaluate(bones)]);
+      errsAll.push(...errs);
+      await ctx.close();
+    }
+    rec('S20', '한 판(실제 이동 · 조준 · 사격 · 재장전 · 근접 · 사망) 뒤 메뉴 · 상점 배경 캐릭터: 모든 뼈 회전이 처음 메뉴와 같음 (최대 차이 1° 이하)',
+      Object.values(res).every((r) => r[0] <= 1 && r[2] > 20) && errsAll.length === 0, `${JSON.stringify(res)} · 오류 ${errsAll.length}`);
+    allErrors.push(...errsAll);
+  }
+
   // ══ S11. 주인공 사망 래그돌: 맞은 방향으로 쓰러져 바닥에 눕고, 총은 손과 함께, 다시 시작하면 선 자세로
   {
     const { ctx, p, errs } = await open(b, fileUrl);
@@ -700,11 +748,61 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       g.startRun(); step(0.2);
       return { handled, holder, spawn, anims, rag, head: +head.toFixed(2), after: g.zombieModels.count };
     });
-    rec('S12', '보스 모델: 텍스처 모델 · 등장 포효 · 패턴별 동작(휘두르기 · 지면 강타 · 돌진 준비) · 사망 시 래그돌로 바닥에 누움 · 다시 시작 후 정리',
-      r.handled && r.holder && r.spawn === 'BossScream' && r.anims.melee === 'BossSwipe' && r.anims.slam === 'BossScream' && r.anims.chargePrep === 'BossGrab' && r.rag && r.head >= 0 && r.head < 0.9 && r.after === 0 && errs.length === 0,
+    rec('S12', '보스 모델: 텍스처 모델 · 등장 포효 · 패턴별 동작(새 할퀴기 · 지면 강타 · 돌진 준비) · 사망 시 래그돌로 바닥에 누움 · 다시 시작 후 정리',
+      r.handled && r.holder && r.spawn === 'BossScream' && r.anims.melee === 'BossSwipeHF' && r.anims.slam === 'BossScream' && r.anims.chargePrep === 'BossGrab' && r.rag && r.head >= 0 && r.head < 0.9 && r.after === 0 && errs.length === 0,
       `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();
+  }
+
+  // ══ S21. 보스 새 할퀴기(Mutant Swiping): 근접 패턴에서만 사용 · 왼손이 가장 앞으로 뻗는 순간 ≈ 공격 판정 순간 ·
+  //        제자리(엉덩이가 앞으로 나가지 않음) · 일반 좀비 공격은 예전 동작 · ?bossswipe=old 는 예전 동작
+  {
+    const probe = async (url) => {
+      const { ctx, p, errs } = await open(b, url);
+      await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+      const r = await p.evaluate(() => {
+        const g = window.__game; g.startRun(); g.stop(); g.zombies.spawningEnabled = false;
+        const P = g.player.position; const V = P.constructor;
+        const z = g.zombies.spawnKind('boss', P.x, P.z + 2.5);
+        const step = (n) => { for (let i = 0; i < n; i++) { g.advance(1 / 60, false); g.player.health = 1e9; } };
+        const inst = () => g.zombieModels.live.get(z.id);
+        step(200); // 등장 끝
+        z.state = 'chase'; z.stateTime = 9;
+        z.setSpecial('melee'); z.hitDone = false;
+        let hitT = -1, peakT = -1, peak = -1e9, name = '', hip0 = null, hipMax = 0;
+        for (let i = 0; i < 150; i++) {
+          step(1);
+          const t = (i + 1) / 60;
+          const I = inst(); if (!I) break;
+          if (i === 2) name = I.curName;
+          if (z.special !== 'melee') break;
+          if (hitT < 0 && z.hitDone) hitT = t;
+          I.holder.updateMatrixWorld(true);
+          const hand = I.holder.getObjectByName('LeftHand').getWorldPosition(new V());
+          const hip = I.holder.getObjectByName('Hips').getWorldPosition(new V());
+          const dir = new V().subVectors(P, z.position).setY(0).normalize();
+          const reach = new V().subVectors(hand, z.position).setY(0).dot(dir);
+          if (I.curName === name && reach > peak) { peak = reach; peakT = t; }
+          const hz = new V().subVectors(hip, z.position).setY(0);
+          if (!hip0) hip0 = hz.clone(); else hipMax = Math.max(hipMax, hz.distanceTo(hip0));
+        }
+        // 일반 좀비 공격 동작
+        const w = g.zombies.spawnKind('walker', P.x + 1.2, P.z);
+        step(90); w.state = 'attack'; w.stateTime = 0; step(3);
+        const wName = g.zombieModels.live.get(w.id)?.curName;
+        return { name, hitT: +hitT.toFixed(3), peakT: +peakT.toFixed(3), peak: +peak.toFixed(2), hipMax: +hipMax.toFixed(3), wName };
+      });
+      await ctx.close();
+      return { r, errs };
+    };
+    const A = await probe(fileUrl);
+    const B = await probe(fileUrl + '?bossswipe=old');
+    rec('S21', '보스 새 할퀴기: 근접 패턴만 새 동작 · 왼손이 가장 앞으로 뻗는 순간과 공격 판정 차이 0.12초 이내 · 제자리 · 일반 좀비는 예전 동작 · ?bossswipe=old 는 예전 동작',
+      A.r.name === 'BossSwipeHF' && A.r.hitT > 0 && Math.abs(A.r.peakT - A.r.hitT) <= 0.12 && A.r.hipMax < 0.35 && A.r.wName === 'BossSwipe' &&
+      B.r.name === 'BossSwipe' && A.errs.length === 0 && B.errs.length === 0,
+      `새 ${JSON.stringify(A.r)} · 예전 ${JSON.stringify(B.r)} · 오류 ${A.errs.length + B.errs.length}`);
+    allErrors.push(...A.errs, ...B.errs);
   }
 
   // ══ S9. PWA (배포 서버): 매니페스트 · 아이콘 · 서비스 워커 · 오프라인 재실행

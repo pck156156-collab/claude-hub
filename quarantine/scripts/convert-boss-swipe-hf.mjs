@@ -1,0 +1,93 @@
+// 보스 추가 공격 동작(시험): Mixamo 'Mutant Swiping'(FBX, 파일 이름 boss_swipe.fbx) → 보스 모델 뼈대 → BossSwipeHF
+// 기존 보스 동작 6개(boss-anims.glb)와 일반 좀비에는 손대지 않는다. 엉덩이의 앞뒤 · 좌우 이동은 없앤다 (제자리, 위치는 게임이 정함)
+// 사용: node scripts/convert-boss-swipe-hf.mjs <프로젝트 루트> <FBX 폴더> <boss.glb> <출력 GLB>
+// 원본 FBX 는 저장소에 넣지 않는다 (Mixamo 약관: 원본 재배포 금지). 옮긴 동작 데이터만 쓴다
+const [root, dir, bossGlb, out] = process.argv.slice(2);
+import { readFileSync, writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+globalThis.self = globalThis;
+globalThis.FileReader = class { readAsArrayBuffer(b) { b.arrayBuffer().then((r) => { this.result = r; this.onloadend?.(); }); } };
+const T = await import(pathToFileURL(root + '/node_modules/three/build/three.module.js').href);
+const { GLTFLoader } = await import(pathToFileURL(root + '/node_modules/three/examples/jsm/loaders/GLTFLoader.js').href);
+const { FBXLoader } = await import(pathToFileURL(root + '/node_modules/three/examples/jsm/loaders/FBXLoader.js').href);
+const { GLTFExporter } = await import(pathToFileURL(root + '/node_modules/three/examples/jsm/exporters/GLTFExporter.js').href);
+console.warn = () => {};
+const buf = (f) => { const b = readFileSync(f); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
+
+const BONES = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head',
+  ...['Left', 'Right'].flatMap((s) => ['Shoulder', 'Arm', 'ForeArm', 'Hand', 'UpLeg', 'Leg', 'Foot', 'ToeBase'].map((b) => s + b))];
+/** 게임 이름 ← [원본 파일, 반복 여부] */
+const CLIPS = { BossSwipeHF: ['boss_swipe', false] };
+const FPS = 18;
+
+// GLTFLoader 는 텍스처를 읽으려 하므로 이미지 없이 뼈대만 쓴다
+const boss = await new GLTFLoader().parseAsync(buf(bossGlb), '').catch(async () => null);
+if (!boss) throw new Error('boss.glb 읽기 실패');
+boss.scene.updateMatrixWorld(true);
+const tb = (n) => { const o = boss.scene.getObjectByName(n); if (!o) throw new Error('뼈 없음 ' + n); return o; };
+const rest = new Map();
+for (const m of BONES) { const o = tb(m); rest.set(m, { q: o.getWorldQuaternion(new T.Quaternion()), p: o.getWorldPosition(new T.Vector3()) }); }
+const yAxis = (q) => new T.Vector3(0, 1, 0).applyQuaternion(q);
+const bossHip = rest.get('Hips').p.y;
+const box = new T.Box3().setFromObject(boss.scene);
+const bossH = box.max.y - box.min.y;
+
+const clips = [];
+const report = {};
+for (const [name, [file, loop]] of Object.entries(CLIPS)) {
+  const src = new FBXLoader().parse(buf(`${dir}/${file}.fbx`), '');
+  const clip = src.animations[0];
+  const sb = (n) => src.getObjectByName('mixamorig' + n);
+  src.updateMatrixWorld(true);
+  const restSrc = new Map();
+  for (const m of BONES) { const o = sb(m); restSrc.set(m, { q: o.getWorldQuaternion(new T.Quaternion()), p: o.getWorldPosition(new T.Vector3()) }); }
+  const ratio = bossHip / restSrc.get('Hips').p.y;
+  const off = new Map();
+  for (const m of BONES) off.set(m, new T.Quaternion().setFromUnitVectors(yAxis(rest.get(m).q), yAxis(restSrc.get(m).q)));
+  const mixer = new T.AnimationMixer(src);
+  const act = mixer.clipAction(clip); act.setLoop(T.LoopOnce, 1); act.clampWhenFinished = true; act.play();
+  const t0 = 0, t1 = clip.duration - 1e-4;
+  const hipAt = (t) => { mixer.setTime(t); src.updateMatrixWorld(true); return sb('Hips').getWorldPosition(new T.Vector3()); };
+  const pStart = hipAt(t0), pEnd = hipAt(t1);
+  const n = Math.max(2, Math.round((t1 - t0) * (name === 'BossIdle' ? 12 : FPS)) + 1);
+  const times = new Float32Array(n);
+  const qv = new Map(BONES.map((m) => [m, new Float32Array(n * 4)]));
+  const hipP = new Float32Array(n * 3);
+  const world = new Map();
+  for (let i = 0; i < n; i++) {
+    const t = t0 + ((t1 - t0) * i) / (n - 1);
+    times[i] = t - t0;
+    mixer.setTime(t); src.updateMatrixWorld(true);
+    world.clear();
+    for (const m of BONES) {
+      const qs = sb(m).getWorldQuaternion(new T.Quaternion());
+      const qw = qs.multiply(restSrc.get(m).q.clone().invert()).multiply(off.get(m)).multiply(rest.get(m).q);
+      world.set(m, qw);
+      const par = tb(m).parent;
+      const pq = world.get(par.name) ?? par.getWorldQuaternion(new T.Quaternion());
+      const lq = pq.clone().invert().multiply(qw);
+      qv.get(m).set([lq.x, lq.y, lq.z, lq.w], i * 4);
+    }
+    // 엉덩이 위치: 제자리 (반복 동작은 앞으로 간 거리를 빼고, 한 번 동작은 시작 위치 기준)
+    const hp = sb('Hips').getWorldPosition(new T.Vector3());
+    if (loop) hp.addScaledVector(new T.Vector3().subVectors(pEnd, pStart), -(t - t0) / (t1 - t0));
+    hp.x -= pStart.x - restSrc.get('Hips').p.x; hp.z -= pStart.z - restSrc.get('Hips').p.z;
+    hp.sub(restSrc.get('Hips').p).multiplyScalar(ratio);
+    hp.x = 0; hp.z = 0; // 제자리: 몸통 앞으로 내딛기는 없애고 높이 변화만
+    const w = rest.get('Hips').p.clone().add(hp);
+    tb('Hips').parent.worldToLocal(w);
+    hipP.set([w.x, w.y, w.z], i * 3);
+  }
+  const tracks = [new T.VectorKeyframeTrack('Hips.position', times, hipP)];
+  for (const m of BONES) tracks.push(new T.QuaternionKeyframeTrack(`${m}.quaternion`, times, qv.get(m)));
+  clips.push(new T.AnimationClip(name, times[n - 1], tracks));
+  const dist = Math.hypot(pEnd.x - pStart.x, pEnd.z - pStart.z) * ratio;
+  report[name] = { sec: +(t1 - t0).toFixed(2), speed: +(dist / clip.duration).toFixed(2), perHeight: +(dist / clip.duration / bossH).toFixed(3) };
+}
+const scene = new T.Scene();
+const holder = new T.Object3D(); holder.name = 'boss-anim-holder';
+for (const m of BONES) { const o = new T.Object3D(); o.name = m; holder.add(o); }
+scene.add(holder);
+const glb = await new GLTFExporter().parseAsync(scene, { binary: true, animations: clips });
+writeFileSync(out, Buffer.from(glb));
+console.log(JSON.stringify(report), 'bossH', bossH.toFixed(2), (glb.byteLength / 1024).toFixed(0) + ' KB');

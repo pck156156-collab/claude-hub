@@ -1285,7 +1285,7 @@ export class Game {
     this.ui.hideAlert();
     this.ui.hideWaveBanner();
     this.player.revive(this.world.spawnPoint);
-    this.model.setDead(false);
+    this.model.resetPose(); // 판 마지막 자세(걸음 · 몸 돌림 · 조준)가 메뉴 캐릭터에 굳지 않게 처음 상태로
     this.lastRun = null;
     this.gameOverDelay = 0;
     this.runStarted = false;

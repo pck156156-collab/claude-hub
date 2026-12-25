@@ -445,6 +445,22 @@ export class PlayerModel {
   get ragdolling(): boolean { return !!this.skin?.ragdolling; }
 
   /** 사망 시작 / 해제 */
+  /**
+   * 메뉴로 돌아올 때: 판에서 쌓인 동작 상태(걷기 비율 · 걸음 위치 · 골반 돌림 · 조준 · 반동 · 재장전 · 근접 ·
+   * 피격 · 동작 클립 시간과 가중치)를 처음 켰을 때와 똑같이 되돌린다. 메뉴는 시간을 진행하지 않으므로
+   * 이걸 하지 않으면 판 마지막 순간의 자세(옆걸음 중 · 몸이 돌아간 채)가 그대로 굳는다.
+   */
+  resetPose(): void {
+    this.setDead(false);
+    this.phase = 0; this.walkBlend = 0; this.hipTwist = 0; this.legDir = 1; this.time = 0;
+    this.aimBlend = 0; this.recoil = 0; this.reloadBlend = 0; this.lastReload = 0; this.meleeBlend = 0; this.pistolAim = 0;
+    this.flinch = 0; this.flinchSide = 0; this.hitForce = 0; this.hitDir.set(0, 0); this.deathVel.set(0, 0, 0);
+    this.lastYaw = 0;
+    Object.assign(this.anim, { dt: 0, speed: 0, forward: 0, lateral: 0, yawRate: 0, aim: 0, override: 0, dead: false });
+    this.root.rotation.set(0, 0, 0); this.root.position.y = 0;
+    this.skin?.resetAnim();
+  }
+
   setDead(dead: boolean): void {
     this.deathT = dead ? 0 : -1;
     if (!dead) {

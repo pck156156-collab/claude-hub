@@ -507,6 +507,19 @@ export class PlayerSkin {
     rag.apply(0);
   }
 
+  /** 메뉴 복귀: 동작 클립 시간 · 가중치 · 걸음 상태를 처음과 같이, 뼈는 휴식 자세로 */
+  resetAnim(): void {
+    this.ragOn = false;
+    for (const r of this.restAll) { r.o.position.copy(r.p); r.o.quaternion.copy(r.q); }
+    for (const [name, a] of this.acts) { a.reset(); a.setEffectiveWeight(0); a.play(); this.weights.set(name, 0); }
+    this.mixer?.setTime(0);
+    this.legW = 0; this.upW = 0; this.stopT = 0; this.raiseT = 0; this.movedT = 0; this.phase = 0;
+    this.hipYaw = 0; this.hipBack = false; this.turnT = 0; this.turnAcc = 0; this.turnDir = 0; this.turnName = 'turnL'; this.stopName = '';
+    this.lastMove.set(0, 0); this.prevAim = 0; this.clipW = 0; this.procTorsoW.identity();
+    this.playing.legs = ''; this.playing.upper = '';
+    this.model.updateMatrixWorld(true);
+  }
+
   /** 부활: 래그돌을 끄고 뼈를 휴식 자세로 */
   resetRagdoll(): void {
     if (!this.ragOn) return;

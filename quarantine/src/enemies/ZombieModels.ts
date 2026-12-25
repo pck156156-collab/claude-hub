@@ -21,6 +21,7 @@ import bossUrl from '../assets/models/boss.glb?url';
 import heroUrl from '../assets/models/hero.glb?url';
 import heroAnimsUrl from '../assets/models/hero-anims.glb?url';
 import bossAnimsUrl from '../assets/models/boss-anims.glb?url';
+import bossSwipeHfUrl from '../assets/models/boss-swipe-hf.glb?url';
 import polyUrl from '../assets/models/polyart-zombies.glb?url';
 import { retargetClips } from './Retarget';
 import { EnemyKind } from '../config/GameConfig';
@@ -36,7 +37,12 @@ const MODELED: ReadonlySet<EnemyKind> = new Set<EnemyKind>(['walker', 'runner', 
 /** 보스 모델 크기 (예전 절차적 보스 키에 맞춤: HEIGHT × scale × 이 값) */
 const BOSS_SIZE = 0.85;
 /** 보스 한 번 동작: 타격(손이 닿는) 순간의 동작 시각 (초) */
-const BOSS_HIT = { BossSwipe: 1.0, BossScream: 1.1, BossGrab: 0.9 } as const;
+const BOSS_HIT = { BossSwipe: 1.0, BossScream: 1.1, BossGrab: 0.9, BossSwipeHF: 1.3 } as const;
+/**
+ * 보스 할퀴기(근접 패턴)에 새 동작(Mixamo 'Mutant Swiping', 왼팔 크게 할퀴기)을 쓸지. 시험 단계.
+ * 주소 뒤에 ?bossswipe=old 를 붙이면 예전 동작. 일반 좀비 10종은 언제나 예전 동작 그대로
+ */
+const BOSS_SWIPE_HF = typeof location === 'undefined' || !/[?&]bossswipe=old\b/.test(location.search);
 
 /** 정점 영역 (색을 바꾸는 단위) */
 const enum R { Skin = 0, Shirt = 1, Pants = 2, Fixed = 3, Inner = 4 }
@@ -176,6 +182,16 @@ export class ZombieModels {
         } catch (err) {
           console.warn('새 좀비 모델을 불러오지 못해 예전 모델로 표시합니다:', err);
           this.polyTpls = [];
+        }
+      }
+      // 보스 전용 새 할퀴기 (일반 좀비에 동작을 나눠 준 뒤에 붙임 → 일반 좀비는 영향 없음). 못 읽으면 예전 할퀴기
+      if (this.bossTpl && BOSS_SWIPE_HF) {
+        try {
+          const hf = await loader.parseAsync(await readBinary(bossSwipeHfUrl), '');
+          const clip = hf.animations.find((c) => c.name === 'BossSwipeHF');
+          if (clip) this.bossTpl.clips.set('BossSwipeHF', clip);
+        } catch (err) {
+          console.warn('보스 새 할퀴기 동작을 불러오지 못해 예전 동작을 씁니다:', err);
         }
       }
       this.ready = true;
@@ -490,7 +506,7 @@ export class ZombieModels {
     if (z.state === ZombieState.Spawn) return ['BossScream', clamp(2.8 / Math.max(0.5, z.stats.spawnTime), 0.8, 2), 0.2];
     if (z.state === ZombieState.Special && b) {
       switch (z.special) {
-        case 'melee': return ['BossSwipe', hitAt('BossSwipe', b.meleeWindup), 0.15];
+        case 'melee': return inst.actions.has('BossSwipeHF') ? ['BossSwipeHF', hitAt('BossSwipeHF', b.meleeWindup), 0.15] : ['BossSwipe', hitAt('BossSwipe', b.meleeWindup), 0.15];
         case 'slam': return ['BossScream', hitAt('BossScream', b.slamWindup), 0.15];
         case 'chargePrep': return ['BossGrab', hitAt('BossGrab', b.chargeWindup), 0.2];
         case 'roar': return ['BossScream', clamp(2.8 / b.phase2.roarTime, 1, 2.2), 0.15];
