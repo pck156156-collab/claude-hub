@@ -1080,3 +1080,32 @@ body.touch .contract-hud { font-size: 10px; max-width: 46vw; padding: 1px 6px; }
 .go-save-err { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; margin: 8px auto 0; max-width: 420px; padding: 8px 10px; font-size: 12px; color: #ffb4a8; background: rgba(214, 69, 50, 0.12); border: 1px solid rgba(214, 69, 50, 0.5); border-radius: 4px; }
 .go-save-err[hidden] { display: none; }
 .go-save-err .btn { min-height: 40px; padding: 8px 16px; }
+
+/* ── 3차: 선택적 탈출 화면 */
+.screen-extract { background: radial-gradient(ellipse at center, rgba(14, 34, 22, 0.6), rgba(0, 0, 0, 0.86)); z-index: 40; }
+.ex-panel { width: min(640px, calc(100vw - 24px)); text-align: center; border-color: rgba(120, 220, 140, 0.35); }
+.ex-kicker { color: #7fe08f; letter-spacing: 0.18em; }
+.ex-title { margin: 4px 0 14px; font-size: clamp(22px, 4.4vw, 32px); }
+.ex-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; margin: 0 0 12px; text-align: left; }
+.ex-stats div { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; background: rgba(255, 255, 255, 0.04); border-radius: 6px; }
+.ex-stats dt { color: var(--ink-dim); font-size: 13px; }
+.ex-stats dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ex-stats .wide { grid-column: 1 / -1; }
+.ex-stats .risk dd { color: #ffc35a; }
+.ex-note { margin: 0 0 14px; font-size: 13px; color: var(--ink-dim); line-height: 1.5; }
+.ex-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.ex-btns .btn { min-height: 72px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 18px; padding: 10px 12px; }
+.ex-btns .btn small { font-size: 12px; font-weight: 500; opacity: 0.85; }
+.ex-go { background: #2f8a45; border-color: #4fc46a; color: #fff; }
+.ex-stay { background: #7a2a1f; border-color: #e0452f; color: #fff; }
+.ex-btns .btn:disabled { opacity: 0.5; }
+@media (max-width: 520px) {
+  .ex-stats { grid-template-columns: 1fr; }
+  .ex-btns { grid-template-columns: 1fr; gap: 14px; }
+}
+@media (max-height: 460px) {
+  .ex-title { margin-bottom: 6px; }
+  .ex-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 8px; }
+  .ex-stats div { padding: 4px 8px; }
+  .ex-btns .btn { min-height: 58px; }
+}

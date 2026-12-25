@@ -101,6 +101,8 @@ export class LevelUpScreen {
 
   /** 숫자 키 선택 (0부터) — 강화 카드에서만 */
   select(index: number): void {
+    // 숨겨진 화면(이전 보상 카드)은 숫자 키로 누르지 않는다 — 탈출 선택 화면이 떠 있을 때 지난 카드가 눌리는 사고 방지
+    if (this.root.hidden) return;
     // 무기 · 보스 보상: 버튼이 하나인 카드는 숫자 키로 바로 선택
     if (this.mode === 'offer') {
       const btns = this.cardsEl.children[index]?.querySelectorAll<HTMLButtonElement>('.actions button');

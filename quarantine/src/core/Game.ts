@@ -52,7 +52,9 @@ import { TouchInput } from './TouchInput';
 import { resolveTouch } from './Platform';
 import { haptic, setHapticsEnabled, setWebHaptics } from './Haptics';
 import { Profile } from '../meta/Profile';
-import { BOSS_FRAGMENTS, ITEM_BY_ID, NO_ABILITIES, SLOTS, armorReduction, type GearAbilities, type SlotId } from '../meta/Equipment';
+import { BOSS_FRAGMENTS, ITEM_BY_ID, NO_ABILITIES, SLOTS, armorReduction, computeReward, type GearAbilities, type SlotId } from '../meta/Equipment';
+import { EXTRACTION, RiskLedger, canOfferExtraction, riskMultiplier, riskPayout } from '../meta/Extraction';
+import { ExtractUI } from '../ui/ExtractUI';
 import type { RunSettlement } from '../meta/Profile';
 import { CONTRACT_BY_ID, ContractRun, contractAvailable, contractName, contractProgressText, type ContractModeInfo } from '../meta/Contracts';
 import type { OutfitLooks } from '../player/OutfitRenderer';
@@ -203,7 +205,14 @@ export class Game {
   private contractUI!: ContractUI;
   /** 첫 판이 시작되었는지 (시작 화면에서 처음 누를 때만 판을 새로 시작) */
   private runStarted = false;
-  private lastRun: { run: RecordSet; result: RecordResult; victory: boolean } | null = null;
+  private lastRun: { run: RecordSet; result: RecordResult; victory: boolean; extracted?: boolean } | null = null;
+  /** 3차 선택적 탈출: 위험 보너스 장부 · 탈출 선택을 이미 보여 준 웨이브 · 보스 id → 등장 웨이브 */
+  readonly risk = new RiskLedger();
+  readonly extractOffered = new Set<number>();
+  private readonly bossWaveById = new Map<number, number>();
+  readonly extractUI = new ExtractUI();
+  /** 탈출 모드인지 (이번 판 규칙 기준) */
+  get extractionMode(): boolean { return EXTRACTION.modes.includes(this.rules.mode.id); }
   /** 이번 판 생존 시간 (WaveSystem 기준, 실제 진행된 게임 시간만) */
   get playTime(): number {
     return this.waves.time;
@@ -436,6 +445,7 @@ export class Game {
         this.time += step;
         if (this.state === 'playing') this.waves.step(step); // 이 스텝에 죽었으면 시간 정지
         if (this.state === 'playing') this.updateContract();
+        if (this.state === 'playing') this.accrueRisk(false);
         this.accumulator -= step;
         // 레벨업: 게임 오버가 아닐 때만. 이후 스텝은 멈춘다 (while 조건)
         if (this.state === 'playing' && this.rewards.length > 0 && !this.player.dead) this.enterLevelUp();
@@ -481,6 +491,9 @@ export class Game {
       this.bossKills = 0;
       this.runFragments = 0;
       this.bossIndexById.clear();
+      this.bossWaveById.clear();
+      this.extractOffered.clear();
+      this.risk.reset();
       this.lastReward = null;
       // 출격 계약: 고른 계약이 이 모드에서 달성 가능할 때만
       const cid = this.profile.contract;
@@ -499,6 +512,7 @@ export class Game {
     else void this.flushSettlements();
     // 강화 · 경험치 먼저 초기화 → 기본 능력치(최대 체력 100 등) 복원 뒤 부활
     this.levelUp.hide();
+    this.extractUI.hide();
     this.rewards.clear();
     this.upgrades.reset();
     this.experience.reset();
@@ -569,6 +583,8 @@ export class Game {
         if (choices.length > 0) { this.levelUp.show(r.level, choices, remaining); return; }
       } else if (r.kind === 'boss') {
         this.showBossOffer(remaining); return;
+      } else if (r.kind === 'extract') {
+        this.showExtract(); return;
       } else if (r.kind === 'gun') {
         const offers = this.weapons.gunOffers();
         if (offers.length > 0) { this.showGunOffer(offers, r.level, remaining); return; }
@@ -593,7 +609,7 @@ export class Game {
    */
   decideWeaponReward(id: string | null, value: string | null): void {
     const r = this.rewards.current;
-    if (this.state !== 'levelup' || !r || r.kind === 'upgrade') return;
+    if (this.state !== 'levelup' || !r || r.kind === 'upgrade' || r.kind === 'extract') return;
     if (r.kind === 'boss') {
       this.rewards.complete(); // 먼저 완료 처리 → 보상이 두 번 지급되지 않음
       this.applyBossChoice(id ?? 'heal');
@@ -1019,6 +1035,7 @@ export class Game {
     };
     this.bosses.onSpawn = (boss, wave, index) => {
       this.bossIndexById.set(boss.id, index);
+      this.bossWaveById.set(boss.id, wave);
       const final = isFinalBossSpawn(this.rules.finalWave, wave, this.finalBossId);
       if (final) this.finalBossId = boss.id;
       this.ui.showAlert(boss.stats.name, final ? L(`WAVE ${wave} · 최종 보스 — 처치하면 승리`, `WAVE ${wave} · FINAL BOSS — kill it to win`) : index > 1 ? L(`WAVE ${wave} · 강화 보스 (${index}번째)`, `WAVE ${wave} · EMPOWERED BOSS (#${index})`) : L(`WAVE ${wave} · 보스 등장`, `WAVE ${wave} · BOSS INCOMING`), 'boss');
@@ -1044,6 +1061,8 @@ export class Game {
       haptic('hurt');
     };
     this.player.onDeath = () => {
+      // 이미 판이 끝난 뒤(안전 탈출 · 승리 확정)의 사망 처리는 결과 · 정산을 바꾸지 않는다 (같은 프레임에 겹쳐도 정산 1회)
+      if (this.state === 'gameover' && this.lastRun) { this.model.setDead(true); return; }
       this.state = 'gameover';
       this.input.reset();
       this.weapon.releaseTrigger();
@@ -1056,6 +1075,7 @@ export class Game {
       this.settleRun(false);
       this.rewards.clear();
       this.levelUp.hide();
+      this.extractUI.hide();
       this.ui.hideWaveBanner();
       this.ui.showScreen(null);
       this.audio.setMood('gameover');
@@ -1093,6 +1113,7 @@ export class Game {
     });
     this.levelUp.onChoose = (choice) => this.chooseUpgrade(choice.def.id);
     this.levelUp.onOffer = (id, value) => this.decideWeaponReward(id, value);
+    this.extractUI.onChoose = (extract) => this.chooseExtraction(extract);
     this.upgrades.onStatsChanged = (st) => this.applyStats(st);
     this.upgrades.onInstantEffect = (def) => {
       if (def.effect === 'heal') this.player.heal(def.value);
@@ -1271,6 +1292,7 @@ export class Game {
     if (this.runStarted) this.settleRun(false);
     else void this.flushSettlements();
     this.levelUp.hide();
+    this.extractUI.hide();
     this.rewards.clear();
     this.zombies.reset();
     this.enemyShots.clear();
@@ -1309,15 +1331,19 @@ export class Game {
    * - 같은 판 id 는 Profile 이 한 번만 지급 (다른 탭에서 이미 정산했어도 지급 안 함)
    * runId 는 스냅숏을 뜬 뒤 비운다 → 같은 판을 두 번 떠서 넣는 일이 없다 (판이 끝난 뒤의 값으로 다시 계산하지도 않음)
    */
-  private settleRun(victory: boolean): void {
+  private settleRun(victory: boolean, extracted = false): void {
     // 이미 스냅숏을 뜬 판(사망 · 승리 뒤 메뉴/다시 시작): 저장 실패로 남은 정산만 다시 시도
     if (!this.runId) { if (this.settlePending > 0) void this.flushSettlements(); return; }
     // 마지막 순간(최종 보스 처치 · 사망 직전)의 진행까지 반영한 뒤 정산
     this.updateContract();
+    const waves = this.wavesDone(victory || extracted);
+    // 위험 보너스: 마지막 순간까지 번 기본 크레딧 반영 후 장부 스냅숏 (탈출 모드만)
+    this.accrueRisk(victory || extracted);
     this.pendingSettles.push({
       id: this.runId,
-      summary: { kills: this.zombies.kills, waves: this.wavesDone(victory), bosses: this.bossKills, time: this.waves.time },
+      summary: { kills: this.zombies.kills, waves, bosses: this.bossKills, time: this.waves.time },
       wave: this.waves.wave, contract: this.contractRun.completedId, fragments: this.runFragments,
+      risk: this.extractionMode ? { ...this.risk.snapshot(), extracted } : null,
     });
     this.settlingId = this.runId;
     this.runId = '';
@@ -1325,7 +1351,7 @@ export class Game {
   }
 
   /** 정산 대기열 (저장 실패로 남은 판 · 보스 조각) */
-  private readonly pendingSettles: { id: string; summary: { kills: number; waves: number; bosses: number; time: number }; wave: number; contract: string | null; fragments: number }[] = [];
+  private readonly pendingSettles: { id: string; summary: { kills: number; waves: number; bosses: number; time: number }; wave: number; contract: string | null; fragments: number; risk: { secured: number; atRisk: number; extracted: boolean } | null }[] = [];
   private readonly pendingBoss: { runId: string; bossId: number; n: number }[] = [];
   /** 결과 화면에 보여 줄 판 id */
   private settlingId = '';
@@ -1354,7 +1380,7 @@ export class Game {
       const p = this.pendingSettles[i];
       // 보스 조각이 아직 저장 대기면 그 판 정산도 기다림 (결과 화면 조각 수가 맞도록)
       if (this.pendingBoss.some((b) => b.runId === p.id)) { i++; continue; }
-      const r = this.profile.settleRun(p.id, p.summary, p.wave, p.contract, p.fragments);
+      const r = this.profile.settleRun(p.id, p.summary, p.wave, p.contract, p.fragments, p.risk);
       if (r) { if (p.id === this.settlingId) this.lastReward = r; this.pendingSettles.splice(i, 1); continue; }
       // null: 이미 정산한 판이면 대기열에서 제거, 아니면 저장 실패 → 남겨 둠
       if (this.profile.isSettled(p.id)) { this.pendingSettles.splice(i, 1); continue; }
@@ -1371,8 +1397,8 @@ export class Game {
     if (!lr) return;
     this.ui.showGameOver(lr.run, lr.result, {
       level: this.experience.levels.level, upgrades: this.upgrades.ownedCount, weapons: this.loadoutText(), mainWeapon: this.mainWeapon(),
-      victory: lr.victory, map: this.world.def.title, mode: this.rules.label, best: this.records.best,
-      reward: this.lastReward, bosses: this.bossKills, wavesDone: this.wavesDone(lr.victory), credits: this.profile.credits,
+      victory: lr.victory, extracted: !!lr.extracted, map: this.world.def.title, mode: this.rules.label, best: this.records.best,
+      reward: this.lastReward, bosses: this.bossKills, wavesDone: this.wavesDone(lr.victory || !!lr.extracted), credits: this.profile.credits,
       fragments: this.profile.fragments, contract: this.contractRun.def ? { name: contractName(this.contractRun.def), done: this.contractRun.done, reward: this.contractRun.def.reward, progress: contractProgressText(this.contractRun.def, this.contractRun.best) } : null,
     });
     this.ui.setSettleError(this.settlePending > 0);
@@ -1438,6 +1464,54 @@ export class Game {
     this.ui.setMenu({ map: this.settings.map, mode: this.settings.mode, locked: MODES[this.settings.mode].difficultyLocked, label: `${MAPS[this.settings.map].title} · ${rules.label}`, best });
     this.ui.setGameSettings({ ...this.settings, difficulty: rules.difficultyId });
     this.contractUI?.render();
+  }
+
+  /** 위험 보너스 장부에 지금까지 번 기본 크레딧 반영 (늘어난 만큼만, 지금 웨이브 배율) */
+  private accrueRisk(waveDone: boolean): void {
+    if (!this.runId || !this.extractionMode) return;
+    const base = computeReward({ kills: this.zombies.kills, waves: this.wavesDone(waveDone), bosses: this.bossKills, time: this.waves.time }).total;
+    this.risk.accrue(base, this.waves.wave);
+  }
+
+  /** 탈출 선택 화면 (게임 로직은 levelup 상태라 멈춰 있음: 좀비 · 피해 · 투사체 · 웨이브 시간 · 이벤트 모두 정지) */
+  private showExtract(): void {
+    this.levelUp.hide();
+    const base = computeReward({ kills: this.zombies.kills, waves: this.wavesDone(true), bosses: this.bossKills, time: this.waves.time }).total;
+    this.updateContract();
+    const contract = this.contractRun.done && this.contractRun.def ? this.contractRun.def.reward : 0;
+    const risk = riskPayout(this.risk.snapshot(), true).paid;
+    const w = this.waves.wave;
+    this.extractUI.show({
+      wave: w, time: this.waves.time, kills: this.zombies.kills, credits: base + contract + risk, base, contract, risk,
+      runFragments: this.runFragments, fragments: this.profile.fragments, mul: riskMultiplier(w), nextMul: riskMultiplier(w + 1),
+    });
+  }
+
+  /** 탈출 선택 확정 (버튼 · 테스트 공통). 지금 화면이 탈출 선택일 때 한 번만 처리 */
+  chooseExtraction(extract: boolean): void {
+    if (this.state !== 'levelup' || this.rewards.current?.kind !== 'extract' || this.player.dead) return;
+    this.rewards.complete();
+    this.extractUI.hide();
+    if (extract) { this.triggerExtraction(); return; }
+    this.ui.toast(L(`생존 계속 — 다음 웨이브 위험 보너스 ×${riskMultiplier(this.waves.wave + 1).toFixed(1)}`, `Surviving on — next wave risk bonus ×${riskMultiplier(this.waves.wave + 1).toFixed(1)}`));
+    this.showNextReward();
+  }
+
+  /** 안전 탈출: 판 종료 · 보상 전부 지급 (기본 + 계약 + 조각 + 위험 보너스 전부) */
+  private triggerExtraction(): void {
+    this.state = 'gameover';
+    this.input.reset();
+    this.weapon.releaseTrigger();
+    this.rewards.clear();
+    this.levelUp.hide();
+    const run: RecordSet = { time: this.waves.time, wave: this.waves.wave, kills: this.zombies.kills, level: this.experience.levels.level };
+    this.lastRun = { run, result: this.records.submit(run), victory: false, extracted: true };
+    this.settleRun(false, true);
+    this.gameOverDelay = 1.6;
+    this.ui.hideWaveBanner();
+    this.ui.showAlert('EXTRACTED', L(`${this.world.def.title} · WAVE ${this.waves.wave} 안전 탈출`, `${this.world.def.title} · extracted at wave ${this.waves.wave}`), 'defeat');
+    this.audio.setMood('calm');
+    this.audio.levelUp();
   }
 
   /** 10웨이브 도전 승리: 최종 보스 처치 → 남은 보상 버리고 결과 화면 */
@@ -1537,6 +1611,14 @@ export class Game {
     }
     // 추가 선택 보상: 통합 보상 대기열에 1회 (레벨업 · 무기 보상과 같은 화면 흐름)
     if (!this.player.dead) this.rewards.addBoss(this.experience.levels.level);
+    // 3차 선택적 탈출: 보스 웨이브(5 · 10 · 15 …)에 등장한 보스를 실제로 처치했을 때만, 그 웨이브에 한 번
+    const bossWave = this.bossWaveById.get(z.id) ?? 0;
+    if (this.runId && canOfferExtraction(this.rules.mode.id, bossWave, this.extractOffered, this.player.dead)) {
+      this.extractOffered.add(bossWave);
+      this.accrueRisk(false);
+      this.risk.secure(); // 탈출 기회가 왔다 → 지금까지의 위험 보너스 확보
+      this.rewards.addExtract(this.experience.levels.level, bossWave);
+    }
     this.lastBossReward = reward;
     this.ui.showAlert('BOSS DEFEATED', L(`${z.stats.name} 처치 · 경험치 +${reward.xp} · 체력 +${Math.round(healed)}`, `${z.stats.name} defeated · +${reward.xp} XP · +${Math.round(healed)} health`), 'defeat');
     this.effects.bossRoar(z.position, 0xffc060);

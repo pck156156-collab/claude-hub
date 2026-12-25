@@ -10,13 +10,16 @@
  * - 기존 저장 데이터(최고 기록 · 설정)는 건드리지 않는다. 프로필이 없으면 새로 만들고 기존 최고 웨이브를 옮겨 온다.
  * - 2차(v2): 보급품 조각 · 선택한 출격 계약 · 계약 완료 기록 · 보스별 조각 지급 기록 · 누적 처치 등.
  *   v1 저장은 지우지 않고 그대로 읽어 새 항목만 기본값으로 채운다 (같은 키, 크레딧 · 장비 · 천장 유지).
+ * - 3차(v3): 장비 도감 수집 기록(collected) · 탈출 성공 횟수 · 위험 보너스 누적. v2 이하 저장은 그대로 읽고,
+ *   이미 보유한 장비는 수집 완료로 인정한다 (collected = 이전 collected ∪ owned).
  * - 로컬 저장 게임이므로 기기 안 데이터 조작을 완전히 막을 수는 없다.
  */
 import { CRATE, CrateRoll, ITEM_BY_ID, RARITY, RunReward, RunSummary, SLOTS, STARTER_IDS, SlotId, computeReward, gearAbilities, rollCrate, totalDefense, type GearAbilities } from './Equipment';
 import { CONTRACT_BY_ID } from './Contracts';
+import { riskPayout, type RiskPayout } from './Extraction';
 
 export const PROFILE_KEY = 'quarantine.profile.v1';
-export const VERSION = 2;
+export const VERSION = 3;
 /** 다른 탭과 거래를 차례로 처리하는 잠금 이름 */
 const PROFILE_LOCK = 'quarantine.profile';
 /** 정산한 판 id 를 최근 몇 개까지 기억할지 */
@@ -41,12 +44,16 @@ export interface ProfileData {
   contracts: Record<string, number>;
   /** 조각을 지급한 보스 개체 ("판id#보스id") — 같은 보스에 두 번 지급하지 않음 */
   bossKeys: string[];
+  /** 장비 도감: 한 번이라도 얻은 장비 (착용 해제 · 보관과 무관하게 영구 기록) */
+  collected: string[];
 }
 
 export interface ProfileStats {
   totalEarned: number; bestWave: number; plays: number; crates: number;
   /** 누적 처치 · 보스 처치 · 최장 생존(초) · 완료한 계약 수 · 얻은 조각 · 조각으로 연 상자 */
   totalKills: number; bosses: number; bestTime: number; contractsDone: number; fragmentsEarned: number; fragmentCrates: number;
+  /** 3차: 안전 탈출 성공 횟수 · 지급된 위험 보너스 누적 */
+  extractions: number; riskEarned: number;
 }
 
 /** 판 정산 결과: 일반 보상 + 계약 보상 + 이번 판 보스 조각 */
@@ -57,7 +64,12 @@ export interface RunSettlement {
   /** 크레딧 합계 (일반 + 계약) */
   total: number;
   fragments: number;
+  /** 위험 보너스 (탈출 모드만. 없으면 paid 0) — total 에 포함 */
+  risk: RiskPayout;
 }
+
+/** 판 정산 때 넘기는 위험 보너스 장부 스냅숏 */
+export interface RiskInput { secured: number; atRisk: number; extracted: boolean }
 
 export type BuyResult = { ok: true } | { ok: false; reason: 'owned' | 'credits' | 'not-for-sale' | 'save' };
 export type CratePay = 'credits' | 'fragments';
@@ -68,8 +80,8 @@ function fresh(bestWave = 0): ProfileData {
   for (const id of STARTER_IDS) equipped[ITEM_BY_ID[id].slot] = id;
   return {
     v: VERSION, credits: 0, owned: [...STARTER_IDS], equipped, pity: 0,
-    stats: { totalEarned: 0, bestWave, plays: 0, crates: 0, totalKills: 0, bosses: 0, bestTime: 0, contractsDone: 0, fragmentsEarned: 0, fragmentCrates: 0 },
-    settled: [], fragments: 0, contract: null, contracts: {}, bossKeys: [],
+    stats: { totalEarned: 0, bestWave, plays: 0, crates: 0, totalKills: 0, bosses: 0, bestTime: 0, contractsDone: 0, fragmentsEarned: 0, fragmentCrates: 0, extractions: 0, riskEarned: 0 },
+    settled: [], fragments: 0, contract: null, contracts: {}, bossKeys: [], collected: [...STARTER_IDS],
   };
 }
 
@@ -99,6 +111,7 @@ export function normalize(raw: unknown, bestWave = 0): ProfileData {
       totalEarned: int(st.totalEarned), bestWave: Math.max(int(st.bestWave), bestWave), plays: int(st.plays), crates: int(st.crates),
       totalKills: int(st.totalKills), bosses: int(st.bosses), bestTime: int(st.bestTime), contractsDone: int(st.contractsDone),
       fragmentsEarned: int(st.fragmentsEarned), fragmentCrates: int(st.fragmentCrates),
+      extractions: int(st.extractions), riskEarned: int(st.riskEarned),
     },
     settled: Array.isArray(r.settled) ? r.settled.filter((x) => typeof x === 'string').slice(-SETTLED_KEEP) : [],
     // v2 항목 (v1 저장에는 없음 → 기본값)
@@ -108,6 +121,8 @@ export function normalize(raw: unknown, bestWave = 0): ProfileData {
       ? Object.fromEntries(Object.entries(r.contracts as Record<string, unknown>).filter(([k]) => CONTRACT_BY_ID[k]).map(([k, v]) => [k, int(v)]))
       : {},
     bossKeys: Array.isArray(r.bossKeys) ? r.bossKeys.filter((x) => typeof x === 'string').slice(-BOSS_KEEP) : [],
+    // v3: 도감 기록. 이전 저장에는 없으므로 보유 장비를 수집 완료로 인정 (기록이 있어도 보유 장비는 항상 포함)
+    collected: Array.from(new Set([...(Array.isArray(r.collected) ? r.collected : []), ...owned])).filter((id) => typeof id === 'string' && !!ITEM_BY_ID[id]),
   };
 }
 
@@ -157,6 +172,8 @@ export class Profile {
   /** 착용한 장비의 고유 능력 합 (상한 적용) */
   abilities(): GearAbilities { return gearAbilities(this.data.equipped); }
   owns(id: string): boolean { return this.data.owned.includes(id); }
+  /** 도감: 한 번이라도 얻은 장비인지 */
+  hasCollected(id: string): boolean { return this.data.collected.includes(id); }
   equippedIn(slot: SlotId): string | null { return this.data.equipped[slot]; }
   isEquipped(id: string): boolean { const it = ITEM_BY_ID[id]; return !!it && this.data.equipped[it.slot] === id; }
   /** 착용한 장비의 방어력 합 */
@@ -171,6 +188,7 @@ export class Profile {
       if (d.credits < it.price) return { ok: false, reason: 'credits' };
       d.credits -= it.price;
       d.owned.push(id);
+      if (!d.collected.includes(id)) d.collected.push(id);
       return { ok: true };
     });
   }
@@ -186,6 +204,7 @@ export class Profile {
       else { d.fragments -= CRATE.fragments; d.stats.fragmentCrates++; }
       if (roll.duplicate) d.credits += roll.refund;
       else d.owned.push(roll.item.id);
+      if (!d.collected.includes(roll.item.id)) d.collected.push(roll.item.id);
       d.pity = roll.pityAfter;
       d.stats.crates++;
       return { ok: true, roll, creditsAfter: d.credits, pay };
@@ -235,14 +254,16 @@ export class Profile {
    * 판 정산: 같은 runId 는 한 번만 지급. 지급했으면 보상 내역, 이미 정산한 판이면 null.
    * 통계(누적 크레딧 · 최고 웨이브 · 플레이 횟수)도 같은 저장에서 갱신한다.
    */
-  settleRun(runId: string, s: RunSummary, reachedWave: number, contractId: string | null = null, fragments = 0): RunSettlement | null {
+  settleRun(runId: string, s: RunSummary, reachedWave: number, contractId: string | null = null, fragments = 0, risk: RiskInput | null = null): RunSettlement | null {
     return this.commit<RunSettlement | null>((d) => {
       if (d.settled.includes(runId)) return null;
       const base = computeReward(s);
       // 계약: 판 중에 완료한 계약만 (완료 뒤 죽어도 지급), 판마다 한 번
       const c = contractId ? CONTRACT_BY_ID[contractId] : undefined;
       const contract = c ? c.reward : 0;
-      const total = base.total + contract;
+      // 위험 보너스: 탈출이면 전부, 아니면 확보분 + 미확보분 50% (기본 · 계약 · 조각과 별개, 한 번만)
+      const rp = riskPayout(risk, !!risk?.extracted);
+      const total = base.total + contract + rp.paid;
       d.credits += total;
       d.stats.totalEarned += total;
       d.stats.bestWave = Math.max(d.stats.bestWave, Math.floor(reachedWave));
@@ -251,8 +272,10 @@ export class Profile {
       d.stats.bosses += Math.max(0, Math.floor(s.bosses || 0));
       d.stats.plays++;
       if (c) { d.contracts[c.id] = (d.contracts[c.id] ?? 0) + 1; d.stats.contractsDone++; }
+      if (rp.extracted) d.stats.extractions++;
+      d.stats.riskEarned += rp.paid;
       d.settled = [...d.settled, runId].slice(-SETTLED_KEEP);
-      return { base, contractId: c ? c.id : null, contract, total, fragments: Math.max(0, Math.floor(fragments)) };
+      return { base, contractId: c ? c.id : null, contract, total, fragments: Math.max(0, Math.floor(fragments)), risk: rp };
     });
   }
 

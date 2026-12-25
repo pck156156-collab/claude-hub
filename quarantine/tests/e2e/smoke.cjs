@@ -194,7 +194,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await wait(300);
     await p.evaluate(() => {
       const g = window.__game; g.stop(); g.player.receiveAttack = () => false;
-      window.__pick = () => { let n = 0; while (g.state === 'levelup' && n++ < 20) { const r = g.rewards.current; if (!r) break; if (r.kind === 'upgrade') g.chooseUpgrade(g.levelUp.choices[0].def.id); else g.decideWeaponReward(r.kind === 'boss' ? 'heal' : null, null); } };
+      window.__pick = () => { let n = 0; while (g.state === 'levelup' && n++ < 20) { const r = g.rewards.current; if (!r) break; if (r.kind === 'upgrade') g.chooseUpgrade(g.levelUp.choices[0].def.id); else if (r.kind === 'extract') g.chooseExtraction(false); else g.decideWeaponReward(r.kind === 'boss' ? 'heal' : null, null); } };
       window.__play = (sec) => { for (let i = 0; i < sec * 60; i++) { if (g.state === 'levelup') window.__pick(); g.advance(1 / 60, i % 6 === 0); } };
     });
     const meas = () => p.evaluate(async () => {
@@ -380,7 +380,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await wait(300);
     r.kill = await p.evaluate(() => {
       const g = window.__game; g.stop(); g.zombies.spawningEnabled = false;
-      const pick = () => { let n = 0; while (g.state === 'levelup' && n++ < 20) { const rr = g.rewards.current; if (!rr) break; if (rr.kind === 'upgrade') g.chooseUpgrade(g.levelUp.choices[0].def.id); else g.decideWeaponReward(rr.kind === 'boss' ? 'heal' : null, null); } };
+      const pick = () => { let n = 0; while (g.state === 'levelup' && n++ < 20) { const rr = g.rewards.current; if (!rr) break; if (rr.kind === 'upgrade') g.chooseUpgrade(g.levelUp.choices[0].def.id); else if (rr.kind === 'extract') g.chooseExtraction(false); else g.decideWeaponReward(rr.kind === 'boss' ? 'heal' : null, null); } };
       window.__run = (n) => { for (let i = 0; i < n; i++) { if (g.state === 'levelup') pick(); g.advance(1 / 60, false); } };
       const P = g.player.position, T = P.constructor;
       let toasts = 0; const t0 = g.ui.toast.bind(g.ui); g.ui.toast = (t) => { if (/계약 완료/.test(t)) toasts++; t0(t); };
@@ -827,6 +827,110 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const ok = (x) => x.below > 0.05 && x.reach < 0.33;
     rec('S22', '소총 견착: 제자리 · 옆걸음 · 달리며 사격 때 총이 머리 위로 들리지 않고(손이 목 아래) 어깨 가까이(0.33 m 이내) · 권총은 팔을 앞으로 뻗음',
       ok(r.stand) && ok(r.left) && ok(r.fwd) && r.pistol.reach > 0.4 && errs.length === 0, `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
+  // ══ S23. 선택적 탈출: 웨이브 5 보스 처치 후에만 선택 화면 · 선택 중 게임 정지 · 계속 → 위험 보너스 · 사망 시 미확보분 50% ·
+  //        안전 탈출 정산 1회 · 탈출과 사망이 겹쳐도 정산 1회 · 보스와 동시 사망 시 화면 없음 · 10웨이브 도전은 기존 승리만
+  {
+    const { ctx, p, errs } = await open(b, fileUrl);
+    await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    const r = {};
+    await p.evaluate(() => {
+      const g = window.__game, T = g.player.position.constructor;
+      window.__hit = (z, id) => { z.takeDamage({ damage: 1e9, point: z.position.clone(), direction: new T(0, 0, -1), sourceId: 'ar12', attackId: id }); g.zombies.notifyDamaged(z); };
+      window.__start = (mode) => { g.goToMenu(); g.settings.mode = mode; g.startRun(); g.stop(); g.zombies.spawningEnabled = false; g.player.receiveAttack = () => false; };
+      window.__toWave = (w) => { g.waves.time = (w - 1) * 60 + 0.2; g.advance(1 / 60, false); };
+      window.__boss = () => { let boss = null; for (let i = 0; i < 900 && !(boss && boss.canBeHit()); i++) { g.advance(1 / 60, false); boss = g.zombies.zombies.find((z) => z.alive && z.stats.kind === 'boss') ?? null; } return boss; };
+      window.__walkers = (n, id) => { const P = g.player.position; for (let i = 0; i < n; i++) { const z = g.zombies.spawnKind('walker', P.x - 9 + (i % 10) * 2, P.z - 12 - Math.floor(i / 10) * 2); z.state = 'chase'; z.stateTime = 9; window.__hit(z, id + i); } g.advance(1 / 60, false); };
+      window.__pickBoss = () => { if (g.rewards.current?.kind === 'boss') g.decideWeaponReward('heal', null); };
+    });
+    // 1) 무한 생존: 웨이브 5 도달 · 보스 생존 중에는 화면 없음 → 처치하면 선택 화면
+    r.alive = await p.evaluate(() => {
+      const g = window.__game; window.__start('endless'); window.__toWave(5);
+      const boss = window.__boss(); for (let i = 0; i < 120; i++) g.advance(1 / 60, false);
+      const out = { wave: g.waves.wave, boss: !!boss, shown: !document.getElementById('screen-extract').hidden, state: g.state };
+      window.__hit(boss, 501); g.advance(1 / 60, false); window.__pickBoss();
+      return out;
+    });
+    r.offer = await p.evaluate(() => {
+      const g = window.__game; const el = document.getElementById('screen-extract');
+      // 선택 중 정지: 시간 · 좀비 위치 · 체력 그대로 (공격 가능한 좀비를 바로 옆에 둠)
+      delete g.player.receiveAttack;
+      const P = g.player.position; const z = g.zombies.spawnKind('walker', P.x + 0.6, P.z); z.state = 'chase'; z.stateTime = 9;
+      const t0 = g.waves.time, hp0 = g.player.health, zp = z.position.clone();
+      for (let i = 0; i < 180; i++) g.advance(1 / 60, false);
+      const frozen = g.waves.time === t0 && g.player.health === hp0 && z.position.distanceTo(zp) < 1e-6;
+      window.__hit(z, 599); g.player.receiveAttack = () => false;
+      const btn = document.getElementById('btn-extract').getBoundingClientRect(), btn2 = document.getElementById('btn-continue').getBoundingClientRect();
+      return { shown: !el.hidden, state: g.state, kind: g.rewards.current?.kind, frozen, text: el.innerText.slice(0, 400), btnH: Math.round(btn.height), gap: Math.round(Math.max(btn2.left - btn.right, btn2.top - btn.bottom)), offered: [...g.extractOffered] };
+    });
+    // 숫자 키(지난 보상 카드)로는 탈출 화면을 넘기지 않음
+    await p.keyboard.press('Digit1'); await wait(50);
+    r.key = await p.evaluate(() => window.__game.rewards.current?.kind);
+    await wait(700);
+    await p.click('#btn-continue');
+    r.cont = await p.evaluate(() => { const g = window.__game; return { state: g.state, shown: !document.getElementById('screen-extract').hidden, secured: Math.round(g.risk.secured), atRisk: g.risk.atRisk }; });
+    // 2) 웨이브 7 에서 처치 → 위험 보너스(×1.2), 웨이브 10 보스 → 두 번째 기회(확보), 웨이브 11 처치 → 미확보, 사망 → 50%
+    r.risk = await p.evaluate(() => {
+      const g = window.__game; window.__toWave(7); window.__walkers(30, 7000);
+      const a7 = g.risk.atRisk;
+      window.__toWave(10); const boss = window.__boss(); window.__hit(boss, 1001); g.advance(1 / 60, false); window.__pickBoss();
+      const offer2 = g.rewards.current?.kind; const sec = g.risk.secured; g.chooseExtraction(false);
+      window.__toWave(11); window.__walkers(30, 11000);
+      const at = g.risk.atRisk, secured = g.risk.secured;
+      const c0 = g.profile.credits;
+      delete g.player.receiveAttack; g.player.invulnerable = 0;
+      g.player.receiveAttack({ damage: 1e6, point: g.player.position.clone(), direction: g.player.position.clone().set(1, 0, 0), sourceId: 'test', attackId: 5 });
+      return { a7: Math.round(a7), offer2, sec: Math.round(sec), at: Math.round(at), secured: Math.round(secured), c0, offered: [...g.extractOffered] };
+    });
+    await p.evaluate(() => { for (let i = 0; i < 150; i++) window.__game.advance(1 / 60, false); });
+    await p.waitForFunction(() => !document.getElementById('screen-gameover').hidden && window.__game.lastReward, null, { timeout: 15000 }).catch(() => {});
+    r.death = await p.evaluate(() => { const g = window.__game, rw = g.lastReward; return { risk: rw?.risk, base: rw?.base.total, total: rw?.total, cr: g.profile.credits, rows: document.getElementById('go-reward-rows').innerText.includes('위험 보너스'), title: document.getElementById('go-title').textContent }; });
+    // 3) 안전 탈출 (버튼) → 정산 1회 · 탈출 횟수 +1 · 메뉴 · 다시 시작해도 다시 지급 안 함
+    r.ext = await p.evaluate(async () => {
+      const g = window.__game; window.__start('endless'); g.player.receiveAttack = () => false;
+      window.__walkers(20, 20000);
+      const ex0 = g.profile.data.stats.extractions, c0 = g.profile.credits;
+      window.__toWave(5); const boss = window.__boss(); window.__hit(boss, 2001); g.advance(1 / 60, false); window.__pickBoss();
+      g.extractUI.arm(); document.getElementById('btn-extract').click(); document.getElementById('btn-extract').click();
+      for (let i = 0; i < 150; i++) g.advance(1 / 60, false);
+      await new Promise((res) => setTimeout(res, 300));
+      const rw = g.lastReward, c1 = g.profile.credits, kind = g.lastRun?.extracted ?? null;
+      // 같은 프레임 사망 · 메뉴 · 다시 시작 → 추가 지급 없음
+      delete g.player.receiveAttack; g.player.onDeath(); g.goToMenu(); await new Promise((res) => setTimeout(res, 200));
+      return { kind, total: rw?.total, ext: rw?.risk?.extracted, d: c1 - c0, ex: g.profile.data.stats.extractions - ex0, c2: g.profile.credits - c1, pend: g.settlePending, title: document.getElementById('go-title').textContent };
+    });
+    // 4) 보스 처치와 같은 순간 사망 → 탈출 화면 없음 · 정산 1회
+    r.same = await p.evaluate(async () => {
+      const g = window.__game; window.__start('hardcore');
+      window.__toWave(5); const boss = window.__boss(); const c0 = g.profile.credits, p0 = g.profile.data.stats.plays;
+      delete g.player.receiveAttack; g.player.invulnerable = 0;
+      window.__hit(boss, 3001);
+      g.player.receiveAttack({ damage: 1e6, point: g.player.position.clone(), direction: g.player.position.clone().set(1, 0, 0), sourceId: 'test', attackId: 6 });
+      for (let i = 0; i < 150; i++) g.advance(1 / 60, false);
+      await new Promise((res) => setTimeout(res, 300));
+      return { shown: !document.getElementById('screen-extract').hidden, state: g.state, plays: g.profile.data.stats.plays - p0, gained: g.profile.credits - c0 > 0 };
+    });
+    // 5) 10웨이브 도전: 웨이브 5 보스 처치 → 탈출 화면 없음 (기존 규칙 유지)
+    r.ch = await p.evaluate(() => {
+      const g = window.__game; window.__start('challenge');
+      window.__toWave(5); const boss = window.__boss(); window.__hit(boss, 4001); g.advance(1 / 60, false);
+      const kinds = g.rewards.items.map((x) => x.kind);
+      return { kinds, shown: !document.getElementById('screen-extract').hidden };
+    });
+    const ok = !r.alive.shown && r.alive.boss && r.alive.wave === 5 &&
+      r.offer.shown && r.offer.state === 'levelup' && r.offer.kind === 'extract' && r.offer.frozen && r.offer.btnH >= 56 && r.offer.gap >= 12 && /EXTRACTION AVAILABLE/.test(r.offer.text) &&
+      r.key === 'extract' && r.cont.state === 'playing' && !r.cont.shown &&
+      r.risk.a7 > 0 && r.risk.offer2 === 'extract' && r.risk.sec >= r.risk.a7 && r.risk.at > 0 &&
+      !!r.death.risk && Math.abs(r.death.risk.paid - (r.risk.secured + r.risk.at * 0.5)) <= 1.5;
+    const ok2 = r.death.rows && r.death.total === r.death.base + r.death.risk.paid && r.death.cr - r.risk.c0 === r.death.total &&
+      r.ext.kind === true && r.ext.ext === true && r.ext.d === r.ext.total && r.ext.ex === 1 && r.ext.c2 === 0 && r.ext.pend === 0 && r.ext.title === 'EXTRACTION COMPLETE' &&
+      !r.same.shown && r.same.state === 'gameover' && r.same.plays === 1 &&
+      !r.ch.shown && !r.ch.kinds.includes('extract');
+    rec('S23', '선택적 탈출: 보스 처치 후에만 · 선택 중 정지 · 위험 보너스 · 사망 50% · 안전 탈출 정산 1회 · 동시 사망 1회 · 도전 모드 영향 없음',
+      ok && ok2 && errs.length === 0, `${JSON.stringify(r).slice(0, 1800)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();
   }

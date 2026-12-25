@@ -1,15 +1,18 @@
 import { LOADOUT } from '../weapons/WeaponData';
 
-export type RewardKind = 'upgrade' | 'gun' | 'melee' | 'boss';
+export type RewardKind = 'upgrade' | 'gun' | 'melee' | 'boss' | 'extract';
 
 export interface Reward {
   kind: RewardKind;
   /** 이 보상을 준 레벨 */
   level: number;
+  /** 탈출 선택: 보스가 등장한 웨이브 */
+  wave?: number;
 }
 
 /** 보스 보상은 가장 먼저 (처치 직후 선택) */
-const ORDER: Record<RewardKind, number> = { boss: -1, upgrade: 0, gun: 1, melee: 2 };
+/** 탈출 선택은 보스 보상 바로 다음 (강화 카드보다 먼저: 탈출하면 남은 강화는 의미 없음) */
+const ORDER: Record<RewardKind, number> = { boss: -1, extract: -0.5, upgrade: 0, gun: 1, melee: 2 };
 
 /**
  * 보상 대기열: 레벨업 강화 · 총기 보상 · 근접 무기 보상을 하나의 줄로 관리한다.
@@ -42,6 +45,12 @@ export class RewardQueue {
   /** 보스 처치 보상 (선택 1회). 같은 보스로 두 번 추가되지 않도록 호출하는 쪽에서 1회만 */
   addBoss(level: number): void {
     this.items.push({ kind: 'boss', level });
+    this.sort();
+  }
+
+  /** 탈출 선택 1회 (보스 웨이브마다 한 번 — 호출하는 쪽에서 확인) */
+  addExtract(level: number, wave: number): void {
+    this.items.push({ kind: 'extract', level, wave });
     this.sort();
   }
 

@@ -488,11 +488,12 @@ export class GameUI {
       `${st.label} — Best ${formatTime(b.time)} · Wave ${b.wave} · ${b.kills} kills · Lv ${b.level}${clear}`);
   }
 
-  showGameOver(run: RecordSet, rec: RecordResult, extra: { level: number; upgrades: number; weapons?: string; mainWeapon?: string; victory?: boolean; map?: string; mode?: string; best?: RecordEntry; reward?: RunSettlement | null; bosses?: number; wavesDone?: number; credits?: number; fragments?: number; contract?: { name: string; done: boolean; reward: number; progress: string } | null }): void {
+  showGameOver(run: RecordSet, rec: RecordResult, extra: { level: number; upgrades: number; weapons?: string; mainWeapon?: string; victory?: boolean; extracted?: boolean; map?: string; mode?: string; best?: RecordEntry; reward?: RunSettlement | null; bosses?: number; wavesDone?: number; credits?: number; fragments?: number; contract?: { name: string; done: boolean; reward: number; progress: string } | null }): void {
     const win = extra.victory === true;
-    $('go-kicker').textContent = win ? L('ALL CLEAR · 승리', 'ALL CLEAR · VICTORY') : L('YOU DIED · 패배', 'YOU DIED');
-    $('go-title').textContent = win ? 'MISSION COMPLETE' : 'GAME OVER';
-    $('screen-gameover').classList.toggle('victory', win);
+    const ext = extra.extracted === true;
+    $('go-kicker').textContent = win ? L('ALL CLEAR · 승리', 'ALL CLEAR · VICTORY') : ext ? L('EXTRACTED · 안전 탈출 성공', 'EXTRACTED · SAFE EXIT') : L('YOU DIED · 패배', 'YOU DIED');
+    $('go-title').textContent = win ? 'MISSION COMPLETE' : ext ? 'EXTRACTION COMPLETE' : 'GAME OVER';
+    $('screen-gameover').classList.toggle('victory', win || ext);
     $('go-meta').textContent = [extra.map, extra.mode].filter(Boolean).join(' · ');
     $('go-weapons').textContent = (extra.mainWeapon ? L(`주무기 — ${extra.mainWeapon}`, `Main weapon — ${extra.mainWeapon}`) : '') + (extra.weapons ? L(` · 장착 — ${extra.weapons}`, ` · Loadout — ${extra.weapons}`) : '');
     $('go-level').textContent = String(extra.level);
@@ -522,6 +523,9 @@ export class GameUI {
         row(L('생존 시간', 'Survival time'), `${formatTime(run.time)} · ${L('분당', 'per min')} ${REWARD.perMinute}`, `+${n(rw.time)}`) +
         row(L('일반 보상', 'Base reward'), '', `+${n(rw.total)}`, 'sub') +
         row(L('계약 보상', 'Contract reward'), c ? `${c.name} · ${c.done ? L('완료', 'complete') : L('미완료', 'not complete')}` : L('계약 없음', 'No contract'), `+${n(st.contract)}`, st.contract > 0 ? 'hl' : '') +
+        (st.risk && (st.risk.paid > 0 || st.risk.lost > 0)
+          ? row(L('위험 보너스', 'Risk bonus'), st.risk.extracted ? L('안전 탈출 · 전액 지급', 'Extracted · paid in full') : L(`사망 · 마지막 탈출 기회 이후분 50% (−${n(st.risk.lost)})`, `Died · 50% of bonus since last extraction point (−${n(st.risk.lost)})`), `+${n(st.risk.paid)}`, 'hl')
+          : '') +
         row(L('보스 특별 보상', 'Boss bonus'), L(`보스 ${extra.bosses ?? 0}마리`, `${extra.bosses ?? 0} boss(es)`), L(`조각 +${st.fragments}`, `+${st.fragments} frag.`), st.fragments > 0 ? 'hl frag' : 'frag') +
         `<div class="total"><dt>${L('합계', 'Total')}</dt><dd><b>+${n(st.total)} CR</b></dd></div>`;
       const ce = $('go-contract');

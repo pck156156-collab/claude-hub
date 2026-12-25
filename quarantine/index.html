@@ -337,6 +337,20 @@
         </div>
       </div>
 
+      <!-- 3차: 선택적 탈출 (보스 웨이브 보스 처치 후. 고르기 전에는 게임 진행 정지) -->
+      <div id="screen-extract" class="screen screen-extract" hidden role="dialog" aria-modal="true" aria-labelledby="ex-title">
+        <div class="panel ex-panel">
+          <p class="kicker ex-kicker">QUARANTINE — EXTRACTION AVAILABLE</p>
+          <h2 class="ex-title" id="ex-title" data-en="Extraction is open">탈출로가 열렸습니다</h2>
+          <dl class="ex-stats" id="ex-stats"></dl>
+          <p class="ex-note" id="ex-note"></p>
+          <div class="ex-btns">
+            <button type="button" class="btn ex-go" id="btn-extract"><b data-en="Extract safely">안전 탈출</b><small id="ex-go-sub"></small></button>
+            <button type="button" class="btn ex-stay" id="btn-continue"><b data-en="Keep surviving">생존 계속</b><small id="ex-stay-sub"></small></button>
+          </div>
+        </div>
+      </div>
+
       <div id="screen-gameover" class="screen screen-gameover" hidden>
         <div class="panel">
           <p class="kicker" id="go-kicker">YOU DIED</p>
