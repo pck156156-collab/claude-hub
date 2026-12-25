@@ -1012,8 +1012,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   // ══ S25. 장비 도감: v2 저장 보유 장비 수집 인정 · 수집률 · 미획득 잠금 · 3D 임시 착용(실제 착용 · 방어력 불변) ·
   //        탭 이동 시 실제 외형 복원 · 반복 미리보기에 모델 중복 없음 · 신규 발견 알림 1회 · 재실행 후 기록 유지 · 착용 후 전투 애니메이션
   {
-    const init = () => { if (!localStorage.getItem('quarantine.profile.v1')) { localStorage.setItem('quarantine.profile.v1', JSON.stringify({ v: 2, credits: 60000, owned: ['helmet_hazmat', 'pack_radio'], equipped: {}, pity: 0, stats: { plays: 4 }, settled: [], fragments: 3 })); } };
-    const { ctx, p, errs } = await open(b, fileUrl, {}, init);
+    // v2 저장을 한 번만 심고 다시 불러온다 (초기화 스크립트는 쓰지 않음: 재실행 검사에서 다시 덮어쓰지 않도록)
+    const { ctx, p, errs } = await open(b, fileUrl);
+    await p.evaluate(() => localStorage.setItem('quarantine.profile.v1', JSON.stringify({ v: 2, credits: 60000, owned: ['helmet_hazmat', 'pack_radio'], equipped: {}, pity: 0, stats: { plays: 4 }, settled: [], fragments: 3 })));
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.waitForFunction(() => window.__game, null, { timeout: 120000 });
+    await p.evaluate(() => { const t = document.getElementById('title-view'); if (t && !t.hidden) t.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); });
     await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
     await p.click('.nav-item[data-tab="codex"]');
     await wait(300);
