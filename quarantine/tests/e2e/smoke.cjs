@@ -1138,6 +1138,66 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     console.log('SKIP [S9] PWA: 배포 서버 URL 없음');
   }
 
+  // ══ S26. 주인공 동작 이어짐: 가만히 서 있기(4초) · 출발/정지(앞 · 뒤 · 옆) · 방향 바꾸기 · 제자리 천천히/빠르게 돌기 동안
+  //        팔 뼈(위팔 · 아래팔 · 손바닥)가 한 프레임에 30° 넘게 튀지 않음(팔뚝 180° 뒤집힘 · 대기 중 오른팔 튐 · 출발 순간 총 튐) ·
+  //        제자리에서 천천히 돌 때(조준이 도는 동안 · 디딤 동작 밖) 디딘 발이 땅에서 미끄러지지 않음(평균 0.1 m/s 미만) · 크게 돌면 발 디딤 동작
+  {
+    const { ctx, p, errs } = await open(b, fileUrl, { viewport: { width: 640, height: 400 } });
+    await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    const r = await p.evaluate(() => {
+      const g = window.__game, V = g.player.position.constructor, cam = g.gameCamera.camera;
+      const out = {};
+      const runs = {
+        idle: { n: 260, f: () => ({ keys: [] }) },
+        startStop: { n: 200, f: (i) => ({ keys: i < 40 ? ['KeyW'] : i < 80 ? [] : i < 120 ? ['KeyS'] : i < 140 ? [] : i < 180 ? ['KeyD'] : [] }) },
+        reverse: { n: 150, f: (i) => ({ keys: i < 60 ? ['KeyW'] : i < 120 ? ['KeyS'] : [] }) },
+        sweep: { n: 200, f: (i) => ({ keys: [], dyaw: i >= 20 && i < 140 ? 0.9 / 60 : 0 }) },
+        turn180: { n: 150, f: (i) => ({ keys: [], dyaw: i >= 20 && i < 38 ? Math.PI / 18 : 0 }) },
+      };
+      for (const [name, sc] of Object.entries(runs)) {
+        g.goToMenu(); g.startRun(); g.stop(); g.zombies.spawningEnabled = false; g.player.receiveAttack = () => false;
+        for (const z of g.zombies.zombies) z.alive = false;
+        g.player.position.set(0, 0, 0);
+        let yaw = 0;
+        const aimAt = () => { const t = new V(g.player.position.x + Math.sin(yaw) * 8, 0, g.player.position.z + Math.cos(yaw) * 8).project(cam); g.input.mouseNdc.x = t.x; g.input.mouseNdc.y = t.y; g.input.mouseInside = true; };
+        for (let i = 0; i < 60; i++) { aimAt(); g.advance(1 / 60, true); }
+        const bones = []; g.model.root.traverse((o) => { if (o.isBone) bones.push(o); });
+        const arms = bones.filter((o) => /^(UpperArm|LowerArm|Palm)[LR]$/.test(o.name));
+        const feet = ['FootL', 'FootR'].map((n) => bones.find((o) => o.name === n));
+        const prevQ = new Map(); let prevF = null;
+        let armJump = 0, armBone = '', armAt = -1, slideSum = 0, slideN = 0; const legs = new Set();
+        for (let i = 0; i < sc.n; i++) {
+          const s = sc.f(i);
+          g.input.keys.clear(); for (const k of s.keys) g.input.keys.add(k);
+          if (s.dyaw) yaw += s.dyaw;
+          aimAt(); g.advance(1 / 60, true); g.model.root.updateMatrixWorld(true);
+          for (const o of arms) {
+            const q = o.getWorldQuaternion(new o.quaternion.constructor()), pq = prevQ.get(o);
+            if (pq) { const d = 2 * Math.acos(Math.min(1, Math.abs(q.dot(pq)))) * 57.3; if (d > armJump) { armJump = d; armBone = o.name; armAt = i; } }
+            prevQ.set(o, q);
+          }
+          const fp = feet.map((o) => o.getWorldPosition(new V()));
+          const pl = g.model.skinPlaying?.legs; legs.add(pl);
+          if (prevF && s.dyaw && pl === 'idle' && g.player.speed < 0.1) {
+            const low = Math.min(fp[0].y, fp[1].y); let sl = 0;
+            fp.forEach((v, k) => { if (v.y < low + 0.03) sl = Math.max(sl, Math.hypot(v.x - prevF[k].x, v.z - prevF[k].z) * 60); });
+            slideSum += sl; slideN++;
+          }
+          prevF = fp;
+        }
+        out[name] = { armJump: +armJump.toFixed(1), armBone, armAt, slide: slideN ? +(slideSum / slideN).toFixed(3) : 0, legs: [...legs].join(',') };
+      }
+      g.input.keys.clear();
+      return out;
+    });
+    const jumpOk = Object.values(r).every((x) => x.armJump < 30);
+    const stepOk = /turn[LR]/.test(r.turn180.legs) && /turn[LR]/.test(r.sweep.legs);
+    rec('S26', '주인공 동작 이어짐: 대기 · 출발/정지 · 방향 전환 · 제자리 돌기 동안 팔 뼈가 한 프레임 30° 넘게 튀지 않음 · 천천히 돌 때(디딤 동작 밖) 디딘 발 미끄러짐 0.1 m/s 미만 · 돌면 발 디딤 동작',
+      jumpOk && r.sweep.slide < 0.1 && stepOk && errs.length === 0, `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
   rec('E0', '콘솔 오류 없음 (정상 흐름)', allErrors.length === 0, allErrors.slice(0, 5).join(' | ') || '없음');
   await b.close();
   const failed = results.filter((r) => !r.pass).length;

@@ -48,7 +48,18 @@ export interface AnimInput {
   /** 재장전 · 근접 · 교체 · 권총 등 직접 만든 상체 동작을 써야 하는 정도 0~1 */
   override: number;
   dead: boolean;
+  /** 제자리에서 조준을 돌릴 때 발을 땅에 고정할지 (전투 중만. 메뉴 · 상점은 false) */
+  plant?: boolean;
 }
+
+/**
+ * 제자리 돌기 (발 고정): 서 있는 동안 조준만 돌리면 발은 땅에 그대로 두고 골반 위 상체만 따라 돈다.
+ * 비틀림이 stepAt 을 넘거나, 조준을 멈춘 채 settleAt 이상 비틀려 있으면 발을 디디는 동작으로 다시 정면을 맞춘다.
+ * (조정 전: 몸 전체가 조준과 함께 돌아 디딘 발이 0.2~2 m/s 로 미끄러졌고, 1.2 rad 이상 돌아야 디딤 동작이 나왔음)
+ */
+/** 동작 섞기 스프링 고유 진동수 (1/s): 50% 약 0.08초 · 90% 약 0.19초 */
+const BLEND_W = 20;
+export const PLANT = { stepAt: (55 * Math.PI) / 180, maxTwist: (100 * Math.PI) / 180, settleAt: (22 * Math.PI) / 180, settleDelay: 0.45, stepScale: 1.7, release: 14 };
 
 /** 손 하나의 뼈: 쇄골 · 손가락(손가락마다 뿌리 → 끝 마디) · 엄지 마디 · 손끝 방향 기준 뼈(가운데 손가락 뿌리) */
 interface HandSpec {
@@ -250,6 +261,10 @@ interface Limb {
 }
 
 const _a = new THREE.Vector3();
+const _swA = new THREE.Quaternion();
+const _swInv = new THREE.Quaternion();
+const _swB = new THREE.Quaternion();
+const _swD = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _c = new THREE.Vector3();
 const _d = new THREE.Vector3();
@@ -307,6 +322,9 @@ export class PlayerSkin {
   private readonly acts = new Map<string, THREE.AnimationAction>();
   /** 동작 이름(다리 ':L' · 상체 ':U') → 현재 가중치 */
   private readonly weights = new Map<string, number>();
+  /** 동작 가중치 변화 속도 (임계 감쇠 스프링) */
+  private readonly weightV = new Map<string, number>();
+  private moveFlat = 0;
   private tracked: { bone: THREE.Object3D; leg: boolean; restQ: THREE.Quaternion; procQ: THREE.Quaternion }[] = [];
   private readonly restBodyP = new THREE.Vector3();
   private readonly procBodyP = new THREE.Vector3();
@@ -325,7 +343,11 @@ export class PlayerSkin {
   private hipBack = false;
   private abdomen: THREE.Object3D | null = null;
   private turnT = 0;
-  private turnAcc = 0;
+  /** 발 고정: 다리 방향 − 조준 방향 (라디안, + 왼쪽) · 조준이 멈춰 있던 시간 */
+  private plantYaw = 0;
+  /** 팔뚝 비틀림 나눔: 이전 프레임 비틀림 각 (뒤집힘 방지) */
+  private readonly twistPrev = new Map<Limb, number>();
+  private stillT = 0;
   private turnDir = 0;
   private turnName = 'turnL';
   private stopName = '';
@@ -511,11 +533,11 @@ export class PlayerSkin {
   resetAnim(): void {
     this.ragOn = false;
     for (const r of this.restAll) { r.o.position.copy(r.p); r.o.quaternion.copy(r.q); }
-    for (const [name, a] of this.acts) { a.reset(); a.setEffectiveWeight(0); a.play(); this.weights.set(name, 0); }
+    for (const [name, a] of this.acts) { a.reset(); a.setEffectiveWeight(0); a.play(); this.weights.set(name, 0); this.weightV.set(name, 0); }
     this.mixer?.setTime(0);
     this.legW = 0; this.upW = 0; this.stopT = 0; this.raiseT = 0; this.movedT = 0; this.phase = 0;
-    this.hipYaw = 0; this.hipBack = false; this.turnT = 0; this.turnAcc = 0; this.turnDir = 0; this.turnName = 'turnL'; this.stopName = '';
-    this.lastMove.set(0, 0); this.prevAim = 0; this.clipW = 0; this.procTorsoW.identity();
+    this.hipYaw = 0; this.hipBack = false; this.turnT = 0; this.plantYaw = 0; this.stillT = 0; this.turnDir = 0; this.turnName = 'turnL'; this.stopName = '';
+    this.lastMove.set(0, 0); this.prevAim = 0; this.clipW = 0; this.moveFlat = 0; this.procTorsoW.identity();
     this.playing.legs = ''; this.playing.upper = '';
     this.model.updateMatrixWorld(true);
   }
@@ -656,6 +678,8 @@ export class PlayerSkin {
       this.movedT = 0.35;
       this.stopName = '';
       this.turnT = 0;
+      // 걷기 시작: 고정했던 다리 비틀림을 빠르게 풀어 이동 방향 다리로 (한 프레임에 튀지 않게)
+      this.plantYaw *= Math.exp(-PLANT.release * a.dt);
     } else {
       this.movedT = Math.max(0, this.movedT - a.dt);
       // 멈춤: 움직이다 멈춘 순간, 가던 방향에 맞는 멈춤 동작 한 번 (사격 중이 아니면)
@@ -665,19 +689,32 @@ export class PlayerSkin {
         if (this.stopName) { this.stopT = this.acts.get(`${this.stopName}:L`)!.getClip().duration; for (const g of ['L', 'U']) this.acts.get(`${this.stopName}:${g}`)?.reset().play(); }
         this.movedT = 0;
       }
-      // 제자리 돌기: 서서 한 방향으로 크게(약 70° 이상) 빠르게 돌 때만 발을 디디며 돈다.
-      // 좌우로 왔다 갔다 하면 쌓인 각도를 버리고, 도는 방향이 바뀌거나 멈추면 동작을 바로 끝낸다
+      // 제자리 돌기 (발 고정): 조준이 돈 만큼 다리는 반대로 남겨 발이 땅에서 미끄러지지 않게.
+      // 비틀림이 커지면(또는 멈춘 채 비틀려 있으면) 발을 디디며 정면으로 돌아온다
       const yr = a.yawRate;
-      if (Math.abs(yr) < 0.4 || Math.sign(yr) !== Math.sign(this.turnAcc)) this.turnAcc = 0;
-      this.turnAcc += yr * a.dt;
-      if (this.turnT > 0 && (Math.sign(yr) === -this.turnDir || Math.abs(yr) < 0.4)) this.turnT = Math.min(this.turnT, 0.12);
-      if (this.turnT <= 0 && this.stopT <= 0 && Math.abs(this.turnAcc) > 1.2) {
-        this.turnDir = Math.sign(this.turnAcc);
-        this.turnName = this.turnDir > 0 ? 'turnL' : 'turnR';
-        const act = this.acts.get(`${this.turnName}:L`)!;
-        act.reset().setEffectiveTimeScale(1.6).play();
-        this.turnT = act.getClip().duration / 1.6;
-        this.turnAcc = 0;
+      if (a.plant === false || a.dead) this.plantYaw = 0;
+      else {
+        this.plantYaw -= yr * a.dt;
+        this.plantYaw = Math.atan2(Math.sin(this.plantYaw), Math.cos(this.plantYaw));
+        this.stillT = Math.abs(yr) < 0.3 ? this.stillT + a.dt : 0;
+        if (this.turnT > 0) {
+          // 디딤 동작 동안 남은 시간에 맞춰 다리를 정면으로 (동작의 발 디딤과 함께 돈다)
+          this.plantYaw *= 1 - Math.min(1, a.dt / Math.max(a.dt, this.turnT));
+        } else if (this.stopT <= 0) {
+          const big = Math.abs(this.plantYaw) > PLANT.stepAt;
+          const settle = Math.abs(this.plantYaw) > PLANT.settleAt && this.stillT > PLANT.settleDelay;
+          if (big || settle) {
+            // 조준이 왼쪽으로 돌면 plantYaw 는 음수 → 왼쪽으로 디딤
+            this.turnDir = this.plantYaw < 0 ? 1 : -1;
+            this.turnName = this.turnDir > 0 ? 'turnL' : 'turnR';
+            const act = this.acts.get(`${this.turnName}:L`)!;
+            const sc = PLANT.stepScale * (settle && !big ? 0.8 : 1);
+            act.reset().setEffectiveTimeScale(sc).play();
+            this.turnT = act.getClip().duration / sc;
+          }
+        }
+        // 아주 빠르게 돌면 상체가 끝없이 비틀리지 않게 한계 (이때만 발이 조금 끌림)
+        this.plantYaw = Math.max(-PLANT.maxTwist, Math.min(PLANT.maxTwist, this.plantYaw));
       }
       if (this.stopT > 0) legT.set(this.stopName, 1);
       else if (this.turnT > 0) legT.set(this.turnName, 1);
@@ -702,8 +739,15 @@ export class PlayerSkin {
     for (const [name, act] of this.acts) {
       const [base, grp] = name.split(':');
       const want = grp === 'L' ? legT.get(base) ?? 0 : upper === base ? 1 : 0;
-      const w = this.weights.get(name)! + (want - this.weights.get(name)!) * (1 - Math.exp(-12 * a.dt));
+      // 섞기: 임계 감쇠 스프링 (지수 감쇠는 바뀌는 첫 프레임에 변화가 가장 커서 손 · 총이 한 번 툭 튀었다 —
+      // 대기 → 달리기 시작 첫 프레임에 손이 17cm). 스프링은 0 속도에서 부드럽게 출발하고 선형이라 가중치 합도 유지된다
+      const x = this.weights.get(name)! - want, v = this.weightV.get(name) ?? 0;
+      const e = Math.exp(-BLEND_W * a.dt), c = (v + BLEND_W * x) * a.dt;
+      let w = want + (x + c) * e;
+      let nv = (v - BLEND_W * c) * e;
+      if (w < 0 || w > 1) { w = Math.min(1, Math.max(0, w)); nv = 0; }
       this.weights.set(name, w);
+      this.weightV.set(name, nv);
       act.setEffectiveWeight(w);
       // 이동 동작: 모두 같은 걸음 주기 위치로 (발이 미끄러지지 않고 방향이 바뀌어도 걸음이 이어짐)
       if (grp === 'L' && CLIP_SPEED[base]) { act.setEffectiveTimeScale(0); act.time = this.phase * act.getClip().duration; }
@@ -714,6 +758,7 @@ export class PlayerSkin {
     // 직접 만든 자세의 가슴 방향(세계) — 재장전처럼 상체만 직접 만든 동작일 때 다리 동작의 엉덩이 흔들림을 받지 않게
     this.model.updateMatrixWorld(true);
     this.torso.getWorldQuaternion(this.procTorsoW);
+    this.forceMixerWrite();
     this.mixer!.update(a.dt);
     for (const t of this.tracked) {
       _q.copy(t.bone.quaternion);
@@ -723,7 +768,7 @@ export class PlayerSkin {
     this.root.position.copy(this.procBodyP).lerp(_a, this.legW);
     this.model.updateMatrixWorld(true);
     // 골반 비틀기 적용: 몸 전체를 돌린 뒤 배 · 가슴을 반씩 되돌려 상체는 조준 방향 그대로
-    const hy = this.hipYaw * this.legW;
+    const hy = (this.hipYaw + this.plantYaw) * this.legW;
     if (Math.abs(hy) > 1e-3) {
       this.root.getWorldQuaternion(_q2);
       setWorld(this.root, _q2.premultiply(_yawQ.setFromAxisAngle(_Y, hy)), null);
@@ -777,7 +822,9 @@ export class PlayerSkin {
     f.subVectors(_g2, this.clipGrip).normalize();
     // 조준 중에는 총을 수평에 가깝게 (총알은 수평으로 나감),
     // 이동 중에도 반쯤 (옆 · 대각선 달리기의 몸 기울기가 총을 위로 들어 올리지 않게)
-    const flat = Math.max(a.aim * 0.85, a.speed > 0.6 ? 0.65 : 0);
+    // (이동 여부로 0 → 0.65 가 한 프레임에 바뀌면 걷기 시작 순간 총 · 왼손이 10cm 튀므로 부드럽게)
+    this.moveFlat += ((a.speed > 0.6 ? 0.65 : 0) - this.moveFlat) * (1 - Math.exp(-8 * a.dt));
+    const flat = Math.max(a.aim * 0.85, this.moveFlat);
     if (flat > 0) { const h = Math.hypot(f.x, f.z) || 1; _e.set(f.x / h, 0, f.z / h); f.lerp(_e, flat).normalize(); }
     // 총 위쪽 = 가슴 위쪽을 총 방향에 수직으로
     this.torso.getWorldQuaternion(_q2).multiply(_q.copy(this.restTorsoQ).invert());
@@ -788,6 +835,23 @@ export class PlayerSkin {
     this.clipGunQ.setFromRotationMatrix(_m);
     for (let i = 0; i < 2; i++) this.arms[i].b.getWorldPosition(this.clipElbow[i]);
     this.clipW = this.upW;
+  }
+
+  /**
+   * three.js AnimationMixer 는 섞은 값이 지난 프레임 결과와 똑같으면 뼈에 쓰지 않는다 (PropertyMixer.apply).
+   * 그런데 매 프레임 뼈를 휴식 자세로 되돌린 뒤 직접 만든 자세를 먼저 넣으므로, 거의 멈춰 있는 트랙(대기 동작의 오른쪽 쇄골 등)이
+   * 두 프레임 연속 같은 값이면 동작 값이 빠지고 휴식 자세가 남아 오른팔 · 총이 한 프레임씩 튀었다 (대기 2.9초 · 3초 지점 등).
+   * 지난 결과 칸을 다른 값으로 바꿔 두어 이번 프레임에는 항상 쓰게 한다. 이 칸은 다음 프레임에 새로 채워진다
+   * (동작이 없으면 원래 값과 가중치 1 로 섞이므로 넣어 둔 값은 남지 않음).
+   */
+  private forceMixerWrite(): void {
+    const m = this.mixer as unknown as { _bindings: { buffer: { [i: number]: number }; valueSize: number }[]; _accuIndex: number };
+    if (!m._bindings) return;
+    const slot = m._accuIndex; // update 에서 accuIndex = slot ^ 1 로 쓰고 slot 칸(지난 결과)과 비교한다
+    for (const b of m._bindings) {
+      const n = b.valueSize, o = (slot + 1) * n;
+      for (let i = 0; i < n; i++) b.buffer[o + i] = 1e6;
+    }
   }
 
   /** 손바닥 가운데 (손목 → 손가락 뿌리 55%) */
@@ -850,7 +914,13 @@ export class PlayerSkin {
     const dirB = _s.subVectors(T, E);
     if (dirB.lengthSq() < 1e-10) return gap;
     dirB.normalize();
-    setWorld(L.b, _q.setFromUnitVectors(L.restDirB, dirB).multiply(L.restQB), null);
+    // 아래 뼈는 "위 뼈를 따라 돈 펴진 자세"에서 굽힌 만큼만 돌린다.
+    // (세계 기준 차렷 방향에서 바로 돌리면, 왼팔뚝이 몸 앞을 가로질러 소총을 받칠 때 방향이 차렷 방향과 거의 반대(≈180°)가 되어
+    //  회전축이 정해지지 않고 한 프레임에 팔뚝이 180° 뒤집혔다)
+    L.a.getWorldQuaternion(_swA).multiply(_swInv.copy(L.restQA).invert());
+    const baseDir = _swD.copy(L.restDirB).applyQuaternion(_swA);
+    _swB.copy(_swA).multiply(L.restQB);
+    setWorld(L.b, _q.setFromUnitVectors(baseDir, dirB).multiply(_swB), null);
     return gap;
   }
 
@@ -864,10 +934,17 @@ export class PlayerSkin {
     const rel = df.clone().invert().multiply(dp);
     const ax = _f.copy(L.restDirB);
     const d = rel.x * ax.x + rel.y * ax.y + rel.z * ax.z;
-    const twist = new THREE.Quaternion(ax.x * d, ax.y * d, ax.z * d, rel.w);
-    if (twist.lengthSq() < 1e-10) return;
-    twist.normalize();
-    const part = new THREE.Quaternion().slerp(twist, k);
+    if (d * d + rel.w * rel.w < 1e-10) return;
+    // 비틀림 각을 이전 프레임과 이어지게 (±180° 를 넘을 때 최단 경로가 반대로 바뀌어
+    // 팔뚝이 한 프레임에 180° 뒤집히던 문제: 50% 나눔이면 정확히 180° 튐)
+    let ang = 2 * Math.atan2(d, rel.w);
+    const prev = this.twistPrev.get(L) ?? ang;
+    while (ang - prev > Math.PI) ang -= 2 * Math.PI;
+    while (ang - prev < -Math.PI) ang += 2 * Math.PI;
+    // 계속 한쪽으로 감기면(±270° 넘음) 다시 감아 둔다 (실제로는 손목이 그만큼 돌지 않음)
+    if (Math.abs(ang) > 1.5 * Math.PI) ang -= Math.sign(ang) * 2 * Math.PI;
+    this.twistPrev.set(L, ang);
+    const part = new THREE.Quaternion().setFromAxisAngle(ax, ang * k);
     setWorld(L.b, df.multiply(part).multiply(L.restQB), null);
     setWorld(tip, tw, null);
   }

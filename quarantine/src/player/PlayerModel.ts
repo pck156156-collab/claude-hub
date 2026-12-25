@@ -809,6 +809,7 @@ export class PlayerModel {
       this.lastYaw = s.aimYaw;
       A.aim = this.aimBlend;
       A.dead = this.deathT >= 0;
+      A.plant = !s.rest;
       // 재장전 · 근접 · 교체 · 권총은 직접 만든 팔 동작. 재장전은 rwMix 로 섞어
       // 시작 · 끝에서 Mixamo 대기 자세와 재장전 자세가 바로 이어지게 한다
       A.override = Math.min(1, Math.max(rwMix * 1.3, this.meleeBlend, dip, this.shownGun === 'p9' ? 1 : 0));
