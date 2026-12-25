@@ -1104,8 +1104,22 @@ body.touch .contract-hud { font-size: 10px; max-width: 46vw; padding: 1px 6px; }
   .ex-btns { grid-template-columns: 1fr; gap: 14px; }
 }
 @media (max-height: 460px) {
-  .ex-title { margin-bottom: 6px; }
-  .ex-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 8px; }
-  .ex-stats div { padding: 4px 8px; }
-  .ex-btns .btn { min-height: 58px; }
+  .ex-panel { width: min(760px, calc(100vw - 16px)); padding: 10px 14px 12px; }
+  .ex-kicker { font-size: 10px; margin: 0; }
+  .ex-title { font-size: 18px; margin: 0 0 6px; }
+  .ex-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 6px; margin-bottom: 8px; }
+  .ex-stats .wide { grid-column: span 2; }
+  .ex-stats div { flex-direction: column; align-items: flex-start; gap: 0; padding: 3px 8px; }
+  .ex-stats dt { font-size: 10px; }
+  .ex-stats dd { font-size: 13px; }
+  .ex-note { display: none; }
+  .ex-btns { gap: 24px; }
+  .ex-btns .btn { min-height: 56px; }
 }
+
+/* ── 3차: 특수 이벤트 남은 시간 */
+.event-hud { display: flex; width: max-content; gap: 6px; align-items: baseline; margin: 4px auto 0; padding: 2px 10px; background: rgba(40, 30, 8, 0.7); border-left: 2px solid #ffb02e; border-radius: 3px; font-size: 11px; color: #ffd27a; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9); white-space: nowrap; }
+.event-hud[hidden] { display: none; }
+.event-hud i { font-style: normal; font-weight: 800; letter-spacing: 0.08em; }
+.event-hud b { color: #fff; font-variant-numeric: tabular-nums; }
+body.touch .event-hud { font-size: 10px; padding: 1px 6px; }

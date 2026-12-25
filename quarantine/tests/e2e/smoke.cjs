@@ -935,6 +935,80 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await ctx.close();
   }
 
+  // ══ S24. 특수 이벤트 5종: 시작 · 효과 · 일시정지 중 시간 정지 · 중복 방지 · 종료 시 환경 복구 · 보스 웨이브 제외 ·
+  //        보급 상자 접근 가능 위치 · 획득 · 폭주 중 동시 수 상한 · 임시 오브젝트 정리
+  {
+    const { ctx, p, errs } = await open(b, fileUrl);
+    await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    const r = await p.evaluate(() => {
+      const g = window.__game, out = {};
+      g.goToMenu(); g.settings.mode = 'endless'; g.startRun(); g.stop(); g.zombies.spawningEnabled = false; g.player.receiveAttack = () => false;
+      const pick = () => { let n = 0; while (g.state === 'levelup' && n++ < 20) { const rr = g.rewards.current; if (!rr) break; if (rr.kind === 'upgrade') g.chooseUpgrade(g.levelUp.choices[0].def.id); else if (rr.kind === 'extract') g.chooseExtraction(false); else g.decideWeaponReward(rr.kind === 'boss' ? 'heal' : null, null); } };
+      const run = (n) => { for (let i = 0; i < n; i++) { if (g.state === 'levelup') pick(); g.advance(1 / 60, false); } };
+      const sp = g.specials; sp.rng = () => 1; // 웨이브 시작 때 무작위 이벤트 없음 (검사할 이벤트만 직접 시작)
+      const fog = g.scene.fog, hemi = g.world.hemi;
+      const base = { near: fog.near, far: fog.far, color: fog.color.getHex(), hemi: hemi.intensity, sun: g.world.sun.intensity, children: g.scene.children.length };
+      // 감염 안개
+      sp.start('fog'); run(180);
+      out.fog = { far: +fog.far.toFixed(1), near: +fog.near.toFixed(1), hud: document.getElementById('event-hud-name').textContent, alert: document.querySelector('.alert, #alert')?.textContent?.slice(0, 40) ?? '' };
+      out.dup = sp.start('horde');
+      // 일시정지 중 시간 정지
+      const r0 = sp.remaining; g.pause('test'); run(240); out.paused = { same: sp.remaining === r0, state: g.state }; g.beginPlay();
+      run(60 * 40);
+      out.fogEnd = { active: sp.active, near: fog.near === base.near, far: fog.far === base.far, color: fog.color.getHex() === base.color };
+      // 정전
+      sp.start('blackout'); run(180);
+      out.black = { hemi: +(hemi.intensity / base.hemi).toFixed(2), sun: +(g.world.sun.intensity / base.sun).toFixed(2), flash: !!g.scene.getObjectByName('event-flashlight') };
+      run(60 * 40);
+      out.blackEnd = { hemi: hemi.intensity === base.hemi, sun: g.world.sun.intensity === base.sun, flash: !!g.scene.getObjectByName('event-flashlight') };
+      // 변이 경보
+      sp.start('mutation'); out.mut = g.zombies.eventMod.special; run(60 * 35); out.mutEnd = g.zombies.eventMod.special;
+      // 좀비 폭주: 생성 켜고 30초, 동시 수 상한 · 스텝 시간
+      g.waves.time = 60 * 3 + 1; run(2); g.zombies.spawningEnabled = true;
+      const t0 = performance.now(); run(60 * 6); const normalMs = (performance.now() - t0) / 360;
+      const iv0 = g.zombies.effectiveInterval, ma0 = g.zombies.effectiveMaxAlive;
+      sp.start('horde'); const iv1 = g.zombies.effectiveInterval, ma1 = g.zombies.effectiveMaxAlive, capNow = g.zombies.eventMod.cap;
+      let maxAlive = 0; const t1 = performance.now();
+      for (let i = 0; i < 60 * 31; i++) { run(1); maxAlive = Math.max(maxAlive, g.zombies.aliveCount); }
+      const hordeMs = (performance.now() - t1) / (60 * 31);
+      out.horde = { wave: g.waves.wave, iv: +(iv1 / iv0).toFixed(2), ma0, ma1, cap: capNow, maxAlive, normalMs: +normalMs.toFixed(2), hordeMs: +hordeMs.toFixed(2), endIv: +(g.zombies.effectiveInterval / iv0).toFixed(2), active: sp.active };
+      g.zombies.spawningEnabled = false; for (const z of g.zombies.zombies) if (z.alive) { z.takeDamage({ damage: 1e9, point: z.position.clone(), direction: z.position.clone().set(0, 0, 1), sourceId: 'x', attackId: 123456 }); g.zombies.notifyDamaged(z); }
+      run(10);
+      // 보급품 투하: 여러 번 생성해 모든 위치가 접근 가능한지, 획득
+      const spots = [];
+      for (let i = 0; i < 12; i++) { sp.start('supply'); const q = g.supplyPos; spots.push(q ? { ok: g.supplySpotOk(q.x, q.z), path: Number.isFinite(g.zombies.nav.pathDistance(q.x, q.z)) } : null); sp.end('reset'); }
+      out.spots = { n: spots.filter((x) => x && x.ok && x.path).length, total: spots.length };
+      sp.start('supply'); const q = g.supplyPos; const hp0 = (g.player.health = 40);
+      g.player.position.x = q.x; g.player.position.z = q.z; run(3);
+      out.pick = { picked: g.supplyPicked, active: sp.active, crate: !!g.scene.getObjectByName('supply-crate'), hp: g.player.health - hp0 };
+      // 보스 웨이브: 확률 100% 로 두어도 시작 안 함, 일반 웨이브(6)는 시작
+      sp.rng = () => 0; g.waves.time = 60 * 9 - 0.01; run(3); out.boss = { wave: g.waves.wave, active: sp.active };
+      g.waves.time = 60 * 10 - 0.01; run(3); out.normal = { wave: g.waves.wave, active: sp.active, kind: sp.kind };
+      // 메뉴로 나가면 복구 · 임시 오브젝트 누수 없음 (이벤트를 한 바퀴 더 돌려도 장면 오브젝트 수 같음)
+      sp.end('reset'); sp.start('fog'); run(120); g.goToMenu();
+      out.menu = { active: sp.active, far: fog.far === base.far, hud: document.getElementById('event-hud').hidden };
+      const c1 = g.scene.children.length;
+      g.startRun(); g.stop(); g.zombies.spawningEnabled = false; g.player.receiveAttack = () => false; sp.rng = () => 1;
+      for (const k of ['fog', 'blackout', 'supply', 'mutation', 'horde']) { sp.start(k); run(90); sp.end('time'); }
+      g.goToMenu();
+      out.menu.leak = g.scene.children.length - c1;
+      sp.rng = Math.random;
+      return out;
+    });
+    const ok = r.fog.far < 30 && r.fog.hud === 'INFECTED FOG' && r.dup === false && r.paused.same && r.paused.state === 'paused' &&
+      !r.fogEnd.active && r.fogEnd.near && r.fogEnd.far && r.fogEnd.color &&
+      r.black.hemi <= 0.45 && r.black.hemi >= 0.3 && r.black.flash && r.blackEnd.hemi && r.blackEnd.sun && !r.blackEnd.flash &&
+      r.mut > 1 && r.mutEnd === 1 &&
+      r.horde.iv < 0.5 && r.horde.ma1 > r.horde.ma0 && r.horde.ma1 <= r.horde.cap && r.horde.maxAlive <= r.horde.cap && r.horde.endIv === 1 && !r.horde.active &&
+      r.spots.n === r.spots.total && r.pick.picked === 1 && !r.pick.active && !r.pick.crate && r.pick.hp > 0 &&
+      r.boss.wave === 10 && !r.boss.active && r.normal.wave === 11 && r.normal.active &&
+      !r.menu.active && r.menu.far && r.menu.hud && r.menu.leak === 0;
+    rec('S24', '특수 이벤트 5종: 효과 · 일시정지 정지 · 중복 방지 · 종료 복구 · 보스 웨이브 제외 · 보급 상자 접근 가능 · 폭주 상한 · 정리',
+      ok && errs.length === 0, `${JSON.stringify(r).slice(0, 1800)} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
   // ══ S9. PWA (배포 서버): 매니페스트 · 아이콘 · 서비스 워커 · 오프라인 재실행
   if (httpUrl) {
     const ctx = await b.newContext({ viewport: { width: 1280, height: 720 }, locale: 'ko-KR' });

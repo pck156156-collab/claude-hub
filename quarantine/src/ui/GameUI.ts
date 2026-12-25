@@ -338,6 +338,15 @@ export class GameUI {
   }
 
   /** 출격 계약 진행 (HUD 위쪽 한 줄). null 이면 숨김 */
+  /** 특수 이벤트 남은 시간 (null = 숨김) */
+  setEventHud(info: { name: string; time: number } | null): void {
+    const box = $('event-hud');
+    box.hidden = !info;
+    if (!info) return;
+    $('event-hud-name').textContent = info.name;
+    $('event-hud-time').textContent = `${info.time}${L('초', 's')}`;
+  }
+
   setContractHud(info: { name: string; text: string; done: boolean } | null): void {
     const box = $('contract-hud');
     box.hidden = !info;

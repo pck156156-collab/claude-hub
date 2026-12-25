@@ -6,6 +6,7 @@ import { PropFactory } from './props';
 import { MAPS, MapDef } from './maps/MapDefs';
 import { buildFactory } from './maps/Factory';
 import { buildHospital } from './maps/Hospital';
+import { SPECIAL_EVENTS } from './SpecialEvents';
 import { StaticBatch, worldUV } from './StaticBatch';
 import { asphaltTexture, concreteTexture, decalTexture, facadeTexture, roughnessNoise, setTextureSink } from './textures';
 
@@ -62,7 +63,7 @@ export class World {
    * @param def 맵 정의 (없으면 폐허 도시)
    * @param reserved 소품을 두지 않을 자리 (x, z, 반경)
    */
-  constructor(scene: THREE.Scene, collision: CollisionWorld = new CollisionWorld(), def: MapDef = MAPS.city, private readonly reserved: [number, number, number][] = []) {
+  constructor(private readonly scene: THREE.Scene, collision: CollisionWorld = new CollisionWorld(), def: MapDef = MAPS.city, private readonly reserved: [number, number, number][] = []) {
     this.def = def;
     this.collision = collision;
     this.root.name = `world-${def.id}`;
@@ -253,13 +254,44 @@ export class World {
   private hemi: THREE.HemisphereLight | null = null;
   /** 장비 화면: 캐릭터가 잘 보이도록 주변광을 올린다 (빛 개수는 그대로 → 셰이더 재컴파일 없음). 0 = 원래 */
   setShowcase(k: number): void {
+    this.showcaseK = k;
+    this.applyLights();
+  }
+  private showcaseK = 0;
+  private dimK = 0;
+
+  /**
+   * 특수 이벤트 '정전': 0 = 원래, 1 = 환경광 · 해를 SPECIAL_EVENTS.blackout.light 배로.
+   * 빛 개수 · 종류는 그대로 (세기만) → 셰이더 재컴파일 없음, 저사양 비용 없음
+   */
+  setDim(k: number): void {
+    this.dimK = Math.max(0, Math.min(1, k));
+    this.applyLights();
+  }
+
+  private applyLights(): void {
     if (!this.hemi) return;
-    const L = this.def.lighting;
-    this.hemi.intensity = L.hemiIntensity * (1 + 1.6 * k);
+    const L = this.def.lighting, k = this.showcaseK;
+    const dim = 1 - (1 - SPECIAL_EVENTS.blackout.light) * this.dimK;
+    this.hemi.intensity = L.hemiIntensity * (1 + 1.6 * k) * dim;
     // 바닥 반사색(붉은 흙빛)이 커진 주변광에서 장비 아랫면을 붉게 물들이지 않도록 회색 쪽으로
     this.hemi.groundColor.setHex(L.hemiGround).lerp(_gray, 0.7 * k);
     this.hemi.color.setHex(L.hemiSky).lerp(_white, 0.35 * k);
-    this.sun.intensity = L.sunIntensity * (1 + 0.6 * k);
+    this.sun.intensity = L.sunIntensity * (1 + 0.6 * k) * dim;
+  }
+
+  /**
+   * 특수 이벤트 '감염 안개': 0 = 원래 안개, 1 = 가까운 거리부터 녹회색 안개 (화면 표현만 — 판정 · 충돌 무관).
+   * 같은 Fog 객체의 값만 바꾼다 (후처리 · 새 셰이더 없음)
+   */
+  setFogEvent(k: number): void {
+    const fog = this.scene.fog as THREE.Fog | null;
+    if (!fog) return;
+    const L = this.def.lighting, F = SPECIAL_EVENTS.fog;
+    const t = Math.max(0, Math.min(1, k));
+    fog.near = L.fogNear + (F.near - L.fogNear) * t;
+    fog.far = L.fogFar + (F.far - L.fogFar) * t;
+    fog.color.setHex(L.fog).lerp(_fogTint.setHex(F.color), t);
   }
 
   private buildLighting(scene: THREE.Scene): THREE.DirectionalLight {
@@ -707,3 +739,4 @@ function skyTexture(stops: [string, string, string, string]): THREE.CanvasTextur
 
 const _gray = new THREE.Color(0x8a8a8a);
 const _white = new THREE.Color(0xffffff);
+const _fogTint = new THREE.Color();

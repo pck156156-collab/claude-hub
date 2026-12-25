@@ -55,6 +55,7 @@ import { Profile } from '../meta/Profile';
 import { BOSS_FRAGMENTS, ITEM_BY_ID, NO_ABILITIES, SLOTS, armorReduction, computeReward, type GearAbilities, type SlotId } from '../meta/Equipment';
 import { EXTRACTION, RiskLedger, canOfferExtraction, riskMultiplier, riskPayout } from '../meta/Extraction';
 import { ExtractUI } from '../ui/ExtractUI';
+import { Flashlight, SPECIAL_EVENTS, SpecialEvents, SupplyCrate, isBossWave, specialText, specialTitle, type SpecialKind } from '../world/SpecialEvents';
 import type { RunSettlement } from '../meta/Profile';
 import { CONTRACT_BY_ID, ContractRun, contractAvailable, contractName, contractProgressText, type ContractModeInfo } from '../meta/Contracts';
 import type { OutfitLooks } from '../player/OutfitRenderer';
@@ -79,6 +80,18 @@ export class Game {
   readonly collision = new CollisionWorld();
   /** 맵별 환경 이벤트 (전기 스파크 · 증기 · 감염 구역) */
   readonly env = new EnvironmentEvents();
+  /** 3차 지역 특수 이벤트 (감염 안개 · 좀비 폭주 · 정전 · 보급품 투하 · 변이 경보) — 동시에 1개 */
+  readonly specials = new SpecialEvents({
+    apply: (k, v) => this.applySpecial(k, v),
+    onStart: (k) => this.onSpecialStart(k),
+    onEnd: (k, why) => this.onSpecialEnd(k, why),
+    onTick: (k) => this.tickSpecial(k),
+  });
+  private supplyCrate: SupplyCrate | null = null;
+  private flashlight: Flashlight | null = null;
+  private specialHudKey = '';
+  /** 이번 판 보급 상자 획득 수 (테스트 · 디버그) */
+  supplyPicked = 0;
   /** 이번 판 규칙 (모드 + 난이도 합산, 판 시작 때 확정) */
   rules: RunRules = resolveRules('endless', 'normal');
   /** 10웨이브 도전: 최종 보스 ID (-1 = 아직 없음) */
@@ -437,6 +450,7 @@ export class Game {
         this.projectiles.step(step);
         this.zombies.step(step, this.time, this.gameCamera.camera);
         this.env.step(step, this.envTargets);
+        this.specials.step(step);
         this.enemyShots.step(step);
         this.bosses.step(step, this.zombies, this.gameCamera.camera, !this.player.dead);
         // 경험치 결정 흡수 → 경험치 (레벨업은 아래에서 상태 전환)
@@ -530,6 +544,8 @@ export class Game {
     this.telegraphs.clear();
     this.bosses.reset();
     this.env.reset();
+    this.specials.reset();
+    this.supplyPicked = 0;
     this.finalBossId = -1;
     this.lastBossReward = null;
     this.ui.setBoss(null);
@@ -1085,6 +1101,8 @@ export class Game {
       this.zombies.setDifficulty(params);
       this.ui.showWaveBanner(params.wave);
       this.bosses.onWave(params.wave, this.zombies);
+      // 특수 이벤트: 웨이브 3부터 일반 웨이브 시작 때 확률로. 보스가 아직 살아 있으면 폭주 · 변이는 제외
+      if (this.runId) this.specials.onWave(params.wave, isBossWave(params.wave, BOSS_CONFIG.firstWave, BOSS_CONFIG.every), (k) => !(this.zombies.boss && (k === 'horde' || k === 'mutation')));
     };
 
     this.input.onPointerMove = (x, y) => this.ui.moveCursor(x, y);
@@ -1302,6 +1320,7 @@ export class Game {
     this.threats.clear();
     this.damageNumbers.clear();
     this.env.reset();
+    this.specials.reset();
     this.orbs.reset();
     this.ui.setBoss(null);
     this.ui.hideAlert();
@@ -1464,6 +1483,106 @@ export class Game {
     this.ui.setMenu({ map: this.settings.map, mode: this.settings.mode, locked: MODES[this.settings.mode].difficultyLocked, label: `${MAPS[this.settings.map].title} · ${rules.label}`, best });
     this.ui.setGameSettings({ ...this.settings, difficulty: rules.difficultyId });
     this.contractUI?.render();
+  }
+
+  // ── 3차 특수 이벤트
+
+  /** 효과 세기 반영 (안개 · 정전은 서서히, 0 이면 원래대로) */
+  private applySpecial(kind: SpecialKind, k: number): void {
+    if (kind === 'fog') this.world.setFogEvent(k);
+    else if (kind === 'blackout') {
+      this.world.setDim(k);
+      this.flashlight ??= new Flashlight(this.scene);
+      this.flashlight.set(k, this.player.position.x, this.player.position.z, this.player.bodyAimYaw);
+    }
+  }
+
+  private onSpecialStart(kind: SpecialKind): void {
+    const z = this.zombies.eventMod;
+    if (kind === 'horde') {
+      const H = SPECIAL_EVENTS.horde;
+      Object.assign(z, { interval: H.intervalMul, maxAlive: H.maxAliveMul, cap: this.quality === 'low' ? H.capLow : H.cap });
+    } else if (kind === 'mutation') z.special = SPECIAL_EVENTS.mutation.specialMul;
+    else if (kind === 'supply' && !this.placeSupply()) { this.specials.end('time'); return; }
+    this.ui.showAlert(`WARNING — ${specialTitle(kind)}`, specialText(kind), 'phase');
+    this.audio.eliteStinger();
+    this.specialHudKey = '';
+    this.tickSpecial(kind);
+  }
+
+  private onSpecialEnd(kind: SpecialKind, why: 'time' | 'boss' | 'reset'): void {
+    // 환경 원상 복구 (생성 배율 · 특수 비율 · 안개 · 조명) + 임시 오브젝트 정리
+    Object.assign(this.zombies.eventMod, { interval: 1, maxAlive: 1, special: 1, cap: Infinity });
+    this.world.setFogEvent(0);
+    this.world.setDim(0);
+    this.flashlight?.set(0, 0, 0, 0);
+    this.supplyCrate?.remove();
+    this.specialHudKey = '';
+    this.ui.setEventHud(null);
+    if (why === 'time' && this.state === 'playing' && kind !== 'supply') this.ui.toast(L(`${specialTitle(kind)} 종료 — 원래 상태로 돌아왔습니다`, `${specialTitle(kind)} over — back to normal`));
+  }
+
+  /** 매 스텝: 남은 시간 HUD · 손전등 위치 · 보급 상자 획득 */
+  private tickSpecial(kind: SpecialKind): void {
+    const sp = this.specials;
+    const c0 = kind === 'supply' && this.supplyCrate?.active ? this.supplyCrate.group.position : null;
+    const dist = c0 ? Math.round(Math.hypot(c0.x - this.player.position.x, c0.z - this.player.position.z)) : -1;
+    const key = `${kind}|${Math.ceil(sp.remaining)}|${dist}`;
+    if (key !== this.specialHudKey) { this.specialHudKey = key; this.ui.setEventHud({ name: dist >= 0 ? `${specialTitle(kind)} · ${dist}m` : specialTitle(kind), time: Math.ceil(sp.remaining) }); }
+    if (kind === 'blackout') this.flashlight?.set(sp.strength, this.player.position.x, this.player.position.z, this.player.bodyAimYaw);
+    const c = this.supplyCrate;
+    if (kind === 'supply' && c?.active) {
+      c.update(SIMULATION.fixedTimeStep);
+      const p = this.player.position;
+      if (this.player.isAlive() && Math.hypot(p.x - c.group.position.x, p.z - c.group.position.z) <= SPECIAL_EVENTS.supply.pickRadius) this.pickSupply();
+    }
+  }
+
+  /**
+   * 보급 상자 위치: 플레이어에서 6~13m, 길찾기 칸이 비어 있고 실제 경로로 갈 수 있는 곳 (장애물 안 · 막힌 곳 제외).
+   * 못 찾으면 false (이벤트 취소)
+   */
+  private placeSupply(): boolean {
+    const S = SPECIAL_EVENTS.supply, nav = this.zombies.nav, p = this.player.position;
+    nav.update(p.x, p.z, true);
+    for (let i = 0; i < 80; i++) {
+      const a = Math.random() * Math.PI * 2, d = S.minDist + Math.random() * (S.maxDist - S.minDist);
+      const x = p.x + Math.sin(a) * d, z = p.z + Math.cos(a) * d;
+      if (!this.supplySpotOk(x, z, S.maxDist * 2.2)) continue;
+      this.supplyCrate ??= new SupplyCrate(this.scene);
+      this.supplyCrate.place(x, z);
+      return true;
+    }
+    return false;
+  }
+
+  /** 보급 상자를 둘 수 있는 자리인지 (테스트에서도 사용) */
+  supplySpotOk(x: number, z: number, maxPath = Infinity): boolean {
+    const nav = this.zombies.nav;
+    if (!nav.isFree(x, z) || this.collision.overlapsCircle(x, z, 0.75)) return false;
+    // 주변 칸도 비어 있어야 함 (벽에 붙어 반쯤 묻히지 않게) + 플레이어까지 실제 경로 거리
+    for (const [dx, dz] of [[0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]]) if (!nav.isFree(x + dx, z + dz)) return false;
+    const pd = nav.pathDistance(x, z);
+    return Number.isFinite(pd) && pd <= maxPath;
+  }
+
+  /** 보급 상자 위치 (테스트) */
+  get supplyPos(): { x: number; z: number } | null {
+    const c = this.supplyCrate;
+    return c?.active ? { x: c.group.position.x, z: c.group.position.z } : null;
+  }
+
+  private pickSupply(): void {
+    const S = SPECIAL_EVENTS.supply;
+    const healed = this.player.heal(S.heal * this.rules.eliteHealMul);
+    for (const id of this.weapons.slots) { const g = this.weapons.gun(id); if (!g.reloading) g.ammo = g.stats.magazineSize; }
+    const c = this.supplyCrate!;
+    this.orbs.spawn(c.group.position.x, c.group.position.z, S.xp);
+    this.supplyPicked++;
+    this.effects.dustBurst(c.group.position, 1);
+    this.audio.pickup();
+    this.ui.toast(L(`보급품 획득 — 체력 +${Math.round(healed)} · 탄창 보충 · 경험치 ${S.xp}`, `Supplies collected — +${Math.round(healed)} health · ammo refilled · ${S.xp} XP`));
+    this.specials.end('time');
   }
 
   /** 위험 보너스 장부에 지금까지 번 기본 크레딧 반영 (늘어난 만큼만, 지금 웨이브 배율) */

@@ -168,14 +168,22 @@ export class ZombieManager {
     return elite ? makeElite(base) : base;
   }
 
+  /**
+   * 특수 이벤트 배율 (좀비 폭주 · 변이 경보). 이벤트가 끝나면 Game 이 1 로 되돌린다.
+   * cap: 폭주 중 동시 최대 수 절대 상한 (모바일 성능)
+   */
+  readonly eventMod = { interval: 1, maxAlive: 1, special: 1, cap: Infinity };
+
   /** 보스가 살아 있으면 일반 좀비 수 · 생성 간격 조정 */
   get effectiveMaxAlive(): number {
     const base = Math.round(this.difficulty.maxAlive * this.mode.maxAlive);
-    return this.boss ? Math.max(4, Math.floor(base * BOSS_CONFIG.aliveMaxMul)) : base;
+    const n = this.boss ? Math.max(4, Math.floor(base * BOSS_CONFIG.aliveMaxMul)) : base;
+    const e = this.eventMod;
+    return e.maxAlive === 1 ? n : Math.max(n, Math.min(e.cap, Math.round(n * e.maxAlive)));
   }
 
   get effectiveInterval(): number {
-    const base = this.difficulty.spawnInterval * this.mode.spawnInterval;
+    const base = this.difficulty.spawnInterval * this.mode.spawnInterval * this.eventMod.interval;
     return this.boss ? base * BOSS_CONFIG.intervalMul : base;
   }
 
@@ -188,7 +196,7 @@ export class ZombieManager {
     let total = 0;
     const weights: number[] = [];
     for (const k of SPAWN_KINDS) {
-      let w = spawnWeight(k, wave) * (k === 'walker' ? 1 : this.mode.specialWeight);
+      let w = spawnWeight(k, wave) * (k === 'walker' ? 1 : this.mode.specialWeight * this.eventMod.special);
       if (w > 0 && k !== 'walker' && this.aliveOf(k) >= spawnCap(k, wave)) w = 0;
       weights.push(w);
       total += w;
