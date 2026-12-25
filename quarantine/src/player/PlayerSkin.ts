@@ -528,6 +528,9 @@ export class PlayerSkin {
     this.model.updateMatrixWorld(true);
   }
 
+  /** 어깨 관절 (위팔 뼈 시작, 월드). side 0 = 왼쪽, 1 = 오른쪽 */
+  shoulderPos(side: 0 | 1, out: THREE.Vector3): THREE.Vector3 { return this.arms[side].a.getWorldPosition(out); }
+
   /** 오른손 손바닥 (총을 손에 붙여 같이 떨어뜨림) */
   get rightPalm(): THREE.Object3D { return this.hands[1].palm; }
 

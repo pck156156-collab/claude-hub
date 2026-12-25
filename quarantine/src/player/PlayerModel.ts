@@ -83,6 +83,11 @@ const MELEE_GUN = new THREE.Vector3(0.36, -0.42, 0.08);
 const GUN_POS = new THREE.Vector3(MUZ.x, MUZ.y - HIP_H, MUZ.z - GUN_TIP_Z);
 /** 상체 회전 (조준 자세에서 왼쪽 어깨가 앞으로) */
 const CHEST_TWIST = -0.35;
+/**
+ * 소총 견착 (조준 중): 개머리판 끝이 오른쪽 어깨 관절에서 이만큼 떨어진 곳(어깨 앞 오목한 곳)에 닿게 총을 당긴다.
+ * fwd = 조준 방향 앞, in = 몸 안쪽(왼쪽), down = 아래 (m)
+ */
+const SHOULDER_POCKET = { fwd: 0.07, in: 0.05, down: 0.04 };
 const ZERO = new THREE.Vector3();
 
 const COLORS = {
@@ -891,6 +896,22 @@ export class PlayerModel {
       this.gun.quaternion.copy(this.gq2.invert().multiply(this.gq));
       this.gun.updateMatrix();
       this.gun.updateMatrixWorld(true);
+      // 견착: 조준 중에는 개머리판을 오른쪽 어깨에 붙인다 (동작 원본은 총을 몸 앞으로 멀리 내밀어 팔이 뻗고,
+      // 옆걸음 중에는 머리 위까지 들림). 권총 · 재장전 · 근접 중에는 하지 않음
+      const sk = this.shownGun === 'p9' ? 0 : Math.min(1, this.aimBlend) * (1 - this.reloadBlend) * (1 - P.meleeW) * w;
+      if (sk > 0.01) {
+        const stock = this.gun.localToWorld(this.stockLocal(gm, this.v4));
+        const fwd = this.v1.set(0, 0, 1).applyQuaternion(this.gun.getWorldQuaternion(this.gq2)).setY(0).normalize();
+        const inward = this.v2.crossVectors(this.up, fwd);
+        const pocket = skin.shoulderPos(1, this.v5)
+          .addScaledVector(fwd, SHOULDER_POCKET.fwd).addScaledVector(inward, SHOULDER_POCKET.in).addScaledVector(this.up, -SHOULDER_POCKET.down);
+        const delta = pocket.sub(stock).multiplyScalar(sk);
+        this.gun.getWorldPosition(this.gp).add(delta);
+        this.upper.worldToLocal(this.gun.position.copy(this.gp));
+        this.gun.updateMatrix();
+        this.gun.updateMatrixWorld(true);
+        this.shoulderGap = delta.length() / sk;
+      } else this.shoulderGap = 0;
       // 오른손은 총 손잡이로 (근접 공격으로 넘어가는 중에는 무기를 쥔 손 쪽으로 섞음)
       this.upper.localToWorld(this.gunPoint(gm.grip.x, gm.grip.y, gm.grip.z, this.v5));
       P.hand[1].lerp(this.v5, 1 - P.meleeW);
@@ -907,6 +928,35 @@ export class PlayerModel {
     this.root.removeFromParent();
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
+  }
+
+  /** 견착 전 개머리판 끝과 어깨 사이 거리 (m, 테스트 · 디버그) */
+  shoulderGap = 0;
+  private readonly stockCache = new Map<string, THREE.Vector3>();
+  /** 개머리판 끝 (총 그룹 좌표): 보이는 총 모양에서 가장 뒤쪽 점들의 가운데 */
+  private stockLocal(gm: GunModel, out: THREE.Vector3): THREE.Vector3 {
+    const src = gm.model && gm.model.visible ? gm.model : gm.proc;
+    const key = `${src.uuid}:${gm.shift}`;
+    let c = this.stockCache.get(key);
+    if (!c) {
+      gm.group.updateMatrixWorld(true);
+      const inv = new THREE.Matrix4().copy(gm.group.matrixWorld).invert();
+      const pts: THREE.Vector3[] = [];
+      const m = new THREE.Matrix4();
+      src.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.geometry?.attributes.position) return;
+        m.multiplyMatrices(inv, mesh.matrixWorld);
+        const pos = mesh.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) pts.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m));
+      });
+      const minZ = pts.reduce((a, p) => Math.min(a, p.z), Infinity);
+      const rear = pts.filter((p) => p.z < minZ + 0.03);
+      c = rear.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / Math.max(1, rear.length));
+      if (!Number.isFinite(c.z)) c.set(0, gm.grip.y + 0.04, gm.grip.z - 0.2);
+      this.stockCache.set(key, c);
+    }
+    return out.copy(c);
   }
 
   /** 소총 로컬 좌표 → 상체(upper) 좌표 */

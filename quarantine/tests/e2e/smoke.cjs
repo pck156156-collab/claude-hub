@@ -805,6 +805,32 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     allErrors.push(...A.errs, ...B.errs);
   }
 
+  // ══ S22. 소총 견착: 제자리 · 옆걸음 · 앞으로 달리며 사격할 때 오른손이 목보다 아래(총이 머리 위로 들리지 않음) ·
+  //        어깨에서 0.33 m 이내(팔을 쭉 뻗어 총을 멀리 내밀지 않음) · 권총은 두 팔을 앞으로 뻗은 자세 유지
+  {
+    const { ctx, p, errs } = await open(b, fileUrl, { viewport: { width: 400, height: 400 } });
+    await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    await p.evaluate(() => { const g = window.__game; g.startRun(); g.stop(); g.zombies.spawningEnabled = false; window.__st = (n) => { for (let i = 0; i < n; i++) g.advance(1 / 60, false); }; });
+    await p.mouse.move(200, 10);
+    const meas = () => p.evaluate(() => {
+      const m = window.__game.model, V = window.__game.player.position.constructor;
+      const bone = (n) => { let o = null; m.root.traverse((x) => { if (x.isBone && x.name === n) o = x; }); return o; };
+      const sh = bone('UpperArmR').getWorldPosition(new V()), hand = bone('PalmR').getWorldPosition(new V()), neck = bone('Neck').getWorldPosition(new V());
+      return { below: +(neck.y - hand.y).toFixed(3), reach: +hand.distanceTo(sh).toFixed(3), gun: m.shownGun };
+    });
+    const r = {};
+    await p.mouse.down(); await p.evaluate(() => window.__st(40)); r.stand = await meas();
+    await p.keyboard.down('KeyA'); await p.evaluate(() => window.__st(40)); r.left = await meas(); await p.keyboard.up('KeyA');
+    await p.keyboard.down('KeyW'); await p.evaluate(() => window.__st(40)); r.fwd = await meas(); await p.keyboard.up('KeyW');
+    await p.keyboard.press('Digit2'); await p.evaluate(() => window.__st(60)); r.pistol = await meas();
+    await p.mouse.up();
+    const ok = (x) => x.below > 0.05 && x.reach < 0.33;
+    rec('S22', '소총 견착: 제자리 · 옆걸음 · 달리며 사격 때 총이 머리 위로 들리지 않고(손이 목 아래) 어깨 가까이(0.33 m 이내) · 권총은 팔을 앞으로 뻗음',
+      ok(r.stand) && ok(r.left) && ok(r.fwd) && r.pistol.reach > 0.4 && errs.length === 0, `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
   // ══ S9. PWA (배포 서버): 매니페스트 · 아이콘 · 서비스 워커 · 오프라인 재실행
   if (httpUrl) {
     const ctx = await b.newContext({ viewport: { width: 1280, height: 720 }, locale: 'ko-KR' });
