@@ -1210,6 +1210,33 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await ctx.close();
   }
 
+  // ══ S27. 휴대폰 메뉴 터치: 가로(낮은 화면)에서도 탭 목록 · 탭 내용이 손가락으로 스크롤되고 모든 탭(맨 아래 '크레딧'까지)을 눌러 열 수 있음 ·
+  //        세로는 탭이 아래쪽에 모두 보임 · 탭 버튼은 손가락 크기(높이 44px 이상)
+  {
+    const out = {};
+    for (const [n, w, h] of [['L780x360', 780, 360], ['L863x360', 863, 360], ['P412x839', 412, 839]]) {
+      const { ctx, p, errs } = await open(b, fileUrl, { viewport: { width: w, height: h }, isMobile: true, hasTouch: true });
+      await wait(400);
+      const cdp = await ctx.newCDPSession(p);
+      const swipe = async (sel) => {
+        const [x, y] = await p.evaluate((s) => { const e = document.querySelector(s).getBoundingClientRect(); return [Math.round(e.x + e.width / 2), Math.round(e.y + e.height / 2) + 40]; }, sel);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        for (let i = 1; i <= 10; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - i * 15 }] }); await wait(16); }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await wait(450);
+        return p.evaluate((s) => document.querySelector(s).scrollTop, sel);
+      };
+      const r = { minH: await p.evaluate(() => Math.min(...[...document.querySelectorAll('.nav-item')].map((e) => e.getBoundingClientRect().height))) };
+      if (n[0] === 'L') r.navScroll = await swipe('.menu-nav');
+      const c = await p.evaluate(() => { const e = document.querySelector('.nav-item[data-tab=credits]').getBoundingClientRect(); return [e.x + e.width / 2, e.y + e.height / 2, e.top >= 0 && e.bottom <= innerHeight && e.right <= innerWidth]; });
+      r.creditsVisible = c[2]; await p.touchscreen.tap(c[0], c[1]); await wait(300); r.tab = await p.evaluate(() => window.__game.ui.currentTab);
+      await p.evaluate(() => window.__game.ui.showTab('settings')); await wait(400);
+      r.settingsScroll = await swipe('.menu-content');
+      out[n] = r; allErrors.push(...errs); await ctx.close();
+    }
+    const ok = Object.entries(out).every(([n, r]) => r.minH >= 44 && r.creditsVisible && r.tab === 'credits' && r.settingsScroll > 30 && (n[0] !== 'L' || r.navScroll > 30));
+    rec('S27', "휴대폰 메뉴 터치: 가로(낮은 화면)에서도 탭 목록 · 탭 내용이 손가락으로 스크롤되고 맨 아래 '크레딧' 탭까지 눌러 열림 · 세로는 아래쪽 탭이 모두 보임 · 탭 높이 44px 이상", ok, JSON.stringify(out));
+  }
+
   rec('E0', '콘솔 오류 없음 (정상 흐름)', allErrors.length === 0, allErrors.slice(0, 5).join(' | ') || '없음');
   await b.close();
   const failed = results.filter((r) => !r.pass).length;
