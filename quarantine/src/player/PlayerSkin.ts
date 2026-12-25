@@ -538,6 +538,7 @@ export class PlayerSkin {
     this.legW = 0; this.upW = 0; this.stopT = 0; this.raiseT = 0; this.movedT = 0; this.phase = 0;
     this.hipYaw = 0; this.hipBack = false; this.turnT = 0; this.plantYaw = 0; this.stillT = 0; this.turnDir = 0; this.turnName = 'turnL'; this.stopName = '';
     this.lastMove.set(0, 0); this.prevAim = 0; this.clipW = 0; this.moveFlat = 0; this.procTorsoW.identity();
+    this.twistPrev.clear(); // 팔뚝 비틀림 이어붙임 기록도 처음처럼 (남아 있으면 같은 자세가 360° 다른 쪽으로 풀려 팔뚝이 180° 꼬임)
     this.playing.legs = ''; this.playing.upper = '';
     this.model.updateMatrixWorld(true);
   }

@@ -969,6 +969,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       // 정전
       sp.start('blackout'); run(180);
       out.black = { hemi: +(hemi.intensity / base.hemi).toFixed(2), sun: +(g.world.sun.intensity / base.sun).toFixed(2), flash: !!g.scene.getObjectByName('event-flashlight') };
+      // 손전등 모양: 판의 캐릭터 쪽(z 작음)이 빛이 나오는 좁은 끝, 멀수록 넓게 퍼짐 (판 위치 → 텍스처 좌표 → 캔버스 픽셀로 확인)
+      {
+        const fm = g.scene.getObjectByName('event-flashlight'), img = fm.material.map.image, ctx2 = img.getContext('2d');
+        const pos = fm.geometry.attributes.position, uvA = fm.geometry.attributes.uv;
+        let zMin = Infinity, zMax = -Infinity, vAtMin = 0, vAtMax = 0;
+        for (let i = 0; i < pos.count; i++) { const z = pos.getZ(i); if (z < zMin) { zMin = z; vAtMin = uvA.getY(i); } if (z > zMax) { zMax = z; vAtMax = uvA.getY(i); } }
+        const rowAt = (t) => { const v = vAtMin + (vAtMax - vAtMin) * t; return Math.min(img.height - 1, Math.max(0, Math.round((fm.material.map.flipY ? 1 - v : v) * img.height))); };
+        const width = (t) => { const d = ctx2.getImageData(0, rowAt(t), img.width, 1).data; let n = 0; for (let x = 0; x < img.width; x++) if (d[x * 4 + 3] > 8) n++; return n; };
+        out.black.beam = { near: width(0.1), far: width(0.7) };
+      }
       run(60 * 40);
       out.blackEnd = { hemi: hemi.intensity === base.hemi, sun: g.world.sun.intensity === base.sun, flash: !!g.scene.getObjectByName('event-flashlight') };
       // 변이 경보
@@ -1007,7 +1017,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     });
     const ok = r.fog.atPlayer <= 0.25 && r.fog.atFar >= 0.75 && r.clearCr > 0 && r.pick.cr > 0 && r.fog.hud === 'INFECTED FOG' && r.dup === false && r.paused.same && r.paused.state === 'paused' &&
       !r.fogEnd.active && r.fogEnd.near && r.fogEnd.far && r.fogEnd.color &&
-      r.black.hemi <= 0.45 && r.black.hemi >= 0.3 && r.black.flash && r.blackEnd.hemi && r.blackEnd.sun && !r.blackEnd.flash &&
+      r.black.hemi <= 0.45 && r.black.hemi >= 0.3 && r.black.flash && r.black.beam.near < r.black.beam.far && r.blackEnd.hemi && r.blackEnd.sun && !r.blackEnd.flash &&
       r.mut.special > 1 && r.mut.capBonus > 0 && r.mut.elite > 1 && r.mutEnd.special === 1 && r.mutEnd.capBonus === 0 && r.mutEnd.elite === 1 &&
       r.horde.iv < 0.7 && r.horde.ma1 > r.horde.ma0 && r.horde.ma1 <= r.horde.cap && r.horde.maxAlive <= r.horde.cap && r.horde.endIv === 1 && !r.horde.active &&
       r.spots.n === r.spots.total && r.pick.picked === 1 && !r.pick.active && !r.pick.crate && r.pick.hp > 0 &&

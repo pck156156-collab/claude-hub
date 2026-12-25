@@ -269,12 +269,14 @@ export class Flashlight {
     c.width = 64; c.height = 128;
     const g = c.getContext('2d');
     if (g) {
-      const grd = g.createRadialGradient(32, 128, 4, 32, 128, 128);
+      // 캔버스 위쪽(y=0)이 판의 캐릭터 쪽 끝(z=0, v=1)에 붙는다 → 꼭짓점(빛이 나오는 곳)을 위에, 넓게 퍼지는 쪽을 아래에
+      // (예전에는 반대로 그려 캐릭터 앞이 넓고 멀수록 좁아지는, 거꾸로 된 빛이었다)
+      const grd = g.createRadialGradient(32, 0, 4, 32, 0, 128);
       grd.addColorStop(0, 'rgba(255,240,200,0.95)');
       grd.addColorStop(0.6, 'rgba(255,230,180,0.35)');
       grd.addColorStop(1, 'rgba(255,220,160,0)');
       g.fillStyle = grd;
-      g.beginPath(); g.moveTo(32, 128); g.lineTo(0, 0); g.lineTo(64, 0); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(32, 0); g.lineTo(0, 128); g.lineTo(64, 128); g.closePath(); g.fill();
     }
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
