@@ -66,6 +66,8 @@ export interface RunSettlement {
   fragments: number;
   /** 위험 보너스 (탈출 모드만. 없으면 paid 0) — total 에 포함 */
   risk: RiskPayout;
+  /** 특수 이벤트 보상 (보급품 · 생존 보상) — total 에 포함, 배율 없음 */
+  event: number;
 }
 
 /** 판 정산 때 넘기는 위험 보너스 장부 스냅숏 */
@@ -254,7 +256,7 @@ export class Profile {
    * 판 정산: 같은 runId 는 한 번만 지급. 지급했으면 보상 내역, 이미 정산한 판이면 null.
    * 통계(누적 크레딧 · 최고 웨이브 · 플레이 횟수)도 같은 저장에서 갱신한다.
    */
-  settleRun(runId: string, s: RunSummary, reachedWave: number, contractId: string | null = null, fragments = 0, risk: RiskInput | null = null): RunSettlement | null {
+  settleRun(runId: string, s: RunSummary, reachedWave: number, contractId: string | null = null, fragments = 0, risk: RiskInput | null = null, eventCredits = 0): RunSettlement | null {
     return this.commit<RunSettlement | null>((d) => {
       if (d.settled.includes(runId)) return null;
       const base = computeReward(s);
@@ -263,7 +265,8 @@ export class Profile {
       const contract = c ? c.reward : 0;
       // 위험 보너스: 탈출이면 전부, 아니면 확보분 + 미확보분 50% (기본 · 계약 · 조각과 별개, 한 번만)
       const rp = riskPayout(risk, !!risk?.extracted);
-      const total = base.total + contract + rp.paid;
+      const event = Math.max(0, Math.floor(Number.isFinite(eventCredits) ? eventCredits : 0));
+      const total = base.total + contract + rp.paid + event;
       d.credits += total;
       d.stats.totalEarned += total;
       d.stats.bestWave = Math.max(d.stats.bestWave, Math.floor(reachedWave));
@@ -275,7 +278,7 @@ export class Profile {
       if (rp.extracted) d.stats.extractions++;
       d.stats.riskEarned += rp.paid;
       d.settled = [...d.settled, runId].slice(-SETTLED_KEEP);
-      return { base, contractId: c ? c.id : null, contract, total, fragments: Math.max(0, Math.floor(fragments)), risk: rp };
+      return { base, contractId: c ? c.id : null, contract, total, fragments: Math.max(0, Math.floor(fragments)), risk: rp, event };
     });
   }
 

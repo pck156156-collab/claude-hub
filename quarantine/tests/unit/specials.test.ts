@@ -93,3 +93,29 @@ describe('지역 특수 이벤트', () => {
     expect(ev.stats.started).toBe(0);
   });
 });
+
+describe('특수 이벤트 밸런스 (보상 · 배율)', () => {
+  it('생존 보상: 위험 이벤트만, 웨이브 비례 · 보급품은 0', async () => {
+    const { specialClearCredits } = await import('../../src/world/SpecialEvents');
+    expect(specialClearCredits('supply', 8)).toBe(0);
+    expect(specialClearCredits('horde', 3)).toBe(SPECIAL_EVENTS.clear.horde + 3 * SPECIAL_EVENTS.clear.perWave);
+    expect(specialClearCredits('horde', 12)).toBeGreaterThan(specialClearCredits('horde', 3));
+    // 웨이브 하나 기본 보상(≈200 CR)보다 작게
+    for (const k of ['fog', 'horde', 'blackout', 'mutation'] as const) expect(specialClearCredits(k, 14)).toBeLessThan(120);
+  });
+  it('보급품: 회복은 최대 체력 30% (최소 30), 경험치 · 크레딧은 웨이브 비례', async () => {
+    const { supplyReward } = await import('../../src/world/SpecialEvents');
+    expect(supplyReward(3, 100).heal).toBe(30);
+    expect(supplyReward(3, 200).heal).toBe(60);
+    const a = supplyReward(3, 100), b = supplyReward(12, 100);
+    expect(b.xp).toBeGreaterThan(a.xp);
+    expect(b.credits).toBeGreaterThan(a.credits);
+    expect(b.credits).toBeLessThan(100);
+  });
+  it('폭주는 조정 전보다 완화 (생성 ×1.67 이하), 변이는 상한 · 엘리트까지 올림', () => {
+    expect(1 / SPECIAL_EVENTS.horde.intervalMul).toBeLessThanOrEqual(1.7);
+    expect(SPECIAL_EVENTS.horde.maxAliveMul).toBeLessThanOrEqual(1.3);
+    expect(SPECIAL_EVENTS.mutation.capBonus).toBeGreaterThan(0);
+    expect(SPECIAL_EVENTS.mutation.eliteMul).toBeGreaterThan(1);
+  });
+});

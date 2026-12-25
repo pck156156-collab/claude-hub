@@ -187,3 +187,19 @@ describe('장비 도감', () => {
     expect(ITEM_BY_ID[STARTER_IDS[0]].starter).toBe(true);
   });
 });
+
+describe('특수 이벤트 보상 정산', () => {
+  it('이벤트 크레딧은 합계에 그대로 더해지고 위험 보너스 배율 · 사망 감액이 없다', () => {
+    const store = new Map<string, string>();
+    const mem = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k), key: () => null, length: 0, clear: () => store.clear() } as unknown as Storage;
+    const p = new Profile(mem);
+    const c0 = p.credits;
+    const r = p.settleRun('ev-1', { kills: 10, waves: 2, bosses: 0, time: 130 }, 3, null, 0, { secured: 0, atRisk: 40, extracted: false }, 77)!;
+    expect(r.event).toBe(77);
+    expect(r.total).toBe(r.base.total + r.contract + r.risk.paid + 77);
+    expect(p.credits - c0).toBe(r.total);
+    // 같은 판 다시 정산해도 중복 지급 없음
+    expect(p.settleRun('ev-1', { kills: 10, waves: 2, bosses: 0, time: 130 }, 3, null, 0, null, 77)).toBeNull();
+    expect(p.credits - c0).toBe(r.total);
+  });
+});

@@ -19,6 +19,8 @@ export interface ExtractInfo {
   contract: number;
   /** 확보된 위험 보너스 (지금 탈출하면 전부) */
   risk: number;
+  /** 특수 이벤트 보상 (보급품 · 생존) */
+  event: number;
   /** 이번 판 조각 · 보유 조각 */
   runFragments: number;
   fragments: number;
@@ -48,7 +50,7 @@ export class ExtractUI {
       row(L('처치한 좀비', 'Zombies killed'), fmt(i.kills)) +
       row(L('보급품 조각', 'Supply fragments'), L(`이번 판 +${i.runFragments} · 보유 ${i.fragments}`, `+${i.runFragments} this run · ${i.fragments} held`)) +
       row(L('현재 확보 크레딧', 'Credits secured'), `${fmt(i.credits)} CR`, 'wide') +
-      row(L('내역', 'Breakdown'), L(`기본 ${fmt(i.base)} · 계약 ${fmt(i.contract)} · 위험 보너스 ${fmt(i.risk)}`, `base ${fmt(i.base)} · contract ${fmt(i.contract)} · risk bonus ${fmt(i.risk)}`), 'wide') +
+      row(L('내역', 'Breakdown'), L(`기본 ${fmt(i.base)} · 계약 ${fmt(i.contract)} · 위험 보너스 ${fmt(i.risk)}${i.event ? ` · 이벤트 ${fmt(i.event)}` : ''}`, `base ${fmt(i.base)} · contract ${fmt(i.contract)} · risk bonus ${fmt(i.risk)}${i.event ? ` · events ${fmt(i.event)}` : ''}`), 'wide') +
       row(L('현재 위험 보너스 배율', 'Risk bonus now'), `×${i.mul.toFixed(1)}`, 'risk') +
       row(L('다음 단계 예상 배율', 'Next stage'), `×${i.nextMul.toFixed(1)}`, 'risk');
     $('ex-note').textContent = L(

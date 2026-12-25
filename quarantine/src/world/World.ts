@@ -284,13 +284,14 @@ export class World {
    * 특수 이벤트 '감염 안개': 0 = 원래 안개, 1 = 가까운 거리부터 녹회색 안개 (화면 표현만 — 판정 · 충돌 무관).
    * 같은 Fog 객체의 값만 바꾼다 (후처리 · 새 셰이더 없음)
    */
-  setFogEvent(k: number): void {
+  setFogEvent(k: number, camDist = 17.5): void {
     const fog = this.scene.fog as THREE.Fog | null;
     if (!fog) return;
     const L = this.def.lighting, F = SPECIAL_EVENTS.fog;
     const t = Math.max(0, Math.min(1, k));
-    fog.near = L.fogNear + (F.near - L.fogNear) * t;
-    fog.far = L.fogFar + (F.far - L.fogFar) * t;
+    const near = Math.max(1, camDist + F.nearOff), far = camDist + F.farOff;
+    fog.near = L.fogNear + (near - L.fogNear) * t;
+    fog.far = L.fogFar + (far - L.fogFar) * t;
     fog.color.setHex(L.fog).lerp(_fogTint.setHex(F.color), t);
   }
 

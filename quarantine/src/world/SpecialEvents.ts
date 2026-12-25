@@ -36,22 +36,53 @@ export const SPECIAL_EVENTS = {
   fade: 2,
   defs: {
     fog: { duration: 35, weight: 1, title: 'INFECTED FOG', ko: '감염 안개 — 먼 곳이 보이지 않습니다', en: 'Infected fog — long-range visibility reduced' },
-    horde: { duration: 30, weight: 1, title: 'HORDE SURGE', ko: '좀비 폭주 — 30초 동안 출현 급증', en: 'Horde surge — spawns spike for 30 s' },
+    horde: { duration: 30, weight: 1, title: 'HORDE SURGE', ko: '좀비 폭주 — 30초 동안 출현 급증 · 버티면 보상', en: 'Horde surge — spawns spike for 30 s · hold out for a reward' },
     blackout: { duration: 35, weight: 1, title: 'BLACKOUT', ko: '정전 — 주변이 어두워집니다', en: 'Blackout — the area goes dark' },
     supply: { duration: 40, weight: 1, title: 'SUPPLY DROP', ko: '보급품 투하 — 상자에 다가가 획득', en: 'Supply drop — reach the crate to collect' },
     mutation: { duration: 30, weight: 1, title: 'MUTATION ALERT', ko: '변이 경보 — 특수 감염체 출현 증가', en: 'Mutation alert — more special infected' },
   } as Record<SpecialKind, SpecialDef>,
-  /** 감염 안개: 안개 시작 · 끝 거리 (원래 값과 섞음), 색 */
-  fog: { near: 5, far: 24, color: 0x56604a },
-  /** 좀비 폭주: 생성 간격 배율 · 동시 최대 수 배율 · 절대 상한 (저사양 / 일반) */
-  horde: { intervalMul: 0.42, maxAliveMul: 1.4, capLow: 28, cap: 40 },
+  /**
+   * 감염 안개: 카메라 → 플레이어 거리(약 17.5m, 세로 화면은 더 멂) 기준 상대값.
+   * 플레이어 주변은 약간만 흐리고 화면 위쪽(먼 곳, 카메라에서 ~28m)은 거의 가린다.
+   * (밸런스 조정 전 고정값 5 ~ 24m 는 플레이어까지 66% 가려 화면 전체가 뿌옇게 됐음)
+   */
+  fog: { nearOff: -2.5, farOff: 12, color: 0x56604a },
+  /**
+   * 좀비 폭주: 생성 간격 배율 · 동시 최대 수 배율 · 절대 상한 (저사양 / 일반).
+   * 봇 시뮬레이션: 0.42 · 1.4 는 웨이브 6~9 에서 받은 피해 ×3.6 (보상 증가 없음) → 완화
+   */
+  horde: { intervalMul: 0.6, maxAliveMul: 1.3, capLow: 28, cap: 40 },
   /** 정전: 환경광 · 해 밝기 배율 (최소 시인성 유지), 손전등 바닥 빛 */
   blackout: { light: 0.38, flashlight: 0.55 },
-  /** 보급품: 생성 거리 · 획득 반경 · 보상 */
-  supply: { minDist: 4.5, maxDist: 8.5, pickRadius: 1.6, heal: 30, xp: 40 },
-  /** 변이 경보: 특수 좀비 가중치 배율 */
-  mutation: { specialMul: 2.4 },
+  /**
+   * 보급품: 생성 거리 · 획득 반경 · 보상.
+   * 회복은 최대 체력 비율(최소 healMin), 경험치 · 크레딧은 웨이브에 비례 (웨이브 하나 ≈ 200 CR 기준 소량)
+   */
+  supply: { minDist: 4.5, maxDist: 8.5, pickRadius: 1.6, healPct: 0.3, healMin: 30, xp: 30, xpPerWave: 12, credits: 30, creditsPerWave: 4 },
+  /**
+   * 변이 경보: 특수 좀비 가중치 배율 · 종류별 동시 상한 추가 · 엘리트 확률 배율.
+   * (조정 전 가중치 ×2.4 만으로는 종류별 상한에 막혀 특수 좀비 +30~40% 뿐, 위협 차이가 거의 없었음)
+   */
+  mutation: { specialMul: 3, capBonus: 1, eliteMul: 1.5 },
+  /**
+   * 생존 보상: 위험 이벤트(안개 · 폭주 · 정전 · 변이)를 끝까지 버티면 크레딧 (보스 웨이브로 끊기거나 사망하면 없음).
+   * 기본 전투 크레딧이 아니므로 위험 보너스 배율은 붙지 않고, 사망해도 계약 보상처럼 그대로 지급
+   */
+  clear: { fog: 25, horde: 45, blackout: 25, mutation: 40, perWave: 3 } as Record<Exclude<SpecialKind, 'supply'>, number> & { perWave: number },
 };
+
+/** 위험 이벤트 생존 보상 크레딧 (보급품은 0) */
+export function specialClearCredits(kind: SpecialKind, wave: number): number {
+  if (kind === 'supply') return 0;
+  const C = SPECIAL_EVENTS.clear;
+  return Math.round(C[kind] + C.perWave * Math.max(1, wave));
+}
+
+/** 보급품 보상 (웨이브 비례) */
+export function supplyReward(wave: number, maxHealth: number): { heal: number; xp: number; credits: number } {
+  const S = SPECIAL_EVENTS.supply, w = Math.max(1, wave);
+  return { heal: Math.max(S.healMin, Math.round(maxHealth * S.healPct)), xp: Math.round(S.xp + S.xpPerWave * w), credits: Math.round(S.credits + S.creditsPerWave * w) };
+}
 
 export const specialTitle = (k: SpecialKind) => SPECIAL_EVENTS.defs[k].title;
 export const specialText = (k: SpecialKind) => L(SPECIAL_EVENTS.defs[k].ko, SPECIAL_EVENTS.defs[k].en);

@@ -535,6 +535,7 @@ export class GameUI {
         (st.risk && (st.risk.paid > 0 || st.risk.lost > 0)
           ? row(L('위험 보너스', 'Risk bonus'), st.risk.extracted ? L('안전 탈출 · 전액 지급', 'Extracted · paid in full') : L(`사망 · 마지막 탈출 기회 이후분 50% (−${n(st.risk.lost)})`, `Died · 50% of bonus since last extraction point (−${n(st.risk.lost)})`), `+${n(st.risk.paid)}`, 'hl')
           : '') +
+        (st.event > 0 ? row(L('특수 이벤트 보상', 'Event rewards'), L('보급품 · 이벤트 생존', 'Supply drops · events survived'), `+${n(st.event)}`, 'hl') : '') +
         row(L('보스 특별 보상', 'Boss bonus'), L(`보스 ${extra.bosses ?? 0}마리`, `${extra.bosses ?? 0} boss(es)`), L(`조각 +${st.fragments}`, `+${st.fragments} frag.`), st.fragments > 0 ? 'hl frag' : 'frag') +
         `<div class="total"><dt>${L('합계', 'Total')}</dt><dd><b>+${n(st.total)} CR</b></dd></div>`;
       const ce = $('go-contract');

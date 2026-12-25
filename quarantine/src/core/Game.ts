@@ -55,7 +55,7 @@ import { Profile } from '../meta/Profile';
 import { BOSS_FRAGMENTS, ITEM_BY_ID, NO_ABILITIES, SLOTS, armorReduction, computeReward, type GearAbilities, type SlotId } from '../meta/Equipment';
 import { EXTRACTION, RiskLedger, canOfferExtraction, riskMultiplier, riskPayout } from '../meta/Extraction';
 import { ExtractUI } from '../ui/ExtractUI';
-import { Flashlight, SPECIAL_EVENTS, SpecialEvents, SupplyCrate, isBossWave, specialText, specialTitle, type SpecialKind } from '../world/SpecialEvents';
+import { Flashlight, SPECIAL_EVENTS, SpecialEvents, SupplyCrate, isBossWave, specialClearCredits, specialText, specialTitle, supplyReward, type SpecialKind } from '../world/SpecialEvents';
 import type { RunSettlement } from '../meta/Profile';
 import { CONTRACT_BY_ID, ContractRun, contractAvailable, contractName, contractProgressText, type ContractModeInfo } from '../meta/Contracts';
 import type { OutfitLooks } from '../player/OutfitRenderer';
@@ -92,6 +92,8 @@ export class Game {
   private specialHudKey = '';
   /** 이번 판 보급 상자 획득 수 (테스트 · 디버그) */
   supplyPicked = 0;
+  /** 이번 판 특수 이벤트 보상 크레딧 (보급품 · 생존 보상) — 정산 때 지급, 위험 보너스 배율 없음 */
+  eventCredits = 0;
   /** 이번 판 규칙 (모드 + 난이도 합산, 판 시작 때 확정) */
   rules: RunRules = resolveRules('endless', 'normal');
   /** 10웨이브 도전: 최종 보스 ID (-1 = 아직 없음) */
@@ -546,6 +548,7 @@ export class Game {
     this.env.reset();
     this.specials.reset();
     this.supplyPicked = 0;
+    this.eventCredits = 0;
     this.finalBossId = -1;
     this.lastBossReward = null;
     this.ui.setBoss(null);
@@ -1363,6 +1366,7 @@ export class Game {
       summary: { kills: this.zombies.kills, waves, bosses: this.bossKills, time: this.waves.time },
       wave: this.waves.wave, contract: this.contractRun.completedId, fragments: this.runFragments,
       risk: this.extractionMode ? { ...this.risk.snapshot(), extracted } : null,
+      event: this.eventCredits,
     });
     this.settlingId = this.runId;
     this.runId = '';
@@ -1370,7 +1374,7 @@ export class Game {
   }
 
   /** 정산 대기열 (저장 실패로 남은 판 · 보스 조각) */
-  private readonly pendingSettles: { id: string; summary: { kills: number; waves: number; bosses: number; time: number }; wave: number; contract: string | null; fragments: number; risk: { secured: number; atRisk: number; extracted: boolean } | null }[] = [];
+  private readonly pendingSettles: { id: string; summary: { kills: number; waves: number; bosses: number; time: number }; wave: number; contract: string | null; fragments: number; risk: { secured: number; atRisk: number; extracted: boolean } | null; event: number }[] = [];
   private readonly pendingBoss: { runId: string; bossId: number; n: number }[] = [];
   /** 결과 화면에 보여 줄 판 id */
   private settlingId = '';
@@ -1399,7 +1403,7 @@ export class Game {
       const p = this.pendingSettles[i];
       // 보스 조각이 아직 저장 대기면 그 판 정산도 기다림 (결과 화면 조각 수가 맞도록)
       if (this.pendingBoss.some((b) => b.runId === p.id)) { i++; continue; }
-      const r = this.profile.settleRun(p.id, p.summary, p.wave, p.contract, p.fragments, p.risk);
+      const r = this.profile.settleRun(p.id, p.summary, p.wave, p.contract, p.fragments, p.risk, p.event);
       if (r) { if (p.id === this.settlingId) this.lastReward = r; this.pendingSettles.splice(i, 1); continue; }
       // null: 이미 정산한 판이면 대기열에서 제거, 아니면 저장 실패 → 남겨 둠
       if (this.profile.isSettled(p.id)) { this.pendingSettles.splice(i, 1); continue; }
@@ -1489,7 +1493,7 @@ export class Game {
 
   /** 효과 세기 반영 (안개 · 정전은 서서히, 0 이면 원래대로) */
   private applySpecial(kind: SpecialKind, k: number): void {
-    if (kind === 'fog') this.world.setFogEvent(k);
+    if (kind === 'fog') this.world.setFogEvent(k, this.gameCamera.framing.distance);
     else if (kind === 'blackout') {
       this.world.setDim(k);
       this.flashlight ??= new Flashlight(this.scene);
@@ -1502,7 +1506,10 @@ export class Game {
     if (kind === 'horde') {
       const H = SPECIAL_EVENTS.horde;
       Object.assign(z, { interval: H.intervalMul, maxAlive: H.maxAliveMul, cap: this.quality === 'low' ? H.capLow : H.cap });
-    } else if (kind === 'mutation') z.special = SPECIAL_EVENTS.mutation.specialMul;
+    } else if (kind === 'mutation') {
+      const M = SPECIAL_EVENTS.mutation;
+      Object.assign(z, { special: M.specialMul, capBonus: M.capBonus, elite: M.eliteMul });
+    }
     else if (kind === 'supply' && !this.placeSupply()) { this.specials.end('time'); return; }
     this.ui.showAlert(`WARNING — ${specialTitle(kind)}`, specialText(kind), 'phase');
     this.audio.eliteStinger();
@@ -1512,14 +1519,19 @@ export class Game {
 
   private onSpecialEnd(kind: SpecialKind, why: 'time' | 'boss' | 'reset'): void {
     // 환경 원상 복구 (생성 배율 · 특수 비율 · 안개 · 조명) + 임시 오브젝트 정리
-    Object.assign(this.zombies.eventMod, { interval: 1, maxAlive: 1, special: 1, cap: Infinity });
+    Object.assign(this.zombies.eventMod, { interval: 1, maxAlive: 1, special: 1, cap: Infinity, capBonus: 0, elite: 1 });
     this.world.setFogEvent(0);
     this.world.setDim(0);
     this.flashlight?.set(0, 0, 0, 0);
     this.supplyCrate?.remove();
     this.specialHudKey = '';
     this.ui.setEventHud(null);
-    if (why === 'time' && this.state === 'playing' && kind !== 'supply') this.ui.toast(L(`${specialTitle(kind)} 종료 — 원래 상태로 돌아왔습니다`, `${specialTitle(kind)} over — back to normal`));
+    if (why === 'time' && this.state === 'playing' && kind !== 'supply' && this.player.isAlive()) {
+      // 끝까지 버팀 → 생존 보상 (정산 때 지급)
+      const cr = this.runId ? specialClearCredits(kind, this.waves.wave) : 0;
+      this.eventCredits += cr;
+      this.ui.toast(L(`${specialTitle(kind)} 종료 — 생존 보상 +${cr} CR`, `${specialTitle(kind)} over — survival bonus +${cr} CR`));
+    }
   }
 
   /** 매 스텝: 남은 시간 HUD · 손전등 위치 · 보급 상자 획득 */
@@ -1573,15 +1585,16 @@ export class Game {
   }
 
   private pickSupply(): void {
-    const S = SPECIAL_EVENTS.supply;
-    const healed = this.player.heal(S.heal * this.rules.eliteHealMul);
+    const R = supplyReward(this.waves.wave, this.player.maxHealth);
+    const healed = this.player.heal(R.heal * this.rules.eliteHealMul);
     for (const id of this.weapons.slots) { const g = this.weapons.gun(id); if (!g.reloading) g.ammo = g.stats.magazineSize; }
     const c = this.supplyCrate!;
-    this.orbs.spawn(c.group.position.x, c.group.position.z, S.xp);
+    this.orbs.spawn(c.group.position.x, c.group.position.z, R.xp);
+    if (this.runId) this.eventCredits += R.credits;
     this.supplyPicked++;
     this.effects.dustBurst(c.group.position, 1);
     this.audio.pickup();
-    this.ui.toast(L(`보급품 획득 — 체력 +${Math.round(healed)} · 탄창 보충 · 경험치 ${S.xp}`, `Supplies collected — +${Math.round(healed)} health · ammo refilled · ${S.xp} XP`));
+    this.ui.toast(L(`보급품 획득 — 체력 +${Math.round(healed)} · 탄창 보충 · 경험치 ${R.xp} · +${R.credits} CR`, `Supplies collected — +${Math.round(healed)} health · ammo refilled · ${R.xp} XP · +${R.credits} CR`));
     this.specials.end('time');
   }
 
@@ -1600,8 +1613,9 @@ export class Game {
     const contract = this.contractRun.done && this.contractRun.def ? this.contractRun.def.reward : 0;
     const risk = riskPayout(this.risk.snapshot(), true).paid;
     const w = this.waves.wave;
+    const event = this.eventCredits;
     this.extractUI.show({
-      wave: w, time: this.waves.time, kills: this.zombies.kills, credits: base + contract + risk, base, contract, risk,
+      wave: w, time: this.waves.time, kills: this.zombies.kills, credits: base + contract + risk + event, base, contract, risk, event,
       runFragments: this.runFragments, fragments: this.profile.fragments, mul: riskMultiplier(w), nextMul: riskMultiplier(w + 1),
     });
   }
