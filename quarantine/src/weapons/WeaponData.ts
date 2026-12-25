@@ -69,8 +69,8 @@ export interface GunDef {
 
 export const GUNS: Record<GunId, GunDef> = {
   p9: {
-    id: 'p9', name: 'P9 권총', role: '정확한 보조 무기 · 반자동 · 빠른 재장전',
-    damage: 35, pellets: 1, fireRate: 3, auto: false, magazineSize: 15, reloadTime: 1.0, fireRateScaling: 1, basePierce: 0,
+    id: 'p9', name: 'P9 권총', role: '정확한 보조 무기 · 누르고 있으면 연사 · 빠른 재장전',
+    damage: 35, pellets: 1, fireRate: 3, auto: true, magazineSize: 15, reloadTime: 1.0, fireRateScaling: 1, basePierce: 0,
     projectileSpeed: 70, range: 40, spreadDeg: 0.25, moveSpreadDeg: 0.6, pelletConeDeg: 0,
     falloffStart: 999, falloffEnd: 999, minFalloff: 1, knockback: 2.2, recoil: 0.05, flashScale: 0.7,
     tracerColor: 0xffe2a0, tracerWidth: 0.06, soundPitch: 1.35, soundBody: 0.45, rangeLabel: '중거리', holdZ: -0.45,

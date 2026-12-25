@@ -88,6 +88,8 @@ const CHEST_TWIST = -0.35;
  * fwd = 조준 방향 앞, in = 몸 안쪽(왼쪽), down = 아래 (m)
  */
 const SHOULDER_POCKET = { fwd: 0.07, in: 0.05, down: 0.04 };
+/** 긴 총 팔꿈치 방향 목표: 어깨 · 손 가운데에서 아래 · 바깥으로 (m). [왼팔(받침), 오른팔(방아쇠)] */
+const ELBOW_DOWN = { weight: 0.85, down: [0.3, 0.22] as const, out: [0.02, 0.12] as const };
 const ZERO = new THREE.Vector3();
 
 const COLORS = {
@@ -162,6 +164,7 @@ export class PlayerModel {
   // 재사용 임시 객체
   private readonly v1 = new THREE.Vector3();
   private readonly v2 = new THREE.Vector3();
+  private readonly v3 = new THREE.Vector3();
   private readonly v4 = new THREE.Vector3();
   private readonly v5 = new THREE.Vector3();
   private readonly up = new THREE.Vector3(0, 1, 0);
@@ -921,6 +924,20 @@ export class PlayerModel {
       P.hand[0].lerp(this.upper.localToWorld(this.gunPoint(gm.support.x, gm.support.y, gm.support.z, this.v4)), w);
       this.gun.getWorldQuaternion(P.gunQ);
       for (let i = 0; i < 2; i++) P.elbow[i].lerp(skin.clipElbow[i], w);
+      // 긴 총(소총 · 기관단총 · 샷건 · 기관총): 팔꿈치 방향을 "어깨 → 손 선의 아래, 살짝 바깥"으로.
+      // 동작 두 개를 섞거나 옆걸음 · 견착 중에는 동작 속 팔꿈치가 어깨보다 높이 들려 닭날개처럼 보였다
+      // (옆걸음 사격 때 왼팔꿈치가 머리 위까지). 받침 팔은 총 아래로, 방아쇠 팔은 조금 바깥으로 벌린다
+      const ew = gm && this.shownGun !== 'p9' ? ELBOW_DOWN.weight * w * (1 - P.meleeW) : 0;
+      if (ew > 0.01) {
+        const fwd = this.v1.set(0, 0, 1).applyQuaternion(this.root.getWorldQuaternion(this.gq2)).setY(0).normalize();
+        const left = this.v2.crossVectors(this.up, fwd);
+        for (let i = 0; i < 2; i++) {
+          const S = skin.shoulderPos(i as 0 | 1, this.v3), H = P.hand[i];
+          const pole = this.v4.addVectors(S, H).multiplyScalar(0.5)
+            .addScaledVector(this.up, -ELBOW_DOWN.down[i]).addScaledVector(left, (i === 0 ? 1 : -1) * ELBOW_DOWN.out[i]);
+          P.elbow[i].lerp(pole, ew);
+        }
+      }
     }
     skin.applyArms(P);
   }

@@ -828,10 +828,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await p.keyboard.down('KeyA'); await p.evaluate(() => window.__st(40)); r.left = await meas(); await p.keyboard.up('KeyA');
     await p.keyboard.down('KeyW'); await p.evaluate(() => window.__st(40)); r.fwd = await meas(); await p.keyboard.up('KeyW');
     await p.keyboard.press('Digit2'); await p.evaluate(() => window.__st(60)); r.pistol = await meas();
+    // 권총도 누르고 있으면 연사: 버튼을 계속 누른 채 2초 → 초당 발사 속도(3) × 2 ≈ 6발
+    r.pistolHold = await p.evaluate(() => { const g = window.__game; g.weapon.ammo = g.weapon.stats.magazineSize; const a0 = g.weapon.shotsFired; window.__st(120); return { gun: g.weapons.currentId, shots: g.weapon.shotsFired - a0 }; });
     await p.mouse.up();
     const ok = (x) => x.below > 0.05 && x.reach < 0.33;
-    rec('S22', '소총 견착: 제자리 · 옆걸음 · 달리며 사격 때 총이 머리 위로 들리지 않고(손이 목 아래) 어깨 가까이(0.33 m 이내) · 권총은 팔을 앞으로 뻗음',
-      ok(r.stand) && ok(r.left) && ok(r.fwd) && r.pistol.reach > 0.4 && errs.length === 0, `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    rec('S22', '소총 견착: 제자리 · 옆걸음 · 달리며 사격 때 총이 머리 위로 들리지 않고(손이 목 아래) 어깨 가까이(0.33 m 이내) · 권총은 팔을 앞으로 뻗음 · 권총도 누르고 있으면 연사(2초 5~7발)',
+      ok(r.stand) && ok(r.left) && ok(r.fwd) && r.pistol.reach > 0.4 && r.pistolHold.gun === 'p9' && r.pistolHold.shots >= 5 && r.pistolHold.shots <= 7 && errs.length === 0, `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();
   }

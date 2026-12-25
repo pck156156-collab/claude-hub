@@ -180,7 +180,7 @@ async function boot(b, ctxOpts, initScripts = [], query = '') {
     f1.shots >= Math.floor(rate) - 1 && f1.shots <= Math.ceil(rate) + 1 && f2.shots === 0 && keepDot > 0.999 && f3.active && f3.shots === 0,
     `1초 유지 사격 ${f1.shots}발 (AR-12 초당 ${rate}) · 뗀 뒤 1초 ${f2.shots}발 · 방향 유지 cos ${keepDot.toFixed(4)} · 30% 밀기: 조준 ${f3.active} 사격 ${f3.shots}발`);
 
-  // ══ P7. P9 반자동: 누르고 있어도 1발, 다시 밀면 1발 더 (연사 안 됨)
+  // ══ P7. P9: 누르고 있으면 소총처럼 연사 (2초 ≈ 초당 3발 × 2), 다시 밀어도 발사
   const slotRect = [await rect('.tc-slot[data-slot="0"]'), await rect('.tc-slot[data-slot="1"]')];
   await E(() => T.reset());
   await down(3, slotRect[1].cx, slotRect[1].cy); await up(3);
@@ -191,8 +191,8 @@ async function boot(b, ctxOpts, initScripts = [], query = '') {
   await down(2, RX, RY); await move(2, RX, RY - R);
   const p9c = await E(() => { const g = window.__game; const a0 = g.weapon.shotsFired; T.run(60); return g.weapon.shotsFired - a0; });
   await upAll();
-  rec('P7', 'P9 반자동: 조준을 2초 유지해도 1발 · 다시 밀 때마다 1발 (기존 방아쇠 규칙 그대로)',
-    p9a === 'p9' && p9b === 1 && p9c === 1, `슬롯 2 탭 → ${p9a} · 2초 유지 ${p9b}발 · 다시 밀기 ${p9c}발`);
+  rec('P7', 'P9: 조준을 2초 유지하면 연사(5~7발) · 다시 밀어도 발사',
+    p9a === 'p9' && p9b >= 5 && p9b <= 7 && p9c >= 1, `슬롯 2 탭 → ${p9a} · 2초 유지 ${p9b}발 · 다시 밀기 ${p9c}발`);
 
   // ══ P8. 총기 슬롯 버튼: 교체 · 탄약 · 선택 표시
   await down(3, slotRect[0].cx, slotRect[0].cy); await up(3);

@@ -34,7 +34,7 @@ addEnglish({
   자석: 'Magnet', '경험치 획득 범위가 넓어집니다.': 'Increases XP pickup range.',
   '경험치 증폭': 'Fast Learner', '획득 경험치가 증가합니다.': 'Increases XP gained.',
   // 무기
-  'P9 권총': 'P9 Pistol', '정확한 보조 무기 · 반자동 · 빠른 재장전': 'Accurate sidearm · semi-auto · fast reload',
+  'P9 권총': 'P9 Pistol', '정확한 보조 무기 · 누르고 있으면 연사 · 빠른 재장전': 'Accurate sidearm · hold to keep firing · fast reload',
   '근거리 고연사 · 이동 사격에 유리 · 멀수록 약함': 'High fire rate up close · good on the move · weak at range',
   'AR-12 돌격소총': 'AR-12 Assault Rifle', '균형 잡힌 화력 · 중거리 전투': 'Balanced firepower · mid-range fighting',
   'Bulldog 샷건': 'Bulldog Shotgun', '산탄 8발 · 2마리 관통 · 근거리 무리 처리': '8 pellets · pierces 2 · clears crowds up close',

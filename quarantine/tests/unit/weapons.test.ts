@@ -19,17 +19,17 @@ function shots(ws: WeaponSystem) {
 }
 
 describe('총기', () => {
-  it('P9 반자동: 방아쇠를 2초 눌러도 1발, 다시 누르면 1발', () => {
+  it('P9: 방아쇠를 누르고 있으면 소총처럼 연사 (초당 발사 속도만큼), 놓으면 멈춤', () => {
     const ws = new WeaponSystem(socket);
     const fired = shots(ws);
     ws.selectSlot(1, false);
     run(WEAPON_CONFIG.switchTime + 0.05, (dt) => ws.update(dt, false, false));
     expect(ws.currentId).toBe('p9');
     run(2, (dt) => ws.update(dt, true, false));
-    expect(fired.length).toBe(1);
-    ws.update(1 / 120, false, false);
-    run(0.5, (dt) => ws.update(dt, true, false));
-    expect(fired.length).toBe(2);
+    expect(Math.abs(fired.length - GUNS.p9.fireRate * 2)).toBeLessThanOrEqual(1);
+    const n = fired.length;
+    run(1, (dt) => ws.update(dt, false, false));
+    expect(fired.length).toBe(n);
   });
 
   it('자동 총기: 연사 속도대로 발사 · 탄창이 비면 재장전', () => {
