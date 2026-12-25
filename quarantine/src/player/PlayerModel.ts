@@ -88,8 +88,8 @@ const CHEST_TWIST = -0.35;
  * fwd = 조준 방향 앞, in = 몸 안쪽(왼쪽), down = 아래 (m)
  */
 const SHOULDER_POCKET = { fwd: 0.07, in: 0.05, down: 0.04 };
-/** 기관단총(Viper)은 개머리판을 어깨에 바짝 붙여 정조준하지 않고, 가슴 앞으로 내밀어 낮게 든 지향사격 자세 (어깨 기준 앞 · 안쪽 · 아래, m) */
-const POINT_POCKET: Partial<Record<GunId, { fwd: number; in: number; down: number }>> = { viper: { fwd: 0.2, in: 0.07, down: 0.12 } };
+/** 기관단총(Viper): 개머리판을 어깨에 바짝 붙이지 않고 가슴 앞으로 멀리 떼어 든다 (어깨 기준 앞 · 안쪽 · 아래, m) */
+const POINT_POCKET: Partial<Record<GunId, { fwd: number; in: number; down: number }>> = { viper: { fwd: 0.3, in: 0.07, down: 0.12 } };
 /** 긴 총 팔꿈치 방향 목표: 어깨 · 손 가운데에서 아래 · 바깥으로 (m). [왼팔(받침), 오른팔(방아쇠)] */
 const ELBOW_DOWN = { weight: 0.85, down: [0.3, 0.22] as const, out: [0.02, 0.12] as const };
 const ZERO = new THREE.Vector3();
@@ -943,6 +943,8 @@ export class PlayerModel {
       }
     }
     skin.applyArms(P);
+    // 기관단총: 지향사격이라 동작 원본의 '고개를 왼쪽으로 기울여 조준선에 대는' 동작을 빼고 머리를 똑바로
+    if (this.shownGun === 'viper') skin.levelHead(skin.clipW * (1 - P.meleeW) * (1 - this.reloadBlend));
   }
 
   dispose(): void {

@@ -279,6 +279,7 @@ const _b = new THREE.Vector3();
 const _c = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _q = new THREE.Quaternion();
+const _qLv = new THREE.Quaternion();
 const _pq = new THREE.Quaternion();
 const _s = new THREE.Vector3();
 const _m = new THREE.Matrix4();
@@ -605,6 +606,23 @@ export class PlayerSkin {
   }
 
   /** 팔 · 손: 손 목표(p.hand) · 팔꿈치 방향(p.elbow) · 총 회전(p.gunQ) 으로 */
+  /** 머리의 옆 기울임(귀가 어깨 쪽으로 기우는 것)만 없앤다 (0~1). 바라보는 방향은 그대로.
+   *  동작 원본은 조준할 때 고개를 왼쪽으로 기울여 조준선에 눈을 댄다 */
+  levelHead(k: number): void {
+    if (k <= 0) return;
+    const inv = _q2.copy(this.restHeadQ).invert();
+    this.head.getWorldQuaternion(_q);
+    const fwd = _a.set(0, 0, 1).applyQuaternion(inv).applyQuaternion(_q).normalize();
+    const up = _b.set(0, 1, 0).applyQuaternion(inv).applyQuaternion(_q);
+    up.addScaledVector(fwd, -up.dot(fwd)).normalize();
+    const want = _f.set(0, 1, 0).addScaledVector(fwd, -fwd.y);
+    if (want.lengthSq() < 1e-6) return;
+    want.normalize();
+    _q2.setFromUnitVectors(up, want);
+    _q.premultiply(_qLv.identity().slerp(_q2, Math.min(1, k)));
+    setWorld(this.head, _q, null);
+  }
+
   applyArms(p: RigPose): void {
     // 팔 · 손: 손바닥 가운데가 손잡이에 오도록 손목 목표를 옮기고, 손을 총 방향에 맞춰 손가락을 감는다
     for (let i = 0; i < 2; i++) {
