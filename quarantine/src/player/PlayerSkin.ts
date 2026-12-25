@@ -996,8 +996,12 @@ export class PlayerSkin {
     // 한쪽으로 반 바퀴 넘게 감기면(팔꿈치가 아래 → 위로 넘어갈 때 등) 같은 자세의 반대쪽 표현으로 천천히(약 0.3초) 풀어 준다.
     // (한 번에 다시 감으면 나눔 50% 때문에 팔뚝이 한 프레임에 180° 뒤집힌다) — wind 는 감긴 바퀴 수
     let wind = this.twistWind.get(L) ?? 0;
+    if (this.armDt <= 0) {
+      // 시간이 멈춘 화면(메뉴 · 상점 배경): 이어붙이지 않고 기본 각(±180°)으로 — 프레임 수에 따라 자세가 바뀌지 않게
+      ang = 2 * Math.atan2(d, rel.w); ang = Math.atan2(Math.sin(ang), Math.cos(ang)); wind = 0;
+    }
     const wantWind = Math.abs(ang) > Math.PI ? Math.round(ang / (2 * Math.PI)) : 0;
-    const step = 3 * Math.max(this.armDt, 1 / 120);
+    const step = 3 * this.armDt;
     wind += Math.max(-step, Math.min(step, wantWind - wind));
     // 기록 값이 아주 커지면 각과 바퀴 수를 함께 옮겨 둔다 (보이는 자세는 그대로)
     if (Math.abs(ang) > 3 * Math.PI) { const w = Math.sign(ang); ang -= w * 2 * Math.PI; wind -= w; }
