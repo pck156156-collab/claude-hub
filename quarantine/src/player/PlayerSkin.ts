@@ -198,10 +198,11 @@ export const MIXAMO_SKIN: SkinRig = {
   legBones: new Set(['Hips', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase', 'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase']),
   rag: ZOMBIE_RAG, textured: true, gear: false, muzzleAdjust: [-0.15, -0.08, -0.19],
 };
-/** 동작별 원본 이동 속도 (m/s, 제자리로 바꾸기 전) */
+/** 동작별 원본 이동 속도 (m/s, 제자리로 바꾸기 전). 달리기 · 대각선 · 뒤 달리기는 디딘 발이 땅에서 미끄러지지 않도록
+ *  실측으로 맞춤 (디딤 구간 가운데 발의 이동 방향 미끄러짐 ≈ 0, 이전 값은 이동 속도의 14~35% 만큼 발이 앞으로 끌림) */
 const CLIP_SPEED: Record<string, number> = {
-  run: 3.24, run2: 4.34, walkFire: 2.09, walkFire2: 1.58, runFire: 4.86,
-  fl: 4.84, l: 4.84, bl: 4.84, b: 7.26, br: 4.84, r: 4.84, fr: 7.26, runBack: 2.76, walkBack: 1.94, bRun: 2.48, bWalk: 1.0,
+  run: 3.24, run2: 3.73, walkFire: 2.09, walkFire2: 1.58, runFire: 4.86,
+  fl: 4.1, l: 4.84, bl: 3.2, b: 5.45, br: 3.2, r: 4.84, fr: 5.8, runBack: 2.76, walkBack: 1.94, bRun: 2.48, bWalk: 1.0,
 };
 /** 한 번만 재생하는 동작 */
 const ONCE = /^(raise|stop|runStop|backRunStop|backWalkStop|turn)/;
@@ -258,6 +259,11 @@ interface Limb {
   restQA: THREE.Quaternion;
   restQB: THREE.Quaternion;
   restQC: THREE.Quaternion;
+  /**
+   * 팔꿈치 경첩 축 (휴식 자세 세계 기준, restDirA 에 수직). 팔만 있음.
+   * Mixamo 동작에서 아래팔은 자기 x 축으로만 굽는다 → 위팔 비틀림을 이 축이 팔 평면의 법선이 되게 정한다
+   */
+  hingeRest?: THREE.Vector3;
 }
 
 const _a = new THREE.Vector3();
@@ -265,6 +271,10 @@ const _swA = new THREE.Quaternion();
 const _swInv = new THREE.Quaternion();
 const _swB = new THREE.Quaternion();
 const _swD = new THREE.Vector3();
+const _hn = new THREE.Vector3();
+const _hx = new THREE.Vector3();
+const _hm1 = new THREE.Matrix4();
+const _hm2 = new THREE.Matrix4();
 const _b = new THREE.Vector3();
 const _c = new THREE.Vector3();
 const _d = new THREE.Vector3();
@@ -347,6 +357,10 @@ export class PlayerSkin {
   private plantYaw = 0;
   /** 팔뚝 비틀림 나눔: 이전 프레임 비틀림 각 (뒤집힘 방지) */
   private readonly twistPrev = new Map<Limb, number>();
+  /** 팔 굽힘 방향(어깨→손 축에 수직) 이전 프레임 값 · 이번 프레임 시간 */
+  private readonly bendPrev = new Map<Limb, THREE.Vector3>();
+  private readonly twistWind = new Map<Limb, number>();
+  private armDt = 0;
   private stillT = 0;
   private turnDir = 0;
   private turnName = 'turnL';
@@ -450,7 +464,13 @@ export class PlayerSkin {
         restQA: a.getWorldQuaternion(new THREE.Quaternion()), restQB: b.getWorldQuaternion(new THREE.Quaternion()), restQC: c.getWorldQuaternion(new THREE.Quaternion()),
       };
     };
-    for (const names of B.arm) this.arms.push(limb(names));
+    for (const names of B.arm) {
+      const L = limb(names);
+      const h = new THREE.Vector3(1, 0, 0).applyQuaternion(L.restQB);
+      h.addScaledVector(L.restDirA, -h.dot(L.restDirA));
+      if (h.lengthSq() > 1e-6) L.hingeRest = h.normalize();
+      this.arms.push(L);
+    }
     // 손: 휴식 자세에서 손끝 방향(손바닥 → 손가락) · 손바닥 방향(엄지와 손끝으로 구함)
     B.hand.forEach((hs, i) => {
       const palm = this.arms[i].c, fingers = get(hs.base), thumb = get(hs.thumb[0]), clav = get(hs.clav);
@@ -538,7 +558,7 @@ export class PlayerSkin {
     this.legW = 0; this.upW = 0; this.stopT = 0; this.raiseT = 0; this.movedT = 0; this.phase = 0;
     this.hipYaw = 0; this.hipBack = false; this.turnT = 0; this.plantYaw = 0; this.stillT = 0; this.turnDir = 0; this.turnName = 'turnL'; this.stopName = '';
     this.lastMove.set(0, 0); this.prevAim = 0; this.clipW = 0; this.moveFlat = 0; this.procTorsoW.identity();
-    this.twistPrev.clear(); // 팔뚝 비틀림 이어붙임 기록도 처음처럼 (남아 있으면 같은 자세가 360° 다른 쪽으로 풀려 팔뚝이 180° 꼬임)
+    this.twistPrev.clear(); this.bendPrev.clear(); this.twistWind.clear(); // 팔뚝 비틀림 이어붙임 기록도 처음처럼 (남아 있으면 같은 자세가 360° 다른 쪽으로 풀려 팔뚝이 180° 꼬임)
     this.playing.legs = ''; this.playing.upper = '';
     this.model.updateMatrixWorld(true);
   }
@@ -580,6 +600,7 @@ export class PlayerSkin {
     setWorld(this.torso, _q.copy(p.chestQ).multiply(this.restTorsoQ), null);
     setWorld(this.head, _q.copy(p.headQ).multiply(this.restHeadQ), null);
     this.clipW = 0;
+    this.armDt = anim?.dt ?? 0;
     if (this.mixer && anim) this.blendClips(p, anim);
   }
 
@@ -904,12 +925,22 @@ export class PlayerSkin {
     // 꺾이는 방향: 리그의 팔꿈치 · 무릎 쪽
     const bend = _c.subVectors(pole, S);
     bend.addScaledVector(u, -bend.dot(u));
+    const perp = Math.sqrt(bend.lengthSq());
     if (bend.lengthSq() < 1e-8) bend.set(0, -1, 0).addScaledVector(u, -u.y);
     bend.normalize();
+    if (L.hingeRest) this.limitBend(L, u, bend, perp);
     const elbow = _e.copy(S).addScaledVector(u, L.len1 * cosA).addScaledVector(bend, L.len1 * sinA);
     // 위 뼈 → 팔꿈치
     const dirA = _s.subVectors(elbow, S).normalize();
-    setWorld(L.a, _q.setFromUnitVectors(L.restDirA, dirA).multiply(L.restQA), null);
+    if (L.hingeRest) {
+      // 팔: 위팔 방향 + 팔꿈치 경첩 축(= 어깨 · 팔꿈치 · 손 평면의 법선)으로 위팔 자세를 정한다.
+      // (최단 회전만 쓰면 위팔 비틀림이 정해지지 않아, 팔이 몸 앞을 가로지르거나 두 동작을 섞는 중에 한 프레임에 40° 넘게 돌았다)
+      const n = _hn.crossVectors(bend, u).normalize();
+      _hm1.makeBasis(L.restDirA, L.hingeRest, _hx.crossVectors(L.restDirA, L.hingeRest));
+      _hm2.makeBasis(dirA, n, _hx.crossVectors(dirA, n));
+      _q.setFromRotationMatrix(_hm2.multiply(_hm1.transpose()));
+      setWorld(L.a, _q.multiply(L.restQA), null);
+    } else setWorld(L.a, _q.setFromUnitVectors(L.restDirA, dirA).multiply(L.restQA), null);
     // 아래 뼈 → 손 (실제 팔꿈치 위치에서)
     const E = L.b.getWorldPosition(_a);
     const dirB = _s.subVectors(T, E);
@@ -923,6 +954,26 @@ export class PlayerSkin {
     _swB.copy(_swA).multiply(L.restQB);
     setWorld(L.b, _q.setFromUnitVectors(baseDir, dirB).multiply(_swB), null);
     return gap;
+  }
+
+  /**
+   * 팔 굽힘 방향이 어깨→손 축 둘레로 도는 속도 제한.
+   * 팔꿈치 목표(동작 두 개를 섞은 팔꿈치 등)가 어깨→손 선 가까이 지나가면 수직 성분이 거의 0 이라 굽힘 방향이
+   * 한두 프레임에 반 바퀴 돌았다 (달리며 사격 시작 순간 왼팔꿈치가 아래 → 위로 튐, 36°/프레임).
+   * 목표가 선에서 충분히 떨어져 있으면 빠르게(초당 약 20 rad), 선 가까이면 천천히(초당 약 3 rad) 따라간다.
+   */
+  private limitBend(L: Limb, u: THREE.Vector3, bend: THREE.Vector3, perp: number): void {
+    const prev = this.bendPrev.get(L);
+    if (!prev || this.armDt <= 0) { this.bendPrev.set(L, bend.clone()); return; }
+    // 이전 굽힘 방향을 이번 축에 수직으로 (축이 움직인 만큼)
+    prev.addScaledVector(u, -prev.dot(u));
+    if (prev.lengthSq() < 1e-8) { prev.copy(bend); return; }
+    prev.normalize();
+    const ang = Math.atan2(_hx.crossVectors(prev, bend).dot(u), prev.dot(bend));
+    const conf = Math.min(1, Math.max(0, (perp / L.len1 - 0.08) / 0.25));
+    const maxStep = (3 + 17 * conf) * this.armDt;
+    if (Math.abs(ang) > maxStep) bend.copy(prev).applyAxisAngle(u, Math.sign(ang) * maxStep);
+    prev.copy(bend);
   }
 
   /** 끝 뼈(손바닥)의 아래 뼈 축 비틀림 중 k 만큼을 아래 뼈로 옮긴다 (끝 뼈 월드 방향은 그대로) */
@@ -942,10 +993,17 @@ export class PlayerSkin {
     const prev = this.twistPrev.get(L) ?? ang;
     while (ang - prev > Math.PI) ang -= 2 * Math.PI;
     while (ang - prev < -Math.PI) ang += 2 * Math.PI;
-    // 계속 한쪽으로 감기면(±270° 넘음) 다시 감아 둔다 (실제로는 손목이 그만큼 돌지 않음)
-    if (Math.abs(ang) > 1.5 * Math.PI) ang -= Math.sign(ang) * 2 * Math.PI;
+    // 한쪽으로 반 바퀴 넘게 감기면(팔꿈치가 아래 → 위로 넘어갈 때 등) 같은 자세의 반대쪽 표현으로 천천히(약 0.3초) 풀어 준다.
+    // (한 번에 다시 감으면 나눔 50% 때문에 팔뚝이 한 프레임에 180° 뒤집힌다) — wind 는 감긴 바퀴 수
+    let wind = this.twistWind.get(L) ?? 0;
+    const wantWind = Math.abs(ang) > Math.PI ? Math.round(ang / (2 * Math.PI)) : 0;
+    const step = 3 * Math.max(this.armDt, 1 / 120);
+    wind += Math.max(-step, Math.min(step, wantWind - wind));
+    // 기록 값이 아주 커지면 각과 바퀴 수를 함께 옮겨 둔다 (보이는 자세는 그대로)
+    if (Math.abs(ang) > 3 * Math.PI) { const w = Math.sign(ang); ang -= w * 2 * Math.PI; wind -= w; }
     this.twistPrev.set(L, ang);
-    const part = new THREE.Quaternion().setFromAxisAngle(ax, ang * k);
+    this.twistWind.set(L, wind);
+    const part = new THREE.Quaternion().setFromAxisAngle(ax, (ang - wind * 2 * Math.PI) * k);
     setWorld(L.b, df.multiply(part).multiply(L.restQB), null);
     setWorld(tip, tw, null);
   }

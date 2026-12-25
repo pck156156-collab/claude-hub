@@ -595,7 +595,8 @@ export class PlayerModel {
   kick(gun: GunId): void {
     const k = GUNS[gun]?.recoil ?? EFFECTS_CONFIG.recoilKick;
     this.recoil = Math.min(this.recoil + k, k * 1.6);
-    this.aimBlend = Math.max(this.aimBlend, 0.85);
+    // (예전에는 여기서 조준 정도를 0.85 로 바로 올려, 첫 발에 견착 · 총 수평 · 왼팔이 한 프레임에 75~90° 튀었다.
+    //  조준 정도는 update 에서 빠르게(약 0.1초) 부드럽게 오른다)
   }
 
   private setGunModel(id: GunId): void {
