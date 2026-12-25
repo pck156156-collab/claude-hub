@@ -52,7 +52,7 @@ interface GunModel {
 const GUN_MODEL_POINTS: Record<GunId, [number, number, number][]> = {
   ar12: [[0, -0.093, -0.603], [0, -0.045, -0.298], [0, -0.09, -0.463]],
   p9: [[0, -0.065, -0.173], [0.03, -0.075, -0.16], [0, -0.115, -0.18]],
-  viper: [[0, -0.075, -0.3], [0, -0.075, -0.17], [0, -0.07, -0.18]],
+  viper: [[0, -0.075, -0.3], [0, -0.07, -0.1], [0, -0.07, -0.18]], // 받침 손: 탄창 바로 앞이 아니라 총몸 앞쪽 (지향사격 때 왼팔이 접히지 않게)
   bulldog: [[0, -0.053, -0.749], [0, -0.05, -0.38], [0, -0.058, -0.644]],
   titan: [[0, -0.149, -0.583], [0, -0.074, -0.24], [0, -0.114, -0.769]],
 };
@@ -88,6 +88,8 @@ const CHEST_TWIST = -0.35;
  * fwd = 조준 방향 앞, in = 몸 안쪽(왼쪽), down = 아래 (m)
  */
 const SHOULDER_POCKET = { fwd: 0.07, in: 0.05, down: 0.04 };
+/** 기관단총(Viper)은 개머리판을 어깨에 바짝 붙여 정조준하지 않고, 가슴 앞으로 내밀어 낮게 든 지향사격 자세 (어깨 기준 앞 · 안쪽 · 아래, m) */
+const POINT_POCKET: Partial<Record<GunId, { fwd: number; in: number; down: number }>> = { viper: { fwd: 0.2, in: 0.07, down: 0.12 } };
 /** 긴 총 팔꿈치 방향 목표: 어깨 · 손 가운데에서 아래 · 바깥으로 (m). [왼팔(받침), 오른팔(방아쇠)] */
 const ELBOW_DOWN = { weight: 0.85, down: [0.3, 0.22] as const, out: [0.02, 0.12] as const };
 const ZERO = new THREE.Vector3();
@@ -908,8 +910,9 @@ export class PlayerModel {
         const stock = this.gun.localToWorld(this.stockLocal(gm, this.v4));
         const fwd = this.v1.set(0, 0, 1).applyQuaternion(this.gun.getWorldQuaternion(this.gq2)).setY(0).normalize();
         const inward = this.v2.crossVectors(this.up, fwd);
+        const pk = POINT_POCKET[this.shownGun as GunId] ?? SHOULDER_POCKET;
         const pocket = skin.shoulderPos(1, this.v5)
-          .addScaledVector(fwd, SHOULDER_POCKET.fwd).addScaledVector(inward, SHOULDER_POCKET.in).addScaledVector(this.up, -SHOULDER_POCKET.down);
+          .addScaledVector(fwd, pk.fwd).addScaledVector(inward, pk.in).addScaledVector(this.up, -pk.down);
         const delta = pocket.sub(stock).multiplyScalar(sk);
         this.gun.getWorldPosition(this.gp).add(delta);
         this.upper.worldToLocal(this.gun.position.copy(this.gp));
