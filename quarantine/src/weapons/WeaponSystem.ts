@@ -1,6 +1,6 @@
 import { WEAPON_CONFIG } from '../config/GameConfig';
 import { Mastery } from '../progression/Mastery';
-import { MeleeStats, PlayerStats, computeGunStats, computeMeleeStats, computeStats } from '../upgrades/StatCalculator';
+import { MeleeStats, PlayerStats, STAT_LIMITS, computeGunStats, computeMeleeStats, computeStats } from '../upgrades/StatCalculator';
 import { Weapon, WeaponListener, WeaponSocket } from './Weapon';
 import { GUNS, GunId, LOADOUT, MASTERY, MELEE, MeleeId } from './WeaponData';
 
@@ -94,9 +94,20 @@ export class WeaponSystem {
     this.recompute();
   }
 
+  /** 장비 고유 능력: 재장전 시간 감소율 (0 ~ 0.15). 강화 하한(기본값 × 최소 배율) 아래로는 내려가지 않음 */
+  gearReload = 0;
+  setGearReload(v: number): void {
+    this.gearReload = Math.max(0, Math.min(0.15, v));
+    this.recompute();
+  }
+
   /** 기본 능력치 + 강화 + 숙련도 → 최종 능력치 (항상 기본값에서 다시 계산) */
   recompute(): void {
-    for (const [id, w] of this.guns) w.applyStats(computeGunStats(GUNS[id], this.mods, this.gunMastery.bonus(id)));
+    for (const [id, w] of this.guns) {
+      const st = computeGunStats(GUNS[id], this.mods, this.gunMastery.bonus(id));
+      if (this.gearReload > 0) st.reloadTime = Math.max(GUNS[id].reloadTime * STAT_LIMITS.reloadTimeMinMultiplier, st.reloadTime * (1 - this.gearReload));
+      w.applyStats(st);
+    }
     this.meleeStats = computeMeleeStats(MELEE[this.meleeId], this.mods, this.meleeMastery.bonus(this.meleeId));
   }
 

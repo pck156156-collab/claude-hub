@@ -46,6 +46,9 @@ export class Player {
   damageReduction = 0;
   /** 장비 방어력 피해 감소율 (판 시작 때 착용 장비로 정함, 강화 감소와 곱으로 합침) */
   armorReduction = 0;
+  /** 장비 고유 능력: 최종 피해 추가 감소 · 특수 공격 피해 감소 (판 시작 때 착용 장비로 정함, 곱으로 합침) */
+  gearReduction = 0;
+  specialReduction = 0;
   /** 남은 피격 무적 시간 */
   invulnerable = 0;
   dead = false;
@@ -74,7 +77,7 @@ export class Player {
   receiveAttack(hit: HitInfo): boolean {
     if (this.dead) return false;
     if (this.invulnerable > 0) { this.blockedHits++; return false; }
-    const dmg = hit.damage * (1 - this.damageReduction) * (1 - this.armorReduction);
+    const dmg = hit.damage * (1 - this.damageReduction) * (1 - this.armorReduction) * (1 - this.gearReduction) * (hit.special ? 1 - this.specialReduction : 1);
     this.health = Math.max(0, this.health - dmg);
     this.damageTaken += dmg;
     this.lastDamage = dmg;

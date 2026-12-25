@@ -41,7 +41,7 @@ export class EnvironmentEvents {
   private def: EnvEventDef | null = null;
   private sites: { x: number; z: number; yaw: number }[] = [];
   private attackId = -1000000;
-  private readonly hit: HitInfo = { damage: 0, point: new THREE.Vector3(), direction: new THREE.Vector3(), sourceId: 'env', attackId: 0, knockback: 0 };
+  private readonly hit: HitInfo = { damage: 0, point: new THREE.Vector3(), direction: new THREE.Vector3(), sourceId: 'env', attackId: 0, knockback: 0, special: true };
   hooks: EnvEventHooks = {};
   /** 사용 안 함 (테스트 · 설정) */
   enabled = true;

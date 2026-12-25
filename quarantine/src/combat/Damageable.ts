@@ -17,6 +17,8 @@ export interface HitInfo {
   attackId?: number;
   /** 넉백 속도 (없으면 대상 기본값) */
   knockback?: number;
+  /** 특수 공격 (보스 · 특수 좀비 범위 공격, 원거리 독 침, 환경 위험). 일반 근접 공격은 false */
+  special?: boolean;
 }
 
 /** 피격 판정 형태: 지면 위 원기둥 */

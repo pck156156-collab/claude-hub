@@ -106,7 +106,7 @@ describe('프로필 저장', () => {
   });
   it('같은 판은 한 번만 정산', () => {
     const pf = new Profile(new MemStorage());
-    expect(pf.settleRun('r', { kills: 10, waves: 0, bosses: 0, time: 0 }, 1)?.total).toBe(20);
+    expect(pf.settleRun('r', { kills: 10, waves: 0, bosses: 0, time: 0 }, 1)?.base.total).toBe(20);
     expect(pf.settleRun('r', { kills: 10, waves: 0, bosses: 0, time: 0 }, 1)).toBeNull();
     expect(pf.credits).toBe(20);
     expect(pf.data.stats.plays).toBe(1);

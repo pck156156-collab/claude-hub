@@ -161,6 +161,7 @@ export class EnemyProjectiles {
         h.point.set(hx, p.y, hz);
         h.direction.set(p.dx, 0, p.dz);
         h.sourceId = p.sourceId;
+        h.special = true;
         t.receiveAttack(h);
         this.stats.hitPlayer++;
         p.active = false;

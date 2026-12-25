@@ -332,10 +332,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       for (let i = 0; i < 5; i++) g.advance(1 / 60, false);
       const def = g.profile.defense(); const h0 = g.player.health; g.player.invulnerable = 0;
       g.player.receiveAttack({ damage: 50, point: g.player.position.clone(), direction: g.player.position.clone().set(1, 0, 0), sourceId: 'test', attackId: 2 });
-      const got = h0 - g.player.health, expect = 50 * (1 - g.player.damageReduction) * (1 - def / (def + 100));
+      const got = h0 - g.player.health, expect = 50 * (1 - g.player.damageReduction) * (1 - def / (def + 100)) * (1 - g.player.gearReduction);
       const parts = g.model.outfitParts;
       g.goToMenu();
-      return { def, got: +got.toFixed(3), expect: +expect.toFixed(3), parts };
+      return { def, got: +got.toFixed(3), expect: +expect.toFixed(3), parts, gearDr: g.player.gearReduction };
     });
     // 보급 상자: 결과는 연출 전에 저장 · 천장 20 이면 전설 확정
     await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('quarantine.profile.v1')); d.pity = 20; localStorage.setItem('quarantine.profile.v1', JSON.stringify(d)); });
@@ -351,11 +351,123 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     r.reload = await p.evaluate((b) => JSON.stringify(window.__game.profile.data) === b && window.__game.profile.equippedIn('armor') === 'carrier_plate', before);
     rec('S14', '장비 · 크레딧: 판 정산 1회 · 결과 화면 보상 · 상점 미리보기(방어력 불변) · 연타해도 1회 구매 · 착용/해제 → 3D 장비 부품 · 방어력 피해 감소 · 보급 상자(결과 먼저 저장 · 천장 전설) · 새로고침 유지',
       r.fresh.cr === 0 && r.fresh.head === 'cap_old' && r.fresh.back === 'pack_old' && r.fresh.parts > 0 &&
-      r.settle.plays === 1 && r.settle.shown && r.settle.rows === 5 && r.toShop.state === 'start' && r.toShop.tab && r.toShop.cr === r.settle.cr && r.toShop.plays === 1 &&
+      r.settle.plays === 1 && r.settle.shown && r.settle.rows === 8 && r.toShop.state === 'start' && r.toShop.tab && r.toShop.cr === r.settle.cr && r.toShop.plays === 1 &&
       r.preview.def === 2 && r.preview.armor === null && r.preview.parts > r.fresh.parts && r.buy.spent === 5200 && r.buy.owned &&
       r.equip.armor === 'carrier_plate' && r.equip.def === 15 && r.unequip.armor === null && r.unequip.parts < r.equip.parts &&
-      r.dmg.def === 15 && Math.abs(r.dmg.got - r.dmg.expect) < 0.01 && r.dmg.got < 50 && r.crateSaved.spent >= 15000 - 8000 && r.crateSaved.pity === 0 && r.crateSaved.crates === 1 && r.crate.legendary && r.reload && errs.length === 0,
+      r.dmg.def === 15 && Math.abs(r.dmg.got - r.dmg.expect) < 0.01 && r.dmg.got < 50 && r.dmg.gearDr === 0.03 && r.crateSaved.spent >= 15000 - 8000 && r.crateSaved.pity === 0 && r.crateSaved.crates === 1 && r.crate.legendary && r.reload && errs.length === 0,
       `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
+  // ══ S15. 출격 계약 · 보스 조각 (실제 플레이 이벤트): 메뉴에서 계약 선택 → 좀비 처치(실제 사망 처리)로 진행 · HUD · 완료 1회
+  //        → 보스 디렉터가 실제 웨이브로 보스 생성 · 처치 → 조각(일반 1 · 강화 2, 보스마다 1회) → 사망 정산(계약 보상 1회) → 조각으로 상자
+  {
+    const { ctx, p, errs } = await open(b, fileUrl);
+    await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    const r = {};
+    await p.click('.nav-item[data-tab="contracts"]');
+    r.cards = await p.evaluate(() => document.querySelectorAll('#ct-list .ct-card[data-id]:not([data-id=""])').length);
+    await p.click('#ct-list .ct-card[data-id="sweep_first"]');
+    r.sel = await p.evaluate(() => ({ c: window.__game.profile.contract, on: document.querySelector('#ct-list .ct-card[data-id="sweep_first"]').getAttribute('aria-pressed'), play: document.getElementById('play-contract').innerText }));
+    await p.click('.nav-item[data-tab="play"]');
+    await p.click('#btn-start');
+    await wait(300);
+    r.kill = await p.evaluate(() => {
+      const g = window.__game; g.stop(); g.zombies.spawningEnabled = false;
+      const pick = () => { let n = 0; while (g.state === 'levelup' && n++ < 20) { const rr = g.rewards.current; if (!rr) break; if (rr.kind === 'upgrade') g.chooseUpgrade(g.levelUp.choices[0].def.id); else g.decideWeaponReward(rr.kind === 'boss' ? 'heal' : null, null); } };
+      window.__run = (n) => { for (let i = 0; i < n; i++) { if (g.state === 'levelup') pick(); g.advance(1 / 60, false); } };
+      const P = g.player.position, T = P.constructor;
+      let toasts = 0; const t0 = g.ui.toast.bind(g.ui); g.ui.toast = (t) => { if (/계약 완료/.test(t)) toasts++; t0(t); };
+      const hud = [];
+      for (let b = 0; b < 6; b++) {
+        const zs = []; for (let i = 0; i < 10; i++) { const z = g.zombies.spawnKind('walker', P.x - 9 + i * 2, P.z - 12); z.state = 'chase'; z.stateTime = 9; zs.push(z); }
+        window.__run(2);
+        for (const z of zs) { z.takeDamage({ damage: 1e7, point: z.position.clone(), direction: new T(0, 0, -1), sourceId: 'ar12', attackId: 9000 + b * 20 + zs.indexOf(z) }); g.zombies.notifyDamaged(z); }
+        window.__run(3);
+        hud.push(document.getElementById('contract-hud-text').textContent);
+      }
+      return { kills: g.zombies.kills, done: g.contractRun.done, hud, toasts, shown: !document.getElementById('contract-hud').hidden };
+    });
+    r.boss = await p.evaluate(() => {
+      const g = window.__game; const T = g.player.position.constructor;
+      g.player.receiveAttack = () => false;
+      const f0 = g.profile.fragments;
+      const killBoss = (wave) => {
+        g.bosses.onWave(wave, g.zombies);
+        let boss = null;
+        for (let i = 0; i < 900 && !(boss && boss.canBeHit()); i++) { window.__run(1); boss = g.zombies.zombies.find((z) => z.alive && z.stats.kind === 'boss') ?? null; }
+        if (!boss || !boss.canBeHit()) return null;
+        boss.takeDamage({ damage: 1e9, point: boss.position.clone(), direction: new T(0, 0, -1), sourceId: 'ar12', attackId: 77000 + wave }); g.zombies.notifyDamaged(boss);
+        boss.takeDamage({ damage: 1e9, point: boss.position.clone(), direction: new T(0, 0, -1), sourceId: 'ar12', attackId: 77100 + wave }); g.zombies.notifyDamaged(boss);
+        window.__run(10);
+        return boss.id;
+      };
+      const a = killBoss(5); const f1 = g.profile.fragments;
+      const c = killBoss(10); const f2 = g.profile.fragments;
+      delete g.player.receiveAttack;
+      return { a, c, d1: f1 - f0, d2: f2 - f1, bosses: g.bossKills, runFr: g.runFragments, saved: JSON.parse(localStorage.getItem('quarantine.profile.v1')).fragments };
+    });
+    await p.evaluate(() => { const g = window.__game; g.player.invulnerable = 0; g.player.receiveAttack({ damage: 1e6, point: g.player.position.clone(), direction: g.player.position.clone().set(1, 0, 0), sourceId: 'test', attackId: 5 }); window.__run(150); });
+    await p.waitForFunction(() => !document.getElementById('screen-gameover').hidden, null, { timeout: 15000 }).catch(() => {});
+    r.result = await p.evaluate(() => {
+      const g = window.__game; const rw = g.lastReward;
+      return { base: rw?.base.total, contract: rw?.contract, total: rw?.total, fr: rw?.fragments, cr: g.profile.credits, times: g.profile.data.contracts.sweep_first, rows: document.querySelectorAll('#go-reward-rows > div').length,
+        ctext: document.getElementById('go-contract').innerText, prog: document.getElementById('go-progress').innerText.replace(/\s+/g, ' ') };
+    });
+    await p.click('#btn-menu');
+    await wait(200);
+    r.again = await p.evaluate(() => ({ cr: window.__game.profile.credits, plays: window.__game.profile.data.stats.plays }));
+    // 무피격 계약: 피해를 받으면 처음부터, 3분 연속이면 완료
+    await p.evaluate(() => window.__game.profile.selectContract('untouched'));
+    r.nohit = await p.evaluate(() => {
+      const g = window.__game; g.startRun(); g.stop(); g.zombies.spawningEnabled = false; g.waves.step = ((orig) => function (dt) { return orig.call(this, dt); })(g.waves.step);
+      window.__run(60 * 60);
+      g.player.invulnerable = 0; g.player.receiveAttack({ damage: 1, point: g.player.position.clone(), direction: g.player.position.clone().set(1, 0, 0), sourceId: 'test', attackId: 6 });
+      window.__run(150 * 60); const mid = g.contractRun.done;
+      window.__run(31 * 60);
+      return { mid, done: g.contractRun.done, t: Math.round(g.waves.time), at: Math.round(g.contractRun.doneAt) };
+    });
+    await p.evaluate(() => window.__game.goToMenu());
+    // 조각 상자: 크레딧 차감 없음 · 조각 −10 · 천장 +1 (같은 천장) · 함께 저장
+    await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('quarantine.profile.v1')); d.fragments = 10; d.pity = 3; localStorage.setItem('quarantine.profile.v1', JSON.stringify(d)); window.__game.profile.data = d; });
+    await p.click('.nav-item[data-tab="crate"]');
+    const c0 = await p.evaluate(() => window.__game.profile.credits);
+    await p.evaluate(() => { const b = document.getElementById('btn-crate-frag'); b.click(); b.click(); });
+    r.fcrate = await p.evaluate((c0) => { const d = JSON.parse(localStorage.getItem('quarantine.profile.v1')); return { frag: d.fragments, pity: d.pity, crates: d.stats.fragmentCrates, cr: d.credits - c0, label: document.getElementById('crate-frag').innerText }; }, c0);
+    rec('S15', '출격 계약 · 보스 조각: 계약 10종 표시 · 선택 저장 · 실제 처치로 HUD 진행 · 완료 알림 1회 · 보스(디렉터) 처치마다 조각 1회(일반 1 · 강화 2, 즉시 저장) · 사망 정산에 계약 보상 1회 · 메뉴로 나가도 중복 없음 · 무피격(맞으면 처음부터) · 조각 상자(크레딧 그대로 · 천장 공유)',
+      r.cards === 10 && r.sel.c === 'sweep_first' && r.sel.on === 'true' && /첫 번째 소탕/.test(r.sel.play) &&
+      r.kill.kills === 60 && r.kill.done && r.kill.toasts === 1 && r.kill.shown && r.kill.hud[0] === '10 / 50' && r.kill.hud[3] === '40 / 50' && r.kill.hud[4] === '완료' &&
+      r.boss.a !== null && r.boss.c !== null && r.boss.d1 === 1 && r.boss.d2 === 2 && r.boss.bosses === 2 && r.boss.runFr === 3 && r.boss.saved === 3 &&
+      r.result.contract === 300 && r.result.total === r.result.base + 300 && r.result.fr === 3 && r.result.cr === r.result.total && r.result.times === 1 && r.result.rows === 8 && /계약 완료/.test(r.result.ctext) && /3 \/ 10/.test(r.result.prog) &&
+      r.again.cr === r.result.cr && r.again.plays === 1 &&
+      !r.nohit.mid && r.nohit.done && r.nohit.at >= 239 && r.nohit.at <= 242 &&
+      r.fcrate.frag === 0 && r.fcrate.pity === 4 || false,
+      `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
+  // ══ S16. 저장 마이그레이션 · 장비 고유 능력: 1차(v1) 저장으로 시작 → 크레딧 · 장비 · 천장 유지 → 판 시작 시 능력이 전투 수치에 반영 · 3D 외형 유지
+  {
+    const v1 = { v: 1, credits: 4321, owned: ['cap_old', 'pack_old', 'helmet_tac', 'gloves_tac', 'jacket_riot', 'boots_hazmat', 'pants_hazmat'], equipped: { head: 'helmet_tac', body: 'jacket_riot', armor: null, hands: 'gloves_tac', legs: 'pants_hazmat', feet: 'boots_hazmat', back: 'pack_old' }, pity: 5, stats: { totalEarned: 9000, bestWave: 6, plays: 4, crates: 1 }, settled: ['old-run'] };
+    const { ctx, p, errs } = await open(b, fileUrl, {}, `if (!localStorage.getItem('quarantine.profile.v1')) localStorage.setItem('quarantine.profile.v1', ${JSON.stringify(JSON.stringify(v1))});`);
+    await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    const r = await p.evaluate(() => {
+      const g = window.__game; const pf = g.profile;
+      const mig = { cr: pf.credits, pity: pf.pity, head: pf.equippedIn('head'), fr: pf.fragments, best: pf.data.stats.bestWave, settled: pf.isSettled('old-run') };
+      const base = { hp: g.player.maxHealth, speed: g.player.moveSpeed, reload: g.weapons.gun('ar12').stats.reloadTime };
+      g.settings.mode = 'endless'; g.startRun(); g.stop(); g.zombies.spawningEnabled = false;
+      for (let i = 0; i < 10; i++) g.advance(1 / 60, false);
+      const run = { hp: g.player.maxHealth, cur: g.player.health, speed: g.player.moveSpeed, reload: g.weapons.gun('ar12').stats.reloadTime, sp: g.player.specialReduction, dr: g.player.gearReduction, gear: g.gear, parts: g.model.outfitParts };
+      return { mig, base, run, stage: document.getElementById('stage-def').innerText };
+    });
+    const saved = await p.evaluate(() => JSON.parse(localStorage.getItem('quarantine.profile.v1')));
+    rec('S16', '저장 마이그레이션 · 장비 능력: v1 저장 그대로 읽음(크레딧 · 착용 · 천장 · 정산 기록) · 판 시작 시 최대 체력 +5 · 재장전 −5% · 이동 +10%(상한) · 특수 피해 −5% · 3D 장비 표시',
+      r.mig.cr === 4321 && r.mig.pity === 5 && r.mig.head === 'helmet_tac' && r.mig.fr === 0 && r.mig.best === 6 && r.mig.settled &&
+      r.run.hp === 105 && r.run.cur === 105 && Math.abs(r.run.reload - r.base.reload * 0.95) < 1e-6 && Math.abs(r.run.speed / r.base.speed - 1.1) < 1e-6 && Math.abs(r.run.sp - 0.05) < 1e-9 && r.run.dr === 0 && r.run.parts > 0 &&
+      saved.credits === 4321 && errs.length === 0,
+      `${JSON.stringify(r)} · 저장 v${saved.v} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();
   }

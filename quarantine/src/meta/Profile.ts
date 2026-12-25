@@ -8,14 +8,19 @@
  * - 저장에 실패하면(용량 초과 등) 거래를 되돌리고 실패로 알린다. 저장소를 아예 쓸 수 없는 환경이면 이번 실행 동안만 기억한다.
  * - 판 보상은 판마다 고유 id 로 한 번만 지급한다 (정산한 id 를 함께 저장).
  * - 기존 저장 데이터(최고 기록 · 설정)는 건드리지 않는다. 프로필이 없으면 새로 만들고 기존 최고 웨이브를 옮겨 온다.
+ * - 2차(v2): 보급품 조각 · 선택한 출격 계약 · 계약 완료 기록 · 보스별 조각 지급 기록 · 누적 처치 등.
+ *   v1 저장은 지우지 않고 그대로 읽어 새 항목만 기본값으로 채운다 (같은 키, 크레딧 · 장비 · 천장 유지).
  * - 로컬 저장 게임이므로 기기 안 데이터 조작을 완전히 막을 수는 없다.
  */
-import { CRATE, CrateRoll, ITEM_BY_ID, RARITY, RunReward, RunSummary, SLOTS, STARTER_IDS, SlotId, computeReward, rollCrate, totalDefense } from './Equipment';
+import { CRATE, CrateRoll, ITEM_BY_ID, RARITY, RunReward, RunSummary, SLOTS, STARTER_IDS, SlotId, computeReward, gearAbilities, rollCrate, totalDefense, type GearAbilities } from './Equipment';
+import { CONTRACT_BY_ID } from './Contracts';
 
 export const PROFILE_KEY = 'quarantine.profile.v1';
-const VERSION = 1;
+export const VERSION = 2;
 /** 정산한 판 id 를 최근 몇 개까지 기억할지 */
 const SETTLED_KEEP = 40;
+/** 보스 조각을 지급한 보스 개체 키를 최근 몇 개까지 기억할지 */
+const BOSS_KEEP = 80;
 
 export interface ProfileData {
   v: number;
@@ -24,17 +29,46 @@ export interface ProfileData {
   equipped: Record<SlotId, string | null>;
   /** 연속으로 전설이 안 나온 보급 상자 횟수 */
   pity: number;
-  stats: { totalEarned: number; bestWave: number; plays: number; crates: number };
+  stats: ProfileStats;
   settled: string[];
+  /** 보급품 조각 (보스 처치 보상) */
+  fragments: number;
+  /** 다음 출격에 쓸 계약 (없으면 null) */
+  contract: string | null;
+  /** 계약별 완료 횟수 */
+  contracts: Record<string, number>;
+  /** 조각을 지급한 보스 개체 ("판id#보스id") — 같은 보스에 두 번 지급하지 않음 */
+  bossKeys: string[];
+}
+
+export interface ProfileStats {
+  totalEarned: number; bestWave: number; plays: number; crates: number;
+  /** 누적 처치 · 보스 처치 · 최장 생존(초) · 완료한 계약 수 · 얻은 조각 · 조각으로 연 상자 */
+  totalKills: number; bosses: number; bestTime: number; contractsDone: number; fragmentsEarned: number; fragmentCrates: number;
+}
+
+/** 판 정산 결과: 일반 보상 + 계약 보상 + 이번 판 보스 조각 */
+export interface RunSettlement {
+  base: RunReward;
+  contractId: string | null;
+  contract: number;
+  /** 크레딧 합계 (일반 + 계약) */
+  total: number;
+  fragments: number;
 }
 
 export type BuyResult = { ok: true } | { ok: false; reason: 'owned' | 'credits' | 'not-for-sale' | 'save' };
-export type CrateResult = { ok: true; roll: CrateRoll; creditsAfter: number } | { ok: false; reason: 'credits' | 'save' };
+export type CratePay = 'credits' | 'fragments';
+export type CrateResult = { ok: true; roll: CrateRoll; creditsAfter: number; pay: CratePay } | { ok: false; reason: 'credits' | 'fragments' | 'save' };
 
 function fresh(bestWave = 0): ProfileData {
   const equipped = Object.fromEntries(SLOTS.map((s) => [s, null])) as Record<SlotId, string | null>;
   for (const id of STARTER_IDS) equipped[ITEM_BY_ID[id].slot] = id;
-  return { v: VERSION, credits: 0, owned: [...STARTER_IDS], equipped, pity: 0, stats: { totalEarned: 0, bestWave, plays: 0, crates: 0 }, settled: [] };
+  return {
+    v: VERSION, credits: 0, owned: [...STARTER_IDS], equipped, pity: 0,
+    stats: { totalEarned: 0, bestWave, plays: 0, crates: 0, totalKills: 0, bosses: 0, bestTime: 0, contractsDone: 0, fragmentsEarned: 0, fragmentCrates: 0 },
+    settled: [], fragments: 0, contract: null, contracts: {}, bossKeys: [],
+  };
 }
 
 const int = (v: unknown, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : d);
@@ -59,8 +93,19 @@ export function normalize(raw: unknown, bestWave = 0): ProfileData {
     owned,
     equipped,
     pity: Math.min(CRATE.pity, int(r.pity)),
-    stats: { totalEarned: int(st.totalEarned), bestWave: Math.max(int(st.bestWave), bestWave), plays: int(st.plays), crates: int(st.crates) },
+    stats: {
+      totalEarned: int(st.totalEarned), bestWave: Math.max(int(st.bestWave), bestWave), plays: int(st.plays), crates: int(st.crates),
+      totalKills: int(st.totalKills), bosses: int(st.bosses), bestTime: int(st.bestTime), contractsDone: int(st.contractsDone),
+      fragmentsEarned: int(st.fragmentsEarned), fragmentCrates: int(st.fragmentCrates),
+    },
     settled: Array.isArray(r.settled) ? r.settled.filter((x) => typeof x === 'string').slice(-SETTLED_KEEP) : [],
+    // v2 항목 (v1 저장에는 없음 → 기본값)
+    fragments: int(r.fragments),
+    contract: typeof r.contract === 'string' && CONTRACT_BY_ID[r.contract] ? r.contract : null,
+    contracts: r.contracts && typeof r.contracts === 'object'
+      ? Object.fromEntries(Object.entries(r.contracts as Record<string, unknown>).filter(([k]) => CONTRACT_BY_ID[k]).map(([k, v]) => [k, int(v)]))
+      : {},
+    bossKeys: Array.isArray(r.bossKeys) ? r.bossKeys.filter((x) => typeof x === 'string').slice(-BOSS_KEEP) : [],
   };
 }
 
@@ -84,6 +129,10 @@ export class Profile {
 
   get credits(): number { return this.data.credits; }
   get pity(): number { return this.data.pity; }
+  get fragments(): number { return this.data.fragments; }
+  get contract(): string | null { return this.data.contract; }
+  /** 착용한 장비의 고유 능력 합 (상한 적용) */
+  abilities(): GearAbilities { return gearAbilities(this.data.equipped); }
   owns(id: string): boolean { return this.data.owned.includes(id); }
   equippedIn(slot: SlotId): string | null { return this.data.equipped[slot]; }
   isEquipped(id: string): boolean { const it = ITEM_BY_ID[id]; return !!it && this.data.equipped[it.slot] === id; }
@@ -104,17 +153,44 @@ export class Profile {
   }
 
   /** 특수 보급 상자: 결과를 먼저 정하고 (차감 · 지급 · 환급 · 천장) 한 번에 저장한 뒤 돌려준다. 연출은 그다음 */
-  openCrate(rng: () => number = Math.random): CrateResult {
+  openCrate(rng: () => number = Math.random, pay: CratePay = 'credits'): CrateResult {
     return this.commit<CrateResult>((d) => {
-      if (d.credits < CRATE.price) return { ok: false, reason: 'credits' };
+      // 크레딧 15,000 또는 조각 10개 — 같은 상자 (같은 확률표 · 같은 천장). 조각으로 열면 크레딧은 차감하지 않음
+      if (pay === 'credits' && d.credits < CRATE.price) return { ok: false, reason: 'credits' };
+      if (pay === 'fragments' && d.fragments < CRATE.fragments) return { ok: false, reason: 'fragments' };
       const roll = rollCrate(d.pity, new Set(d.owned), rng);
-      d.credits -= CRATE.price;
+      if (pay === 'credits') d.credits -= CRATE.price;
+      else { d.fragments -= CRATE.fragments; d.stats.fragmentCrates++; }
       if (roll.duplicate) d.credits += roll.refund;
       else d.owned.push(roll.item.id);
       d.pity = roll.pityAfter;
       d.stats.crates++;
-      return { ok: true, roll, creditsAfter: d.credits };
+      return { ok: true, roll, creditsAfter: d.credits, pay };
     });
+  }
+
+  /** 다음 출격 계약 선택 (null = 계약 없이 출격) */
+  selectContract(id: string | null): boolean {
+    if (id !== null && !CONTRACT_BY_ID[id]) return false;
+    return this.commit((d) => { d.contract = id; return true; });
+  }
+
+  /**
+   * 보스 특별 보상: 보스 개체 하나당 한 번만 조각 지급 (처치 즉시 저장 — 그 뒤 죽거나 앱이 꺼져도 유지).
+   * 이미 지급한 보스면 0.
+   */
+  awardBoss(runId: string, bossId: number, amount: number): number {
+    const key = `${runId}#${bossId}`;
+    const n = Math.max(0, Math.floor(amount));
+    if (!runId || n <= 0) return 0;
+    const r = this.commit<number>((d) => {
+      if (d.bossKeys.includes(key)) return 0;
+      d.fragments += n;
+      d.stats.fragmentsEarned += n;
+      d.bossKeys = [...d.bossKeys, key].slice(-BOSS_KEEP);
+      return n;
+    });
+    return typeof r === 'number' ? r : 0;
   }
 
   /** 착용 (같은 슬롯의 이전 장비는 보관함으로) */
@@ -136,16 +212,24 @@ export class Profile {
    * 판 정산: 같은 runId 는 한 번만 지급. 지급했으면 보상 내역, 이미 정산한 판이면 null.
    * 통계(누적 크레딧 · 최고 웨이브 · 플레이 횟수)도 같은 저장에서 갱신한다.
    */
-  settleRun(runId: string, s: RunSummary, reachedWave: number): RunReward | null {
-    return this.commit<RunReward | null>((d) => {
+  settleRun(runId: string, s: RunSummary, reachedWave: number, contractId: string | null = null, fragments = 0): RunSettlement | null {
+    return this.commit<RunSettlement | null>((d) => {
       if (d.settled.includes(runId)) return null;
-      const r = computeReward(s);
-      d.credits += r.total;
-      d.stats.totalEarned += r.total;
+      const base = computeReward(s);
+      // 계약: 판 중에 완료한 계약만 (완료 뒤 죽어도 지급), 판마다 한 번
+      const c = contractId ? CONTRACT_BY_ID[contractId] : undefined;
+      const contract = c ? c.reward : 0;
+      const total = base.total + contract;
+      d.credits += total;
+      d.stats.totalEarned += total;
       d.stats.bestWave = Math.max(d.stats.bestWave, Math.floor(reachedWave));
+      d.stats.bestTime = Math.max(d.stats.bestTime, Math.floor(s.time || 0));
+      d.stats.totalKills += Math.max(0, Math.floor(s.kills || 0));
+      d.stats.bosses += Math.max(0, Math.floor(s.bosses || 0));
       d.stats.plays++;
+      if (c) { d.contracts[c.id] = (d.contracts[c.id] ?? 0) + 1; d.stats.contractsDone++; }
       d.settled = [...d.settled, runId].slice(-SETTLED_KEEP);
-      return r;
+      return { base, contractId: c ? c.id : null, contract, total, fragments: Math.max(0, Math.floor(fragments)) };
     });
   }
 
@@ -159,7 +243,7 @@ export class Profile {
     const next = structuredCloneSafe(latest);
     const before = JSON.stringify(next);
     const result = f(next);
-    const failed = (result as { ok?: boolean } | null | boolean) === false || (typeof result === 'object' && result !== null && (result as { ok?: boolean }).ok === false);
+    const failed = (result as unknown) === false || (result as unknown) === 0 || (typeof result === 'object' && result !== null && (result as { ok?: boolean }).ok === false);
     if (failed || JSON.stringify(next) === before) { this.data = latest; return result; }
     if (!this.write(next)) {
       this.data = latest;

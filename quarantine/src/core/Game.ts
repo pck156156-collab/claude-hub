@@ -52,8 +52,11 @@ import { TouchInput } from './TouchInput';
 import { resolveTouch } from './Platform';
 import { haptic, setHapticsEnabled, setWebHaptics } from './Haptics';
 import { Profile } from '../meta/Profile';
-import { ITEM_BY_ID, SLOTS, armorReduction, type RunReward, type SlotId } from '../meta/Equipment';
+import { BOSS_FRAGMENTS, ITEM_BY_ID, NO_ABILITIES, SLOTS, armorReduction, type GearAbilities, type SlotId } from '../meta/Equipment';
+import type { RunSettlement } from '../meta/Profile';
+import { CONTRACT_BY_ID, ContractRun, contractAvailable, contractName, contractProgressText, type ContractModeInfo } from '../meta/Contracts';
 import type { OutfitLooks } from '../player/OutfitRenderer';
+import { ContractUI } from '../ui/ContractUI';
 import { EquipUI } from '../ui/EquipUI';
 
 /** levelup: 보상 선택 중 (강화 · 총기 · 근접 무기; 게임 로직 정지, 렌더 · UI 입력만 유지). gameover 가 항상 우선 */
@@ -182,10 +185,22 @@ export class Game {
   /** 이번 판 고유 id (정산하면 비움 → 같은 판 중복 지급 없음) */
   private runId = '';
   private bossKills = 0;
-  private lastReward: RunReward | null = null;
+  private lastReward: RunSettlement | null = null;
+  /** 이번 판 출격 계약 진행 (계약 없이 출격하면 def = null) */
+  contractRun = new ContractRun(null);
+  /** 마지막으로 피해를 받은 생존 시간 (무피격 계약) */
+  private lastHurtAt = 0;
+  /** 이번 판 보스 id → 몇 번째 보스인지 (2번째부터 강화 보스) */
+  private readonly bossIndexById = new Map<number, number>();
+  /** 이번 판에 얻은 보급품 조각 */
+  runFragments = 0;
+  /** 이번 판 장비 고유 능력 (판 시작 때 착용 장비로 정함) */
+  gear: GearAbilities = { ...NO_ABILITIES };
+  private contractHudKey = '';
   /** 상점 착용 미리보기 (실제 장비 · 방어력과 무관). null = 실제 장비 */
   private preview: Partial<Record<SlotId, string | null>> | null = null;
   private equipUI!: EquipUI;
+  private contractUI!: ContractUI;
   /** 첫 판이 시작되었는지 (시작 화면에서 처음 누를 때만 판을 새로 시작) */
   private runStarted = false;
   private lastRun: { run: RecordSet; result: RecordResult; victory: boolean } | null = null;
@@ -283,8 +298,10 @@ export class Game {
     this.ui.showScreen('start');
     this.refreshMenu();
     this.equipUI = new EquipUI(this.profile, (p) => this.setPreview(p));
+    this.contractUI = new ContractUI(this.profile, () => ({ info: this.contractModeInfo(), name: L(MODES[this.settings.mode].title, MODES[this.settings.mode].name) }));
+    this.contractUI.onOpen = () => this.ui.showTab('contracts');
     this.ui.onTab = (t) => this.equipUI.setTab(t);
-    this.ui.onShop = () => { this.goToMenu(); this.ui.showMenuView(); this.ui.showTab('shop'); };
+    this.ui.onShop = (tab = 'shop') => { this.goToMenu(); this.ui.showMenuView(); this.ui.showTab(tab); };
     this.applyOutfit();
     this.profile.onChange(() => this.applyOutfit());
     this.renderFrame(0, 1);
@@ -401,7 +418,7 @@ export class Game {
         this.player.step(step, cmd, this.world.collision);
         this.lifestealBudget = Math.min(LIFESTEAL_PER_SEC, this.lifestealBudget + LIFESTEAL_PER_SEC * step);
         // 이동 중 퍼짐: 기본 이동 속도 대비 현재 속도
-        this.shooter.moveRatio = this.player.speed / PLAYER_CONFIG.moveSpeed;
+        this.shooter.moveRatio = this.player.speed / (PLAYER_CONFIG.moveSpeed * (1 + this.gear.move));
         this.player.muzzleZOffset = GUNS[this.weapons.currentId].holdZ + this.model.gunShift(this.weapons.currentId);
         this.model.muzzleAdjust(this.player.muzzleAdjust);
         this.weapons.update(step, this.controller.fire, this.melee.busy);
@@ -413,10 +430,11 @@ export class Game {
         this.enemyShots.step(step);
         this.bosses.step(step, this.zombies, this.gameCamera.camera, !this.player.dead);
         // 경험치 결정 흡수 → 경험치 (레벨업은 아래에서 상태 전환)
-        this.orbs.step(step, this.player.position.x, this.player.position.z, this.upgrades.stats.pickupRadius, (v) => { this.experience.collect(v); this.audio.pickup(); });
+        this.orbs.step(step, this.player.position.x, this.player.position.z, this.upgrades.stats.pickupRadius * (1 + this.gear.pickup), (v) => { this.experience.collect(v); this.audio.pickup(); });
         if (this.melee.busy && this.player.dead) this.melee.reset();
         this.time += step;
         if (this.state === 'playing') this.waves.step(step); // 이 스텝에 죽었으면 시간 정지
+        if (this.state === 'playing') this.updateContract();
         this.accumulator -= step;
         // 레벨업: 게임 오버가 아닐 때만. 이후 스텝은 멈춘다 (while 조건)
         if (this.state === 'playing' && this.rewards.length > 0 && !this.player.dead) this.enterLevelUp();
@@ -432,6 +450,7 @@ export class Game {
             level: this.experience.levels.level, upgrades: this.upgrades.ownedCount, weapons: this.loadoutText(), mainWeapon: this.mainWeapon(),
             victory: this.lastRun.victory, map: this.world.def.title, mode: this.rules.label, best: this.records.best,
             reward: this.lastReward, bosses: this.bossKills, wavesDone: this.wavesDone(this.lastRun.victory), credits: this.profile.credits,
+            fragments: this.profile.fragments, contract: this.contractRun.def ? { name: contractName(this.contractRun.def), done: this.contractRun.done, reward: this.contractRun.def.reward, progress: contractProgressText(this.contractRun.def, this.contractRun.best) } : null,
           });
         }
       }
@@ -455,15 +474,26 @@ export class Game {
       this.rules = resolveRules(this.settings.mode, this.settings.difficulty);
       this.zombies.setMode(this.rules.enemy);
       this.records.setCombo(this.world.def.id, this.rules.mode.id, this.rules.difficultyId);
-      this.player.health = Math.round(this.player.maxHealth * this.rules.startHealth);
       this.waves.reset(); // 웨이브 1 알림 + 난이도 적용
       // 장비: 미리보기를 끝내고 실제 착용 장비로 · 방어력 적용 · 판 id
       this.preview = null;
       this.applyOutfit();
       this.player.armorReduction = armorReduction(this.profile.defense());
+      // 장비 고유 능력 (피해 감소 · 최대 체력 · 이동 · 재장전 · 수집 반경)
+      this.applyGear(this.profile.abilities());
+      this.player.health = Math.round(this.player.maxHealth * this.rules.startHealth);
       this.runId = `${Date.now().toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`;
       this.bossKills = 0;
+      this.runFragments = 0;
+      this.bossIndexById.clear();
       this.lastReward = null;
+      // 출격 계약: 고른 계약이 이 모드에서 달성 가능할 때만
+      const cid = this.profile.contract;
+      const def = cid ? CONTRACT_BY_ID[cid] : undefined;
+      this.contractRun = new ContractRun(def && contractAvailable(def, this.contractModeInfo()) ? def : null);
+      this.lastHurtAt = 0;
+      this.contractHudKey = '';
+      this.updateContract();
     }
   }
 
@@ -709,8 +739,8 @@ export class Game {
   /** 강화 보정값 → 실제 시스템에 반영 (무기 최종 능력치는 무기 기본값에서 다시 계산) */
   private applyStats(st: PlayerStats): void {
     this.weapons.setMods(st);
-    this.player.moveSpeed = st.moveSpeed;
-    this.player.setMaxHealth(st.maxHealth);
+    this.player.moveSpeed = st.moveSpeed * (1 + this.gear.move);
+    this.player.setMaxHealth(st.maxHealth + this.gear.maxHp);
     this.player.damageReduction = st.damageReduction;
     this.experience.multiplier = st.xpMultiplier;
   }
@@ -992,6 +1022,7 @@ export class Game {
       if (z.stats.elite) { this.ui.toast(L(`⚠ ${z.stats.name} 출현!`, `⚠ ${z.stats.name} incoming!`)); this.audio.eliteStinger(); }
     };
     this.bosses.onSpawn = (boss, wave, index) => {
+      this.bossIndexById.set(boss.id, index);
       const final = isFinalBossSpawn(this.rules.finalWave, wave, this.finalBossId);
       if (final) this.finalBossId = boss.id;
       this.ui.showAlert(boss.stats.name, final ? L(`WAVE ${wave} · 최종 보스 — 처치하면 승리`, `WAVE ${wave} · FINAL BOSS — kill it to win`) : index > 1 ? L(`WAVE ${wave} · 강화 보스 (${index}번째)`, `WAVE ${wave} · EMPOWERED BOSS (#${index})`) : L(`WAVE ${wave} · 보스 등장`, `WAVE ${wave} · BOSS INCOMING`), 'boss');
@@ -1009,6 +1040,7 @@ export class Game {
     };
     this.enemyShots.onImpact = (x, y, z) => this.effects.toxicSplash(x, y, z);
     this.player.onDamaged = (hit) => {
+      this.lastHurtAt = this.waves.time;
       this.model.noteHit(hit.direction, hit.damage);
       this.ui.hurt();
       this.model.flashHurt();
@@ -1276,10 +1308,40 @@ export class Game {
   /** 판 정산 (사망 · 승리 · 메뉴로 나가기 · 다시 시작). 판 id 로 한 번만 지급 */
   private settleRun(victory: boolean): void {
     if (!this.runId) return;
+    // 마지막 순간(최종 보스 처치 · 사망 직전)의 진행까지 반영한 뒤 정산
+    this.updateContract();
     const id = this.runId;
     this.runId = '';
-    const r = this.profile.settleRun(id, { kills: this.zombies.kills, waves: this.wavesDone(victory), bosses: this.bossKills, time: this.waves.time }, this.waves.wave);
+    const r = this.profile.settleRun(id, { kills: this.zombies.kills, waves: this.wavesDone(victory), bosses: this.bossKills, time: this.waves.time }, this.waves.wave, this.contractRun.completedId, this.runFragments);
     if (r) this.lastReward = r;
+  }
+
+  /** 지금 모드의 계약 판단 정보 (최종 웨이브 · 보스 간격) */
+  contractModeInfo(mode = this.settings.mode): ContractModeInfo {
+    return { finalWave: MODES[mode].finalWave, bossFirstWave: BOSS_CONFIG.firstWave, bossEvery: BOSS_CONFIG.every };
+  }
+
+  /** 장비 고유 능력 적용 (강화 능력치는 그대로, 그 위에 장비 보너스) */
+  private applyGear(g: GearAbilities): void {
+    this.gear = g;
+    this.player.gearReduction = g.dr;
+    this.player.specialReduction = g.special;
+    this.weapons.setGearReload(g.reload);
+    this.applyStats(this.upgrades.stats);
+  }
+
+  /** 계약 진행 갱신: 기존 기록(처치 · 생존 시간 · 웨이브 · 보스 처치 · 마지막 피격)만 읽음 → 중복 집계 없음 */
+  private updateContract(): void {
+    const c = this.contractRun;
+    if (!c.def || !this.runId) { if (this.contractHudKey !== 'none') { this.contractHudKey = 'none'; this.ui.setContractHud(null); } return; }
+    const justDone = c.update({ kills: this.zombies.kills, time: this.waves.time, wave: this.waves.wave, bosses: this.bossKills, noHit: this.player.dead ? 0 : this.waves.time - this.lastHurtAt });
+    const text = c.done ? L('완료', 'Done') : contractProgressText(c.def, c.value);
+    const key = `${c.def.id}|${text}`;
+    if (key !== this.contractHudKey) { this.contractHudKey = key; this.ui.setContractHud({ name: contractName(c.def), text, done: c.done }); }
+    if (justDone) {
+      this.ui.toast(L(`계약 완료 — ${contractName(c.def)} · 정산 때 +${c.def.reward.toLocaleString('en-US')} CR`, `Contract complete — ${contractName(c.def)} · +${c.def.reward.toLocaleString('en-US')} CR at settlement`));
+      this.audio.levelUp();
+    }
   }
 
   /** 장비 id → 외형 */
@@ -1308,6 +1370,7 @@ export class Game {
     const best = this.records.get(this.settings.map, this.settings.mode, rules.difficultyId);
     this.ui.setMenu({ map: this.settings.map, mode: this.settings.mode, locked: MODES[this.settings.mode].difficultyLocked, label: `${MAPS[this.settings.map].title} · ${rules.label}`, best });
     this.ui.setGameSettings({ ...this.settings, difficulty: rules.difficultyId });
+    this.contractUI?.render();
   }
 
   /** 10웨이브 도전 승리: 최종 보스 처치 → 남은 보상 버리고 결과 화면 */
@@ -1386,6 +1449,13 @@ export class Game {
   /** 보스 처치 보상: 경험치(결정으로 이미 떨어짐) + 체력 회복(최대 체력까지) + 알림 + 확장 훅 */
   private rewardBoss(z: Zombie): void {
     this.bossKills++;
+    // 보스 특별 보상: 보급품 조각 (보스 개체마다 한 번, 처치 즉시 저장). 2번째 이후 보스 = 강화 보스 → 2개
+    const idx = this.bossIndexById.get(z.id) ?? 1;
+    const got = this.profile.awardBoss(this.runId, z.id, idx > 1 ? BOSS_FRAGMENTS.empowered : BOSS_FRAGMENTS.normal);
+    if (got > 0) {
+      this.runFragments += got;
+      this.ui.toast(L(`보스 특별 보상 — 보급품 조각 +${got} (보유 ${this.profile.fragments})`, `Boss bonus — supply fragments +${got} (have ${this.profile.fragments})`));
+    }
     this.audio.bossDeath();
     const healed = this.player.heal(BOSS_REWARD.heal * this.rules.bossHealMul);
     const reward: BossReward = { xp: z.stats.xp, heal: healed, items: [...BOSS_REWARD.items] };

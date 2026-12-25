@@ -33,6 +33,7 @@
             <span><i data-en="Best">최고</i> <b id="obj-best">00:00</b></span>
             <em id="obj-goal"></em>
           </div>
+          <div class="contract-hud" id="contract-hud" hidden><i data-en="Contract">계약</i> <span id="contract-hud-name"></span> <b id="contract-hud-text"></b></div>
         </section>
         <section class="hud-boss" id="boss-hud" hidden>
           <div class="boss-name"><span id="boss-name">THE ABOMINATION</span><em id="boss-phase"></em></div>
@@ -131,6 +132,7 @@
             <div class="nav-logo"><b>QUARANTINE</b><small data-version></small></div>
             <nav class="nav-list" aria-label="메인 메뉴" data-en-aria="Main menu">
               <button type="button" class="nav-item" data-tab="play" aria-pressed="true"><b data-en="Play">게임 시작</b><small data-en="Choose a zone and deploy">지역을 골라 출격</small></button>
+              <button type="button" class="nav-item" data-tab="contracts" aria-pressed="false"><b data-en="Contracts">출격 계약</b><small data-en="Bonus goal for one run">한 판 특별 목표 · 추가 보상</small></button>
               <button type="button" class="nav-item" data-tab="shop" aria-pressed="false"><b data-en="Gear Shop">장비 상점</b><small data-en="Buy gear with credits">크레딧으로 장비 구매</small></button>
               <button type="button" class="nav-item" data-tab="gear" aria-pressed="false"><b data-en="Equipment">장비 관리</b><small data-en="Equip and check defense">착용 · 방어력 확인</small></button>
               <button type="button" class="nav-item" data-tab="crate" aria-pressed="false"><b data-en="Supply Crate">특수 보급 상자</b><small data-en="Epic · Legendary gear">영웅 · 전설 장비</small></button>
@@ -142,7 +144,7 @@
           </aside>
 
           <section class="menu-content">
-            <div class="wallet" id="wallet" title="보유 크레딧" data-en-title="Credits"><i aria-hidden="true">CR</i><b id="wallet-credits">0</b></div>
+            <div class="wallets"><div class="wallet frag" id="wallet-frag" title="보급품 조각" data-en-title="Supply fragments"><i aria-hidden="true">◆</i><b id="wallet-fragments">0</b></div><div class="wallet" id="wallet" title="보유 크레딧" data-en-title="Credits"><i aria-hidden="true">CR</i><b id="wallet-credits">0</b></div></div>
             <div class="equip-stage" id="equip-stage" hidden>
               <p class="stage-hint" data-en="Drag to rotate">드래그하여 회전</p>
               <div class="stage-def" id="stage-def"></div>
@@ -171,11 +173,21 @@
                   <p class="crate-pity" id="crate-pity"></p>
                   <p class="crate-note" id="crate-note"></p>
                 </div>
-                <button type="button" class="btn btn-deploy" id="btn-crate" data-en="Open">상자 열기</button>
+                <div class="crate-btns">
+                  <button type="button" class="btn btn-deploy" id="btn-crate" data-en="Open">상자 열기</button>
+                  <button type="button" class="btn btn-deploy frag" id="btn-crate-frag" data-en="Open with fragments">조각으로 열기</button>
+                </div>
               </div>
+              <p class="crate-frag" id="crate-frag"></p>
               <div class="crate-result" id="crate-result" hidden></div>
               <h3 class="menu-h" data-en="Possible items">획득 가능 장비</h3>
               <div class="eq-list compact" id="crate-pool"></div>
+            </div>
+
+            <div class="menu-tab" data-panel="contracts" hidden>
+              <h2 class="tab-h"><span data-en="Sortie Contracts">출격 계약</span></h2>
+              <p class="ct-intro" id="ct-intro"></p>
+              <div class="ct-list" id="ct-list"></div>
             </div>
 
             <div class="menu-tab" data-panel="play">
@@ -189,6 +201,7 @@
                   <div class="quality difficulty"><span data-en="Difficulty">난이도</span><div class="difficulty-group"></div></div>
                   <p class="difficulty-note" data-diffnote></p>
                   <p class="menu-record" id="menu-record"></p>
+                  <button type="button" class="play-contract" id="play-contract"></button>
                 </div>
                 <button id="btn-start" type="button" class="btn btn-deploy" data-en="Deploy">출격</button>
               </div>
@@ -341,11 +354,12 @@
           <div class="go-reward" id="go-reward" hidden>
             <h3 data-en="Credits earned">획득 크레딧</h3>
             <dl id="go-reward-rows"></dl>
-            <p class="go-balance" id="go-balance"></p>
+            <p class="go-contract" id="go-contract" hidden></p>
+            <div class="go-progress" id="go-progress"></div>
           </div>
           <p class="best" id="go-weapons"></p>
           <p class="best" id="go-best">최고 기록 — 생존 00:00 · 웨이브 1 · 처치 0</p>
-          <div class="go-buttons"><button id="btn-restart" type="button" class="btn" data-en="Play again">다시 시작</button><button id="btn-go-shop" type="button" class="btn btn-ghost" data-en="Gear shop">장비 상점</button><button id="btn-menu" type="button" class="btn btn-ghost" data-en="Main menu">메인 메뉴</button></div>
+          <div class="go-buttons"><button id="btn-restart" type="button" class="btn" data-en="Play again">다시 시작</button><button id="btn-go-shop" type="button" class="btn btn-ghost" data-en="Gear shop">장비 상점</button><button id="btn-go-gear" type="button" class="btn btn-ghost" data-en="Equipment">장비 관리</button><button id="btn-menu" type="button" class="btn btn-ghost" data-en="Main menu">메인 메뉴</button></div>
         </div>
       </div>
 

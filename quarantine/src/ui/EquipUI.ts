@@ -3,7 +3,8 @@
  * 3D 캐릭터는 게임 장면의 주인공 모델을 그대로 쓴다 (Game 이 #equip-stage 영역에 맞춰 카메라를 잡음).
  * 모든 거래는 Profile 이 한 번의 저장으로 처리하고, 버튼은 처리 중 다시 눌리지 않게 막는다.
  */
-import { CRATE, CRATE_POOL, ITEMS, ITEM_BY_ID, RARITY, SHOP_ITEMS, SLOTS, armorReduction, itemName, rarityName, slotName, totalDefense, type ItemDef, type SlotId, type CrateRoll } from '../meta/Equipment';
+import { CRATE, CRATE_POOL, ITEMS, ITEM_BY_ID, RARITY, SHOP_ITEMS, SLOTS, abilityText, armorReduction, gearAbilities, itemAbilityText, itemName, rarityName, slotName, totalDefense, type AbilityKind, type ItemDef, type SlotId, type CrateRoll } from '../meta/Equipment';
+import type { CratePay } from '../meta/Profile';
 import type { Profile } from '../meta/Profile';
 import { L, onLangChange } from './i18n';
 
@@ -31,7 +32,8 @@ export class EquipUI {
     profile.onChange(() => this.render());
     onLangChange(() => this.render());
     this.wireStage();
-    $('btn-crate').addEventListener('click', () => this.openCrate());
+    $('btn-crate').addEventListener('click', () => this.openCrate('credits'));
+    $('btn-crate-frag').addEventListener('click', () => this.openCrate('fragments'));
     this.render();
   }
 
@@ -52,6 +54,7 @@ export class EquipUI {
 
   render(): void {
     $('wallet-credits').textContent = fmt(this.profile.credits);
+    $('wallet-fragments').textContent = String(this.profile.fragments);
     this.renderStageDef();
     if (this.tab === 'shop') this.renderShop();
     if (this.tab === 'gear') this.renderGear();
@@ -85,6 +88,10 @@ export class EquipUI {
       const d2 = totalDefense(eq);
       html += `<em>${L('미리보기', 'Preview')}: ${L('방어력', 'Defense')} ${d2} (${d2 - def >= 0 ? '+' : ''}${d2 - def}) · ${L('실제 장비 아님', 'not equipped')}</em>`;
     }
+    // 착용 장비 고유 능력 합 (상한 적용)
+    const ab = gearAbilities(this.profile.data.equipped);
+    const list = (Object.keys(ab) as AbilityKind[]).filter((k) => ab[k] > 0).map((k) => abilityText(k, ab[k]));
+    if (list.length) html += `<span class="stage-ab">${list.join(' · ')}</span>`;
     $('stage-def').innerHTML = html;
   }
 
@@ -97,7 +104,7 @@ export class EquipUI {
     const temp = it.art !== 'mesh' ? `<i class="st tmp" title="${L('자체 제작 임시 모델', 'In-house temporary model')}">${L('임시 모델', 'Temp model')}</i>` : '';
     return `<button type="button" class="eq-card${selected ? ' sel' : ''}" data-item="${it.id}" style="--rc:${r.color}">
       <span class="eq-name">${esc(itemName(it))}</span>
-      <span class="eq-meta"><i class="rar">${rarityName(it.rarity)}</i><i>${slotName(it.slot)}</i><i>${L('방어', 'DEF')} ${it.defense}</i>${status}${temp}</span>${extra}</button>`;
+      <span class="eq-meta"><i class="rar">${rarityName(it.rarity)}</i><i>${slotName(it.slot)}</i><i>${L('방어', 'DEF')} ${it.defense}</i>${status}${temp}</span>${it.ability ? `<span class="eq-ab">★ ${itemAbilityText(it)}</span>` : ''}${extra}</button>`;
   }
 
   // ── 장비 상점
@@ -137,6 +144,7 @@ export class EquipUI {
     box.innerHTML = `<div class="eq-detail-in" style="--rc:${RARITY[it.rarity].color}">
       <p class="eq-dname">${esc(itemName(it))} <i class="rar">${rarityName(it.rarity)}</i></p>
       <p class="eq-dmeta">${slotName(it.slot)} · ${L('방어력', 'Defense')} ${it.defense} · ${L('가격', 'Price')} ${fmt(it.price)} CR · ${owned ? L('보유 중', 'Owned') : L('미보유', 'Not owned')}${eq ? ' · ' + L('착용 중', 'Equipped') : ''}</p>
+      <p class="eq-dab">${it.ability ? `${L('고유 능력', 'Unique ability')}: <b>${itemAbilityText(it)}</b>` : L('고유 능력 없음 (희귀 등급부터)', 'No unique ability (Rare and above)')}</p>
       ${it.art !== 'mesh' ? `<p class="eq-dnote">${L('외형: 자체 제작 임시 3D 모델 (추후 교체 예정)', 'Look: in-house temporary 3D model (to be replaced)')}</p>` : ''}
       ${!owned && lack > 0 ? `<p class="eq-dwarn">${L(`크레딧이 ${fmt(lack)} 부족합니다`, `${fmt(lack)} more credits needed`)}</p>` : ''}
       <div class="eq-actions">${buy}<button type="button" class="btn btn-ghost" data-act="clear">${L('미리보기 해제', 'Clear preview')}</button></div>
@@ -174,7 +182,7 @@ export class EquipUI {
       const id = this.profile.equippedIn(s);
       const it = id ? ITEM_BY_ID[id] : null;
       return `<button type="button" class="eq-slot" data-slot="${s}" aria-pressed="${s === this.gearSlot}" style="--rc:${it ? RARITY[it.rarity].color : '#3a3d40'}">
-        <b>${slotName(s)}</b><span>${it ? esc(itemName(it)) : L('없음', 'Empty')}</span><i>${it ? `${L('방어', 'DEF')} ${it.defense}` : '—'}</i></button>`;
+        <b>${slotName(s)}</b><span>${it ? esc(itemName(it)) : L('없음', 'Empty')}</span><i>${it ? `${L('방어', 'DEF')} ${it.defense}` : '—'}</i>${it?.ability ? `<em>★ ${itemAbilityText(it)}</em>` : ''}</button>`;
     }).join('');
     for (const b of $('gear-slots').querySelectorAll<HTMLButtonElement>('.eq-slot')) b.onclick = () => { this.gearSlot = b.dataset.slot as SlotId; this.renderGear(); };
     $('gear-slot-h').textContent = L(`${slotName(this.gearSlot)} — 보유 장비`, `${slotName(this.gearSlot)} — owned`);
@@ -206,28 +214,33 @@ export class EquipUI {
     $('crate-pity').innerHTML = left <= 0
       ? `<b>${L('다음 상자는 전설 확정!', 'Next crate is a guaranteed Legendary!')}</b>`
       : L(`전설 미획득 <b>${p.pity}</b> / ${CRATE.pity}회 — ${left}회 더 실패하면 그다음은 전설 확정`, `No Legendary for <b>${p.pity}</b> / ${CRATE.pity} — after ${left} more misses the next is guaranteed`);
-    $('crate-note').textContent = L('실제 결제 없음 · 게임에서 번 크레딧으로만 열 수 있습니다. 결과는 연출 전에 먼저 저장됩니다.', 'No real money — opened only with earned credits. Results are saved before the reveal.');
+    $('crate-note').textContent = L('실제 결제 없음 · 게임에서 번 크레딧 또는 보스 처치로 얻은 보급품 조각으로만 열 수 있습니다. 두 방법 모두 같은 확률 · 같은 천장이며, 결과는 연출 전에 먼저 저장됩니다.', 'No real money — opened only with earned credits or supply fragments from bosses. Both use the same odds and pity; results are saved before the reveal.');
     const btn = $('btn-crate') as HTMLButtonElement;
     btn.disabled = this.busy || p.credits < CRATE.price;
-    btn.textContent = p.credits < CRATE.price ? L(`크레딧 부족 (${fmt(CRATE.price - p.credits)})`, `Need ${fmt(CRATE.price - p.credits)} more`) : L('상자 열기', 'Open crate');
+    btn.textContent = p.credits < CRATE.price ? L(`크레딧 부족 (${fmt(CRATE.price - p.credits)})`, `Need ${fmt(CRATE.price - p.credits)} more`) : L(`${fmt(CRATE.price)} CR 로 열기`, `Open · ${fmt(CRATE.price)} CR`);
+    const fb = $('btn-crate-frag') as HTMLButtonElement;
+    const fl = CRATE.fragments - p.fragments;
+    fb.disabled = this.busy || fl > 0;
+    fb.textContent = fl > 0 ? L(`조각 부족 (${p.fragments} / ${CRATE.fragments})`, `Fragments ${p.fragments} / ${CRATE.fragments}`) : L(`조각 ${CRATE.fragments}개로 열기`, `Open · ${CRATE.fragments} fragments`);
+    $('crate-frag').innerHTML = L(`보급품 조각: <b>${p.fragments} / ${CRATE.fragments}</b> — 보스 1마리 처치마다 1개 (강화 보스 2개)`, `Supply fragments: <b>${p.fragments} / ${CRATE.fragments}</b> — 1 per boss kill (2 for empowered bosses)`);
     const pool = [...CRATE_POOL.legendary, ...CRATE_POOL.epic];
     $('crate-pool').innerHTML = pool.map((it) => this.card(it)).join('');
     for (const b of $('crate-pool').querySelectorAll<HTMLButtonElement>('.eq-card')) b.onclick = () => { if (this.profile.owns(b.dataset.item!)) this.profile.equip(b.dataset.item!); };
   }
 
-  private openCrate(): void {
+  private openCrate(pay: CratePay): void {
     if (this.busy) return;
     this.busy = true;
-    const btn = $('btn-crate') as HTMLButtonElement;
-    btn.disabled = true;
-    // 결과 확정 + 저장이 먼저 (앱이 꺼져도 결과 유지), 연출은 그다음
-    const r = this.profile.openCrate();
+    ($('btn-crate') as HTMLButtonElement).disabled = true;
+    ($('btn-crate-frag') as HTMLButtonElement).disabled = true;
+    // 결과 확정 + 저장이 먼저 (앱이 꺼져도 결과 유지), 연출은 그다음. 차감 · 지급 · 천장이 한 번에 저장됨
+    const r = this.profile.openCrate(Math.random, pay);
     const box = $('crate-result');
     if (!r.ok) {
       this.busy = false;
       box.hidden = false;
       box.className = 'crate-result';
-      box.textContent = r.reason === 'credits' ? L('크레딧이 부족합니다', 'Not enough credits') : L('저장에 실패해 상자를 열지 않았습니다 (크레딧 그대로)', 'Save failed — crate not opened (credits kept)');
+      box.textContent = r.reason === 'credits' ? L('크레딧이 부족합니다', 'Not enough credits') : r.reason === 'fragments' ? L('보급품 조각이 부족합니다', 'Not enough fragments') : L('저장에 실패해 상자를 열지 않았습니다 (크레딧 그대로)', 'Save failed — crate not opened (credits kept)');
       this.render();
       return;
     }
@@ -252,7 +265,7 @@ export class EquipUI {
       : `<p class="cr-new">NEW · ${L('보관함에 추가', 'Added to inventory')}</p>`;
     box.innerHTML = `<p class="cr-kick">${rarityName(roll.rarity)}${roll.pityHit ? ' · ' + L('천장 확정', 'Pity') : ''}</p>
       <p class="cr-name">${esc(itemName(it))}</p>
-      <p class="cr-meta">${slotName(it.slot)} · ${L('방어력', 'Defense')} ${it.defense}</p>${dup}
+      <p class="cr-meta">${slotName(it.slot)} · ${L('방어력', 'Defense')} ${it.defense}${it.ability ? ` · ★ ${itemAbilityText(it)}` : ''}</p>${dup}
       <div class="eq-actions">${!roll.duplicate && !this.profile.isEquipped(it.id) ? `<button type="button" class="btn" data-act="equip">${L('바로 착용', 'Equip now')}</button>` : ''}</div>`;
     const e = box.querySelector<HTMLButtonElement>('[data-act="equip"]');
     if (e) e.onclick = () => { this.profile.equip(it.id); e.remove(); };

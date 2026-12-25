@@ -1,4 +1,5 @@
-import { REWARD, type RunReward } from '../meta/Equipment';
+import { CRATE, REWARD } from '../meta/Equipment';
+import type { RunSettlement } from '../meta/Profile';
 import { DIFFICULTIES, DifficultyId, QUALITY_PRESETS, QualityLevel, WAVE_CONFIG } from '../config/GameConfig';
 import { RecordEntry, RecordResult, RecordSet } from '../core/Records';
 import { MAPS, MAP_IDS, MapId } from '../world/maps/MapDefs';
@@ -89,7 +90,7 @@ export class GameUI {
   /** 메인 메뉴 · 결과 화면 */
   onMenu: (() => void) | null = null;
   /** 결과 화면 '장비 상점' */
-  onShop: (() => void) | null = null;
+  onShop: ((tab?: string) => void) | null = null;
   /** 메인 메뉴 탭이 바뀜 */
   onTab: ((tab: string | null) => void) | null = null;
   onMap: ((id: MapId) => void) | null = null;
@@ -117,7 +118,8 @@ export class GameUI {
     $('btn-resume').addEventListener('click', () => this.onResume?.());
     $('btn-restart').addEventListener('click', () => this.onRestart?.());
     $('btn-menu').addEventListener('click', () => this.onMenu?.());
-    $('btn-go-shop').addEventListener('click', () => this.onShop?.());
+    $('btn-go-shop').addEventListener('click', () => this.onShop?.('shop'));
+    $('btn-go-gear').addEventListener('click', () => this.onShop?.('gear'));
     $('btn-menu-pause').addEventListener('click', () => this.onMenu?.());
     document.getElementById('btn-reload')?.addEventListener('click', () => location.reload());
     this.buildMenu();
@@ -327,6 +329,16 @@ export class GameUI {
     });
   }
 
+  /** 출격 계약 진행 (HUD 위쪽 한 줄). null 이면 숨김 */
+  setContractHud(info: { name: string; text: string; done: boolean } | null): void {
+    const box = $('contract-hud');
+    box.hidden = !info;
+    if (!info) return;
+    $('contract-hud-name').textContent = info.name;
+    $('contract-hud-text').textContent = info.text;
+    box.classList.toggle('done', info.done);
+  }
+
   /** 화면 아래 짧은 알림 (숙련도 상승 · 무기 획득) */
   toast(text: string): void {
     this.toastEl.textContent = text;
@@ -468,7 +480,7 @@ export class GameUI {
       `${st.label} — Best ${formatTime(b.time)} · Wave ${b.wave} · ${b.kills} kills · Lv ${b.level}${clear}`);
   }
 
-  showGameOver(run: RecordSet, rec: RecordResult, extra: { level: number; upgrades: number; weapons?: string; mainWeapon?: string; victory?: boolean; map?: string; mode?: string; best?: RecordEntry; reward?: RunReward | null; bosses?: number; wavesDone?: number; credits?: number }): void {
+  showGameOver(run: RecordSet, rec: RecordResult, extra: { level: number; upgrades: number; weapons?: string; mainWeapon?: string; victory?: boolean; map?: string; mode?: string; best?: RecordEntry; reward?: RunSettlement | null; bosses?: number; wavesDone?: number; credits?: number; fragments?: number; contract?: { name: string; done: boolean; reward: number; progress: string } | null }): void {
     const win = extra.victory === true;
     $('go-kicker').textContent = win ? L('ALL CLEAR · 승리', 'ALL CLEAR · VICTORY') : L('YOU DIED · 패배', 'YOU DIED');
     $('go-title').textContent = win ? 'MISSION COMPLETE' : 'GAME OVER';
@@ -488,18 +500,35 @@ export class GameUI {
     $('go-best').textContent = L(`이 조합 최고 기록 — 생존 ${formatTime(b.time)} · 웨이브 ${b.wave} · 처치 ${b.kills} · 레벨 ${b.level}${clear}`,
       `Best for this setup — ${formatTime(b.time)} · Wave ${b.wave} · ${b.kills} kills · Lv ${b.level}${clear}`);
     // 크레딧 정산 내역
-    const rw = extra.reward;
-    $('go-reward').hidden = !rw;
-    if (rw) {
+    const st = extra.reward;
+    $('go-reward').hidden = !st;
+    if (st) {
+      const rw = st.base;
       const n = (v: number) => Math.floor(v).toLocaleString('en-US');
-      const row = (k: string, d: string, v: number) => `<div><dt>${k}</dt><dd><small>${d}</small><b>+${n(v)}</b></dd></div>`;
+      const row = (k: string, d: string, v: string, cls = '') => `<div${cls ? ` class="${cls}"` : ''}><dt>${k}</dt><dd><small>${d}</small><b>${v}</b></dd></div>`;
+      const c = extra.contract;
       $('go-reward-rows').innerHTML =
-        row(L('좀비 처치', 'Zombie kills'), `${run.kills} × ${REWARD.perKill}`, rw.kills) +
-        row(L('웨이브 완료', 'Waves cleared'), `${extra.wavesDone ?? 0} × ${REWARD.perWave}`, rw.waves) +
-        row(L('보스 처치', 'Bosses killed'), `${extra.bosses ?? 0} × ${REWARD.perBoss}`, rw.bosses) +
-        row(L('생존 시간', 'Survival time'), `${formatTime(run.time)} · ${L('분당', 'per min')} ${REWARD.perMinute}`, rw.time) +
-        `<div class="total"><dt>${L('합계', 'Total')}</dt><dd><b>+${n(rw.total)} CR</b></dd></div>`;
-      $('go-balance').textContent = L(`보유 크레딧 ${n(extra.credits ?? 0)} CR`, `Balance ${n(extra.credits ?? 0)} CR`);
+        row(L('좀비 처치', 'Zombie kills'), `${run.kills} × ${REWARD.perKill}`, `+${n(rw.kills)}`) +
+        row(L('웨이브 완료', 'Waves cleared'), `${extra.wavesDone ?? 0} × ${REWARD.perWave}`, `+${n(rw.waves)}`) +
+        row(L('보스 처치', 'Bosses killed'), `${extra.bosses ?? 0} × ${REWARD.perBoss}`, `+${n(rw.bosses)}`) +
+        row(L('생존 시간', 'Survival time'), `${formatTime(run.time)} · ${L('분당', 'per min')} ${REWARD.perMinute}`, `+${n(rw.time)}`) +
+        row(L('일반 보상', 'Base reward'), '', `+${n(rw.total)}`, 'sub') +
+        row(L('계약 보상', 'Contract reward'), c ? `${c.name} · ${c.done ? L('완료', 'complete') : L('미완료', 'not complete')}` : L('계약 없음', 'No contract'), `+${n(st.contract)}`, st.contract > 0 ? 'hl' : '') +
+        row(L('보스 특별 보상', 'Boss bonus'), L(`보스 ${extra.bosses ?? 0}마리`, `${extra.bosses ?? 0} boss(es)`), L(`조각 +${st.fragments}`, `+${st.fragments} frag.`), st.fragments > 0 ? 'hl frag' : 'frag') +
+        `<div class="total"><dt>${L('합계', 'Total')}</dt><dd><b>+${n(st.total)} CR</b></dd></div>`;
+      const ce = $('go-contract');
+      ce.hidden = !c;
+      if (c) {
+        ce.className = `go-contract ${c.done ? 'ok' : 'fail'}`;
+        ce.textContent = c.done ? L(`계약 완료 — ${c.name} (+${n(c.reward)} CR)`, `Contract complete — ${c.name} (+${n(c.reward)} CR)`)
+          : L(`계약 실패 — ${c.name} · 진행 ${c.progress}`, `Contract failed — ${c.name} · ${c.progress}`);
+      }
+      const fr = extra.fragments ?? 0;
+      const need = Math.max(0, CRATE.fragments - fr);
+      $('go-progress').innerHTML =
+        `<span>${L('보유 크레딧', 'Credits')} <b>${n(extra.credits ?? 0)} CR</b></span>` +
+        `<span>${L('보급품 조각', 'Fragments')} <b>${fr} / ${CRATE.fragments}</b></span>` +
+        `<span>${need > 0 ? L(`다음 상자까지 조각 ${need}개`, `${need} more for a crate`) : L('조각으로 상자 열기 가능!', 'Enough to open a crate!')}</span>`;
     }
     this.hideWaveBanner();
     this.showScreen('gameover');

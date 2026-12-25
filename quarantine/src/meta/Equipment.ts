@@ -65,6 +65,8 @@ export interface ItemDef {
   art: Art;
   /** 처음부터 가지고 있는 장비 (기존 주인공 외형) */
   starter?: boolean;
+  /** 고유 능력 (희귀 이상만). 수치는 ABILITY_VALUES 에서 등급별로 정함 */
+  ability?: AbilityKind;
 }
 
 const I = (id: string, slot: SlotId, rarity: Rarity, ko: string, en: string, defense: number, price: number, art: Art, look: Look, starter = false): ItemDef =>
@@ -116,6 +118,70 @@ export const ITEMS: ItemDef[] = [
   I('pack_oxygen', 'back', 'legendary', '산소 공급 장치', 'Air Supply Pack', 9, 0, 'temp', { slot: 'back', kind: 'tanks', color: 0xd8d6cc, accent: 0xff8a1f }),
 ];
 
+// ── 장비 고유 능력 (2차)
+/**
+ * 부위마다 한 종류. 일반 · 고급은 능력 없음, 희귀 약함 · 영웅 보통 · 전설 강함.
+ * - special: 특수 공격(보스 내려찍기 · 돌진, 독 침, 환경 위험) 피해 감소
+ * - maxHp: 최대 체력 증가
+ * - dr: 최종 피해 감소 (방어력 · 강화 감소 뒤에 곱으로)
+ * - reload: 재장전 시간 감소
+ * - move: 이동 속도 증가 (바지 · 신발 공용 — 스태미나 시스템이 없어 바지도 이동 속도)
+ * - pickup: 경험치 결정 수집 반경 증가 (회복 아이템 · 소지 한도 시스템이 없어 기존 수집 반경으로 대체)
+ */
+export type AbilityKind = 'special' | 'maxHp' | 'dr' | 'reload' | 'move' | 'pickup';
+export const SLOT_ABILITY: Record<SlotId, AbilityKind> = { head: 'special', body: 'maxHp', armor: 'dr', hands: 'reload', legs: 'move', feet: 'move', back: 'pickup' };
+/** 등급별 수치 (maxHp 는 체력, 나머지는 비율) */
+export const ABILITY_VALUES: Record<AbilityKind, Partial<Record<Rarity, number>>> = {
+  special: { rare: 0.05, epic: 0.08, legendary: 0.12 },
+  maxHp: { rare: 5, epic: 10, legendary: 15 },
+  dr: { rare: 0.03, epic: 0.05, legendary: 0.08 },
+  reload: { rare: 0.05, epic: 0.08, legendary: 0.12 },
+  move: { rare: 0.02, epic: 0.03, legendary: 0.05 },
+  pickup: { rare: 0.1, epic: 0.2, legendary: 0.3 },
+};
+/** 신발은 이동 속도 주 부위라 바지보다 조금 큼 */
+const FEET_MOVE: Partial<Record<Rarity, number>> = { rare: 0.03, epic: 0.05, legendary: 0.07 };
+/** 합산 상한 (장비 능력끼리 합친 값) */
+export const ABILITY_CAPS: Record<AbilityKind, number> = { special: 0.15, maxHp: 30, dr: 0.1, reload: 0.15, move: 0.1, pickup: 0.4 };
+
+for (const it of ITEMS) if (it.rarity === 'rare' || it.rarity === 'epic' || it.rarity === 'legendary') it.ability = SLOT_ABILITY[it.slot];
+
+/** 장비 한 개의 능력 수치 (없으면 0) */
+export function abilityValue(it: ItemDef): number {
+  if (!it.ability) return 0;
+  const t = it.slot === 'feet' ? FEET_MOVE : ABILITY_VALUES[it.ability];
+  return t[it.rarity] ?? 0;
+}
+
+export interface GearAbilities { special: number; maxHp: number; dr: number; reload: number; move: number; pickup: number }
+export const NO_ABILITIES: GearAbilities = { special: 0, maxHp: 0, dr: 0, reload: 0, move: 0, pickup: 0 };
+
+/** 착용한 장비의 능력 합 (상한 적용). 보관함의 미착용 장비는 제외 */
+export function gearAbilities(equipped: Partial<Record<SlotId, string | null>>): GearAbilities {
+  const out = { ...NO_ABILITIES };
+  for (const s of SLOTS) {
+    const id = equipped[s];
+    const it = id ? ITEM_BY_ID[id] : undefined;
+    if (it && it.slot === s && it.ability) out[it.ability] += abilityValue(it);
+  }
+  for (const k of Object.keys(out) as AbilityKind[]) out[k] = Math.min(ABILITY_CAPS[k], +out[k].toFixed(4));
+  return out;
+}
+
+/** 능력 설명 (예: "재장전 속도 +5%") */
+export function abilityText(kind: AbilityKind, v: number): string {
+  const pct = `${Math.round(v * 100)}%`;
+  switch (kind) {
+    case 'special': return L(`특수 공격 피해 −${pct}`, `Special attack damage −${pct}`);
+    case 'maxHp': return L(`최대 체력 +${v}`, `Max health +${v}`);
+    case 'dr': return L(`받는 피해 추가 −${pct}`, `Extra damage reduction −${pct}`);
+    case 'reload': return L(`재장전 시간 −${pct}`, `Reload time −${pct}`);
+    case 'move': return L(`이동 속도 +${pct}`, `Move speed +${pct}`);
+    case 'pickup': return L(`경험치 수집 반경 +${pct}`, `XP pickup radius +${pct}`);
+  }
+}
+export const itemAbilityText = (it: ItemDef): string => (it.ability ? abilityText(it.ability, abilityValue(it)) : '');
+
 export const ITEM_BY_ID: Record<string, ItemDef> = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
 export const itemName = (i: ItemDef) => L(i.ko, i.en);
 export const STARTER_IDS = ITEMS.filter((i) => i.starter).map((i) => i.id);
@@ -130,6 +196,8 @@ export const CRATE = {
   odds: { epic: 0.9, legendary: 0.1 } as Record<'epic' | 'legendary', number>,
   /** 연속으로 전설이 안 나온 횟수가 이 값이면 다음 뽑기는 전설 확정 (20회 실패 → 21번째 확정) */
   pity: 20,
+  /** 보급품 조각으로 여는 비용 (보스 처치로 얻음). 크레딧 개봉과 같은 확률 · 같은 천장 */
+  fragments: 10,
   /** 이미 가진 장비가 나오면 환급 */
   refund: { epic: 3000, legendary: 8000 } as Record<'epic' | 'legendary', number>,
 };
@@ -183,6 +251,8 @@ export function totalDefense(equipped: Partial<Record<SlotId, string | null>>): 
 
 // ── 판 보상
 export const REWARD = { perKill: 2, perWave: 50, perBoss: 200, perMinute: 20 };
+/** 보스 특별 보상: 보스 1마리당 보급품 조각 (강화 보스 = 같은 판 2번째 이후 보스는 2개) */
+export const BOSS_FRAGMENTS = { normal: 1, empowered: 2 };
 
 export interface RunSummary {
   kills: number;

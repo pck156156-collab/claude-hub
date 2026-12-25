@@ -907,8 +907,9 @@ body.touch .map-card, body.touch .mode-card { min-height: 56px; }
 
 /* ── 장비: 지갑 · 3D 무대 · 상점 · 장비 관리 · 보급 상자 */
 .menu-content { position: relative; }
+.wallets { position: absolute; top: 14px; right: 18px; z-index: 3; display: flex; gap: 6px; }
 .wallet {
-  position: absolute; top: 14px; right: 18px; z-index: 3; display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px;
+  display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px;
   background: rgba(12, 13, 14, 0.85); border: 1px solid var(--line); border-radius: 999px; font-variant-numeric: tabular-nums;
 }
 .wallet i { font: 800 10px/1 sans-serif; font-style: normal; color: #151515; background: var(--gold); padding: 4px 5px; border-radius: 999px; letter-spacing: 0.06em; }
@@ -996,7 +997,8 @@ body.touch .map-card, body.touch .mode-card { min-height: 56px; }
 .go-reward .total b { color: var(--gold); font-size: 16px; }
 .go-balance { margin: 6px 0 0; font-size: 12px; color: var(--ink-dim); text-align: right; }
 @media (max-width: 860px) {
-  .wallet { top: 6px; right: 12px; padding: 4px 10px 4px 6px; }
+  .wallets { top: 6px; right: 12px; }
+  .wallet { padding: 4px 10px 4px 6px; }
   .wallet b { font-size: 13px; }
   .at-equip .menu-content { grid-template-columns: 1fr; grid-template-rows: 42% minmax(0, 1fr); gap: 6px; }
   .at-equip .menu-content > .menu-tab:not([hidden]) { grid-column: 1; grid-row: 2; margin-top: 0; }
@@ -1016,3 +1018,61 @@ body.touch .map-card, body.touch .mode-card { min-height: 56px; }
 /* 장비 화면: 캐릭터가 잘 보이도록 검은 그라데이션 · 주사선을 걷어냄 (왼쪽 메뉴 목록만 불투명 배경) */
 .at-equip .start-grade { display: none; }
 .at-equip .menu-nav { background: rgba(10, 11, 12, 0.9); }
+
+/* ── 2차: 출격 계약 · 보급품 조각 · 장비 고유 능력 */
+.wallet.frag i { background: #6fd8ff; }
+.contract-hud { display: flex; width: max-content; gap: 6px; align-items: baseline; margin: 4px auto 0; max-width: 380px; padding: 2px 10px; background: rgba(16, 17, 18, 0.6); border-left: 2px solid var(--gold); border-radius: 3px; font-size: 11px; color: var(--ink-dim); text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.contract-hud[hidden] { display: none; }
+.contract-hud i { font-style: normal; color: var(--gold); font-weight: 800; letter-spacing: 0.08em; }
+.contract-hud span { color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.contract-hud b { color: #fff; font-variant-numeric: tabular-nums; }
+.contract-hud.done { border-left-color: #4fbf5a; }
+.contract-hud.done b { color: #7ee08a; }
+body.touch .contract-hud { font-size: 10px; max-width: 46vw; padding: 1px 6px; }
+@media (orientation: portrait) { body.touch .contract-hud { margin-right: 0; } }
+
+.ct-intro { margin: 0 0 10px; font-size: 12px; line-height: 1.55; color: var(--ink-dim); text-align: left; }
+.ct-intro b { color: var(--ink); }
+.ct-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ct-card { position: relative; display: grid; gap: 3px; min-height: 64px; padding: 10px 12px 10px 14px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); border-left: 3px solid var(--ct, #5a5f66); border-radius: 3px; }
+.ct-card.d1 { --ct: #4fbf5a; } .ct-card.d2 { --ct: #3d8bff; } .ct-card.d3 { --ct: #ff8a1f; }
+.ct-card[aria-pressed="true"] { background: rgba(232, 185, 30, 0.1); border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
+.ct-card:disabled { cursor: not-allowed; opacity: 0.45; }
+.ct-card:not(:disabled):hover { background: rgba(255, 255, 255, 0.06); }
+.ct-name { font-size: 14px; font-weight: 800; color: #fff; padding-right: 54px; }
+.ct-goal { font-size: 12px; color: var(--ink); }
+.ct-rule { font-size: 11px; color: var(--ink-dim); }
+.ct-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--ink-dim); }
+.ct-meta i { font-style: normal; }
+.ct-meta .ct-rw { color: var(--gold); font-weight: 800; }
+.ct-meta .ct-df { color: var(--ct); }
+.ct-sel { position: absolute; top: 8px; right: 8px; font-style: normal; font-size: 10px; font-weight: 800; color: #151515; background: var(--gold); padding: 2px 6px; border-radius: 2px; }
+.ct-na { font-style: normal; font-size: 11px; color: #ff8f8f; }
+.play-contract { display: block; width: 100%; margin: 0 0 8px; padding: 8px 10px; min-height: 40px; text-align: left; font: inherit; font-size: 12px; color: var(--ink-dim); cursor: pointer; background: rgba(255, 255, 255, 0.03); border: 1px dashed var(--line); border-radius: 3px; }
+.play-contract.on { color: var(--ink); border-style: solid; border-color: rgba(232, 185, 30, 0.5); background: rgba(232, 185, 30, 0.07); }
+.play-contract b { color: #fff; }
+.play-contract em { font-style: normal; color: var(--gold); font-weight: 800; }
+.play-contract u { float: right; text-decoration: none; color: var(--gold); font-weight: 700; }
+
+.crate-btns { display: grid; gap: 8px; }
+.crate-box .btn-deploy.frag { background: linear-gradient(180deg, #6fd8ff, #2f8fb8); color: #0d1418; }
+.crate-box .btn-deploy:disabled { opacity: 0.45; }
+.crate-frag { margin: 8px 0 0; font-size: 12px; color: #9fdcf5; text-align: left; }
+.crate-frag b { color: #fff; }
+.eq-ab { font-size: 11px; color: #f0c46a; }
+.eq-dab { margin: 2px 0; font-size: 12px; color: var(--ink-dim); }
+.eq-dab b { color: #f0c46a; }
+.eq-slot em { font-style: normal; font-size: 10px; color: #f0c46a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage-def .stage-ab { color: #f0c46a; max-width: 240px; }
+
+.go-reward .sub { margin-top: 3px; padding-top: 4px; border-top: 1px dashed rgba(232, 185, 30, 0.25); }
+.go-reward .hl b { color: var(--gold); }
+.go-reward .frag.hl b { color: #6fd8ff; }
+.go-contract { margin: 6px 0 0; font-size: 12px; font-weight: 700; }
+.go-contract[hidden] { display: none; }
+.go-contract.ok { color: #7ee08a; }
+.go-contract.fail { color: #ff9f8f; }
+.go-progress { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin-top: 6px; font-size: 12px; color: var(--ink-dim); }
+.go-progress b { color: #fff; font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) { .ct-list { grid-template-columns: 1fr; } }
+@media (max-height: 500px) { .ct-intro { padding-right: 190px; min-height: 34px; } }

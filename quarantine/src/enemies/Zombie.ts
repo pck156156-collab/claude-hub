@@ -547,6 +547,7 @@ export class Zombie implements Damageable {
     const l = Math.hypot(dx, dz) || 1;
     hitInfo.direction.set(dx / l, 0, dz / l);
     hitInfo.sourceId = `zombie:${this.stats.id}`;
+    hitInfo.special = true;
     return t.receiveAttack(hitInfo);
   }
 
@@ -560,6 +561,7 @@ export class Zombie implements Damageable {
     hitInfo.point.copy(t.position).setY(1.1);
     hitInfo.direction.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     hitInfo.sourceId = `zombie:${s.id}`;
+    hitInfo.special = false;
     return t.receiveAttack(hitInfo);
   }
 
