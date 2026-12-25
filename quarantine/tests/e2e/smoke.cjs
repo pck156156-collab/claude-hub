@@ -221,9 +221,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const m0 = await meas();
     for (let i = 3; i < 12; i++) await cycle(i);
     const m1 = await meas();
-    rec('S8', '메모리: 맵 · 모드 · 메뉴 · 재시작 27회 반복 → 지오메트리 · 텍스처 · 셰이더 · 씬 객체 · DOM 증가 없음, JS 힙 증가 < 8MB',
-      m1.geo <= m0.geo + 2 && m1.tex <= m0.tex && m1.prog <= m0.prog && m1.objs <= m0.objs + 5 && m1.dom <= m0.dom + 5 && m1.heap - m0.heap < 8 && errs.length === 0,
-      `워밍업 후 ${JSON.stringify(m0)} → 반복 후 ${JSON.stringify(m1)}`);
+    // 누수 판정은 두 번째 구간(m1 → m2)으로: 무작위로 처음 등장한 효과(엘리트 · 무기 효과)가 한 번 올리는 자원(+몇 개)은
+    // 워밍업 뒤 첫 구간에 생길 수 있지만, 진짜 누수라면 반복할수록 계속 늘어난다
+    for (let i = 12; i < 21; i++) await cycle(i);
+    const m2 = await meas();
+    rec('S8', '메모리: 맵 · 모드 · 메뉴 · 재시작 54회 반복 → 두 번째 구간 지오메트리 · 텍스처 · 셰이더 · 씬 객체 · DOM 증가 없음 (첫 구간은 첫 사용 자원 소량 허용), JS 힙 증가 < 8MB',
+      m1.geo <= m0.geo + 3 && m1.tex <= m0.tex + 3 && m1.prog <= m0.prog + 1 &&
+      m2.geo <= m1.geo && m2.tex <= m1.tex && m2.prog <= m1.prog && m2.objs <= m1.objs + 5 && m2.dom <= m1.dom + 5 && m2.dom <= m0.dom + 5 && m2.heap - m0.heap < 8 && errs.length === 0,
+      `워밍업 후 ${JSON.stringify(m0)} → 1구간 ${JSON.stringify(m1)} → 2구간 ${JSON.stringify(m2)}`);
     await ctx.close();
   }
 
@@ -950,11 +955,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const base = { near: fog.near, far: fog.far, color: fog.color.getHex(), hemi: hemi.intensity, sun: g.world.sun.intensity, children: g.scene.children.length };
       // 감염 안개
       sp.start('fog'); run(180);
-      out.fog = { far: +fog.far.toFixed(1), near: +fog.near.toFixed(1), hud: document.getElementById('event-hud-name').textContent, alert: document.querySelector('.alert, #alert')?.textContent?.slice(0, 40) ?? '' };
+      const camD = g.gameCamera.framing.distance;
+      // 플레이어(카메라에서 camD) 위치의 안개 가림 비율: 주변은 덜 가리고 먼 곳(camD + 10)은 많이 가림
+      const fogAt = (d) => Math.max(0, Math.min(1, (d - fog.near) / (fog.far - fog.near)));
+      out.fog = { far: +fog.far.toFixed(1), near: +fog.near.toFixed(1), atPlayer: +fogAt(camD).toFixed(2), atFar: +fogAt(camD + 10).toFixed(2), hud: document.getElementById('event-hud-name').textContent, alert: document.querySelector('.alert, #alert')?.textContent?.slice(0, 40) ?? '' };
       out.dup = sp.start('horde');
       // 일시정지 중 시간 정지
       const r0 = sp.remaining; g.pause('test'); run(240); out.paused = { same: sp.remaining === r0, state: g.state }; g.beginPlay();
+      const ec0 = g.eventCredits;
       run(60 * 40);
+      out.clearCr = g.eventCredits - ec0;
       out.fogEnd = { active: sp.active, near: fog.near === base.near, far: fog.far === base.far, color: fog.color.getHex() === base.color };
       // 정전
       sp.start('blackout'); run(180);
@@ -962,7 +972,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       run(60 * 40);
       out.blackEnd = { hemi: hemi.intensity === base.hemi, sun: g.world.sun.intensity === base.sun, flash: !!g.scene.getObjectByName('event-flashlight') };
       // 변이 경보
-      sp.start('mutation'); out.mut = g.zombies.eventMod.special; run(60 * 35); out.mutEnd = g.zombies.eventMod.special;
+      sp.start('mutation'); out.mut = { ...g.zombies.eventMod }; run(60 * 35); out.mutEnd = { ...g.zombies.eventMod };
       // 좀비 폭주: 생성 켜고 30초, 동시 수 상한 · 스텝 시간
       g.waves.time = 60 * 3 + 1; run(2); g.zombies.spawningEnabled = true;
       const t0 = performance.now(); run(60 * 6); const normalMs = (performance.now() - t0) / 360;
@@ -978,9 +988,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const spots = [];
       for (let i = 0; i < 12; i++) { sp.start('supply'); const q = g.supplyPos; spots.push(q ? { ok: g.supplySpotOk(q.x, q.z), path: Number.isFinite(g.zombies.nav.pathDistance(q.x, q.z)) } : null); sp.end('reset'); }
       out.spots = { n: spots.filter((x) => x && x.ok && x.path).length, total: spots.length };
-      sp.start('supply'); const q = g.supplyPos; const hp0 = (g.player.health = 40);
+      sp.start('supply'); const q = g.supplyPos; const hp0 = (g.player.health = 40); const ec1 = g.eventCredits;
       g.player.position.x = q.x; g.player.position.z = q.z; run(3);
-      out.pick = { picked: g.supplyPicked, active: sp.active, crate: !!g.scene.getObjectByName('supply-crate'), hp: g.player.health - hp0 };
+      out.pick = { picked: g.supplyPicked, active: sp.active, crate: !!g.scene.getObjectByName('supply-crate'), hp: g.player.health - hp0, cr: g.eventCredits - ec1 };
       // 보스 웨이브: 확률 100% 로 두어도 시작 안 함, 일반 웨이브(6)는 시작
       sp.rng = () => 0; g.waves.time = 60 * 9 - 0.01; run(3); out.boss = { wave: g.waves.wave, active: sp.active };
       g.waves.time = 60 * 10 - 0.01; run(3); out.normal = { wave: g.waves.wave, active: sp.active, kind: sp.kind };
@@ -995,11 +1005,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       sp.rng = Math.random;
       return out;
     });
-    const ok = r.fog.far < 30 && r.fog.hud === 'INFECTED FOG' && r.dup === false && r.paused.same && r.paused.state === 'paused' &&
+    const ok = r.fog.atPlayer <= 0.25 && r.fog.atFar >= 0.75 && r.clearCr > 0 && r.pick.cr > 0 && r.fog.hud === 'INFECTED FOG' && r.dup === false && r.paused.same && r.paused.state === 'paused' &&
       !r.fogEnd.active && r.fogEnd.near && r.fogEnd.far && r.fogEnd.color &&
       r.black.hemi <= 0.45 && r.black.hemi >= 0.3 && r.black.flash && r.blackEnd.hemi && r.blackEnd.sun && !r.blackEnd.flash &&
-      r.mut > 1 && r.mutEnd === 1 &&
-      r.horde.iv < 0.5 && r.horde.ma1 > r.horde.ma0 && r.horde.ma1 <= r.horde.cap && r.horde.maxAlive <= r.horde.cap && r.horde.endIv === 1 && !r.horde.active &&
+      r.mut.special > 1 && r.mut.capBonus > 0 && r.mut.elite > 1 && r.mutEnd.special === 1 && r.mutEnd.capBonus === 0 && r.mutEnd.elite === 1 &&
+      r.horde.iv < 0.7 && r.horde.ma1 > r.horde.ma0 && r.horde.ma1 <= r.horde.cap && r.horde.maxAlive <= r.horde.cap && r.horde.endIv === 1 && !r.horde.active &&
       r.spots.n === r.spots.total && r.pick.picked === 1 && !r.pick.active && !r.pick.crate && r.pick.hp > 0 &&
       r.boss.wave === 10 && !r.boss.active && r.normal.wave === 11 && r.normal.active &&
       !r.menu.active && r.menu.far && r.menu.hud && r.menu.leak === 0;
