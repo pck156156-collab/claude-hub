@@ -1009,6 +1009,89 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await ctx.close();
   }
 
+  // ══ S25. 장비 도감: v2 저장 보유 장비 수집 인정 · 수집률 · 미획득 잠금 · 3D 임시 착용(실제 착용 · 방어력 불변) ·
+  //        탭 이동 시 실제 외형 복원 · 반복 미리보기에 모델 중복 없음 · 신규 발견 알림 1회 · 재실행 후 기록 유지 · 착용 후 전투 애니메이션
+  {
+    const init = () => { if (!localStorage.getItem('quarantine.profile.v1')) { localStorage.setItem('quarantine.profile.v1', JSON.stringify({ v: 2, credits: 60000, owned: ['helmet_hazmat', 'pack_radio'], equipped: {}, pity: 0, stats: { plays: 4 }, settled: [], fragments: 3 })); } };
+    const { ctx, p, errs } = await open(b, fileUrl, {}, init);
+    await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    await p.click('.nav-item[data-tab="codex"]');
+    await wait(300);
+    const r = {};
+    r.load = await p.evaluate(() => { const g = window.__game, pf = g.profile; return { v: pf.data.v, cr: pf.credits, fr: pf.fragments, plays: pf.data.stats.plays, col: pf.data.collected.slice().sort(), sum: document.getElementById('codex-sum').innerText.split('\n')[0], locked: document.querySelectorAll('#codex-list .eq-card.locked').length, cards: document.querySelectorAll('#codex-list .eq-card').length }; });
+    r.preview = await p.evaluate(() => {
+      const g = window.__game, e = g.equipUI, pf = g.profile;
+      const eq0 = JSON.stringify(pf.data.equipped), def0 = pf.defense(), ab0 = JSON.stringify(pf.abilities()), look0 = JSON.stringify(g.model.looks);
+      const geo0 = g.renderer.info.memory.geometries;
+      e.selectCodex('helmet_hazmat'); g.renderFrame(0, 1);
+      const look1 = g.model.looks.head?.kind ?? null, parts1 = g.model.skin.outfitParts;
+      e.selectCodex('pack_radio'); g.renderFrame(0, 1); e.selectCodex('helmet_hazmat'); g.renderFrame(0, 1);
+      const geo1 = g.renderer.info.memory.geometries; // 두 장비 모델을 한 번씩 만든 뒤 기준
+      // 반복: 같은 장비 모델을 다시 쓰고 새로 만들지 않음
+      for (let i = 0; i < 6; i++) { e.selectCodex('pack_radio'); g.renderFrame(0, 1); e.selectCodex('helmet_hazmat'); g.renderFrame(0, 1); }
+      const geo2 = g.renderer.info.memory.geometries;
+      const same = JSON.stringify(pf.data.equipped) === eq0 && pf.defense() === def0 && JSON.stringify(pf.abilities()) === ab0;
+      e.selectCodex('pack_radio'); const yawBack = e.stageYaw;
+      // 미획득 장비: 3D 미리보기 없음 · 잠금 정보만
+      const locked = document.querySelector('#codex-list .eq-card.locked').dataset.item;
+      e.selectCodex(locked); const lockedLook = JSON.stringify(g.model.looks) === look0; const lockedTxt = document.getElementById('codex-detail').innerText;
+      e.selectCodex('helmet_hazmat');
+      return { look1, parts1, geoAdd: geo1 - geo0, geoRepeat: geo2 - geo1, same, yawBack: +yawBack.toFixed(2), lockedLook, lockedTxt: /미획득/.test(lockedTxt) && /획득 방법/.test(lockedTxt), temp: /임시 3D 모델/.test(document.getElementById('codex-detail').innerText) };
+    });
+    await p.click('.nav-item[data-tab="play"]');
+    await wait(200);
+    r.restore = await p.evaluate(() => { const g = window.__game; return { sel: g.equipUI.codexSelection, head: g.model.looks.head?.kind ?? null, real: g.profile.data.equipped.head }; });
+    // 신규 발견: 상점 구매(처음) 1회 · 상자 같은 결과 중복은 알림 없음
+    await p.click('.nav-item[data-tab="shop"]');
+    r.disc = await p.evaluate(async () => {
+      const g = window.__game, e = g.equipUI; const d0 = e.discovered;
+      e.selectShop('beanie');
+      document.querySelector('#shop-detail [data-act="buy"]').click();
+      for (let i = 0; i < 60 && !g.profile.owns('beanie'); i++) await new Promise((res) => setTimeout(res, 100));
+      await new Promise((res) => setTimeout(res, 100));
+      const afterBuy = e.discovered - d0, shown = !document.getElementById('discover').hidden, txt = document.getElementById('discover').innerText;
+      return { afterBuy, shown, txt: txt.slice(0, 60), col: g.profile.hasCollected('beanie') };
+    });
+    await p.click('.nav-item[data-tab="crate"]');
+    r.crate = await p.evaluate(async () => {
+      const g = window.__game, e = g.equipUI; const rnd = Math.random; Math.random = () => 0.5;
+      const d0 = e.discovered, c0 = g.profile.data.collected.length;
+      document.getElementById('btn-crate').click(); await new Promise((res) => setTimeout(res, 200)); for (let i = 0; i < 80 && e.busy; i++) await new Promise((res) => setTimeout(res, 100));
+      const d1 = e.discovered, c1 = g.profile.data.collected.length;
+      document.getElementById('btn-crate').click(); await new Promise((res) => setTimeout(res, 200)); for (let i = 0; i < 80 && e.busy; i++) await new Promise((res) => setTimeout(res, 100));
+      const d2 = e.discovered, c2 = g.profile.data.collected.length;
+      Math.random = rnd;
+      return { first: d1 - d0, firstCol: c1 - c0, second: d2 - d1, secondCol: c2 - c1 };
+    });
+    // 재실행 (앱 종료 후 다시 열기): 수집 기록 · 크레딧 유지
+    const before = await p.evaluate(() => ({ col: window.__game.profile.data.collected.length, cr: window.__game.profile.credits }));
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.waitForFunction(() => window.__game && window.__game.model.skinned, null, { timeout: 120000 });
+    r.reload = await p.evaluate((bf) => { const pf = window.__game.profile; return { col: pf.data.collected.length === bf.col, cr: pf.credits === bf.cr, v: pf.data.v, bf, now: { col: pf.data.collected.length, cr: pf.credits } }; }, before);
+    // 전설 헬멧 · 무전 배낭 실제 착용 후 전투: 부품이 머리 뼈를 따라 움직임 (애니메이션 유지)
+    r.anim = await p.evaluate(() => {
+      const g = window.__game; g.profile.equip('helmet_hazmat'); g.profile.equip('pack_radio');
+      g.goToMenu(); g.settings.mode = 'endless'; g.startRun(); g.stop(); g.zombies.spawningEnabled = false;
+      const V = g.player.position.constructor;
+      let head = null; g.model.root.traverse((o) => { if (o.isBone && o.name === 'Head') head = o; });
+      const parts = g.model.skin.outfitParts;
+      const hp = [], t0 = [];
+      for (let i = 0; i < 90; i++) { g.player.position.x += 0.05; g.advance(1 / 60, false); g.renderFrame(1 / 60, 1, false); if (i % 30 === 0) hp.push(head.getWorldPosition(new V()).toArray().map((v) => +v.toFixed(3))); }
+      return { parts, head: g.model.looks.head?.kind, back: g.model.looks.back?.kind, moved: hp.length === 3 && hp[0][0] !== hp[2][0] };
+    });
+    const ok = r.load.v === 3 && r.load.cr === 60000 && r.load.fr === 3 && r.load.plays === 4 && r.load.col.includes('helmet_hazmat') && r.load.col.includes('pack_radio') && r.load.locked > 0 && r.load.locked < r.load.cards &&
+      r.preview.look1 === 'helmet' && r.preview.parts1 > 0 && r.preview.geoRepeat === 0 && r.preview.same && r.preview.yawBack === 3.14 && r.preview.lockedLook && r.preview.lockedTxt && r.preview.temp &&
+      r.restore.sel === null && r.restore.head !== 'helmet' &&
+      r.disc.afterBuy === 1 && r.disc.shown && /NEW EQUIPMENT DISCOVERED/.test(r.disc.txt) && r.disc.col &&
+      r.crate.first === 1 && r.crate.firstCol === 1 && r.crate.second === 0 && r.crate.secondCol === 0 &&
+      r.reload.col && r.reload.cr && r.reload.v === 3 &&
+      r.anim.parts > 0 && r.anim.head === 'helmet' && r.anim.moved;
+    rec('S25', '장비 도감: 수집 인정 · 수집률 · 잠금 · 3D 임시 착용(실제 착용 불변) · 복원 · 모델 중복 없음 · 신규 알림 1회 · 재실행 유지 · 착용 애니메이션',
+      ok && errs.length === 0, `${JSON.stringify(r).slice(0, 1800)} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
   // ══ S9. PWA (배포 서버): 매니페스트 · 아이콘 · 서비스 워커 · 오프라인 재실행
   if (httpUrl) {
     const ctx = await b.newContext({ viewport: { width: 1280, height: 720 }, locale: 'ko-KR' });

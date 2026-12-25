@@ -137,6 +137,7 @@
               <button type="button" class="nav-item" data-tab="shop" aria-pressed="false"><b data-en="Gear Shop">장비 상점</b><small data-en="Buy gear with credits">크레딧으로 장비 구매</small></button>
               <button type="button" class="nav-item" data-tab="gear" aria-pressed="false"><b data-en="Equipment">장비 관리</b><small data-en="Equip and check defense">착용 · 방어력 확인</small></button>
               <button type="button" class="nav-item" data-tab="crate" aria-pressed="false"><b data-en="Supply Crate">특수 보급 상자</b><small data-en="Epic · Legendary gear">영웅 · 전설 장비</small></button>
+              <button type="button" class="nav-item" data-tab="codex" aria-pressed="false"><b data-en="Gear Codex">장비 도감</b><small data-en="Collection · 3D try-on">수집 기록 · 3D 미리보기</small></button>
               <button type="button" class="nav-item" data-tab="settings" aria-pressed="false"><b data-en="Settings">설정</b><small data-en="Language · graphics · sound">언어 · 그래픽 · 사운드</small></button>
               <button type="button" class="nav-item" data-tab="howto" aria-pressed="false"><b data-en="How to Play">조작법</b><small data-en="Controls and the infected">조작과 감염체</small></button>
               <button type="button" class="nav-item" data-tab="credits" aria-pressed="false"><b data-en="Credits">크레딧</b><small data-en="Assets and licenses">에셋 · 라이선스</small></button>
@@ -146,6 +147,7 @@
 
           <section class="menu-content">
             <div class="wallets"><div class="wallet frag" id="wallet-frag" title="보급품 조각" data-en-title="Supply fragments"><i aria-hidden="true">◆</i><b id="wallet-fragments">0</b></div><div class="wallet" id="wallet" title="보유 크레딧" data-en-title="Credits"><i aria-hidden="true">CR</i><b id="wallet-credits">0</b></div></div>
+            <div class="discover" id="discover" hidden role="status" aria-live="polite"><p class="dc-kick">NEW EQUIPMENT DISCOVERED</p><p class="dc-name" id="discover-name"></p><p class="dc-meta" id="discover-meta"></p></div>
             <div class="equip-stage" id="equip-stage" hidden>
               <p class="stage-hint" data-en="Drag to rotate">드래그하여 회전</p>
               <div class="stage-def" id="stage-def"></div>
@@ -183,6 +185,14 @@
               <div class="crate-result" id="crate-result" hidden></div>
               <h3 class="menu-h" data-en="Possible items">획득 가능 장비</h3>
               <div class="eq-list compact" id="crate-pool"></div>
+            </div>
+
+            <div class="menu-tab eq-tab" data-panel="codex" hidden>
+              <h2 class="tab-h"><span data-en="Gear Codex">장비 도감</span></h2>
+              <div class="cx-sum" id="codex-sum"></div>
+              <div class="eq-chips" id="codex-filter" role="group" aria-label="부위" data-en-aria="Slot"></div>
+              <div class="eq-list" id="codex-list"></div>
+              <div class="eq-detail" id="codex-detail"></div>
             </div>
 
             <div class="menu-tab" data-panel="contracts" hidden>
