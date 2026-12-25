@@ -17,6 +17,8 @@ import { CONTRACT_BY_ID } from './Contracts';
 
 export const PROFILE_KEY = 'quarantine.profile.v1';
 export const VERSION = 2;
+/** 다른 탭과 거래를 차례로 처리하는 잠금 이름 */
+const PROFILE_LOCK = 'quarantine.profile';
 /** 정산한 판 id 를 최근 몇 개까지 기억할지 */
 const SETTLED_KEEP = 40;
 /** 보스 조각을 지급한 보스 개체 키를 최근 몇 개까지 기억할지 */
@@ -117,9 +119,30 @@ export class Profile {
 
   constructor(private readonly storage: Storage | null = safeStorage(), private readonly legacyBestWave = 0) {
     const saved = this.read();
+    // 저장값이 있는데 읽을 수 없으면(손상) 지우지 않고 별도 키로 그대로 보관한 뒤 새 프로필로 시작
+    if (!saved) this.backupUnreadable();
     this.data = saved ?? fresh(legacyBestWave);
     // 처음 실행(또는 이전 버전): 시작 장비 · 기존 최고 웨이브로 새 프로필 저장. 기존 기록 · 설정 키는 그대로 둔다
     if (!saved) this.write(this.data);
+    // 다른 탭(같은 기기)에서 저장하면 화면에 보이는 값도 최신으로. 거래 자체는 항상 저장소의 최신 값 위에서 계산(commit)
+    if (typeof window !== 'undefined' && storage) {
+      window.addEventListener('storage', (e) => {
+        if (e.key !== PROFILE_KEY && e.key !== null) return;
+        const latest = this.read();
+        if (latest && JSON.stringify(latest) !== JSON.stringify(this.data)) { this.data = latest; for (const l of this.listeners) l(); }
+      });
+    }
+  }
+
+  /**
+   * 다른 탭과 겹치지 않게 차례로 실행 (브라우저 Web Locks — 같은 기기의 모든 탭이 같은 잠금을 기다림).
+   * 거래(구매 · 상자 · 착용 · 정산)는 이 안에서 "최신 값 읽기 → 바꾸기 → 저장" 하므로 두 탭이 동시에 사도 한쪽 결과가 덮어써지지 않는다.
+   * Web Locks 가 없는 환경(아주 오래된 WebView · 테스트)은 바로 실행.
+   */
+  run<T>(fn: () => T): Promise<T> {
+    const locks = typeof navigator !== 'undefined' ? (navigator as Navigator & { locks?: LockManager }).locks : undefined;
+    if (!locks?.request) { try { return Promise.resolve(fn()); } catch (e) { return Promise.reject(e); } }
+    return locks.request(PROFILE_LOCK, () => fn()) as Promise<T>;
   }
 
   onChange(f: () => void): () => void {
@@ -177,7 +200,7 @@ export class Profile {
 
   /**
    * 보스 특별 보상: 보스 개체 하나당 한 번만 조각 지급 (처치 즉시 저장 — 그 뒤 죽거나 앱이 꺼져도 유지).
-   * 이미 지급한 보스면 0.
+   * 이미 지급한 보스면 0, 저장에 실패하면 -1 (지급 안 됨 · 다시 시도 가능).
    */
   awardBoss(runId: string, bossId: number, amount: number): number {
     const key = `${runId}#${bossId}`;
@@ -190,7 +213,7 @@ export class Profile {
       d.bossKeys = [...d.bossKeys, key].slice(-BOSS_KEEP);
       return n;
     });
-    return typeof r === 'number' ? r : 0;
+    return typeof r === 'number' ? r : -1;
   }
 
   /** 착용 (같은 슬롯의 이전 장비는 보관함으로) */
@@ -233,7 +256,8 @@ export class Profile {
     });
   }
 
-  isSettled(runId: string): boolean { return this.data.settled.includes(runId); }
+  /** 이미 정산한 판인지 (저장소의 최신 값 기준 — 다른 탭에서 정산했어도 true) */
+  isSettled(runId: string): boolean { return (this.read() ?? this.data).settled.includes(runId); }
 
   // ── 내부
 
@@ -255,6 +279,13 @@ export class Profile {
     return result;
   }
 
+  private backupUnreadable(): void {
+    try {
+      const raw = this.storage?.getItem(PROFILE_KEY);
+      if (raw) this.storage!.setItem(`${PROFILE_KEY}.unreadable-${Date.now()}`, raw);
+    } catch { /* 보관 실패해도 게임은 진행 */ }
+  }
+
   private read(): ProfileData | null {
     if (!this.storage || !this.persistent) return null;
     try {
@@ -268,7 +299,10 @@ export class Profile {
   private write(d: ProfileData): boolean {
     if (!this.storage) { this.persistent = false; return true; }
     try {
-      this.storage.setItem(PROFILE_KEY, JSON.stringify(d));
+      const json = JSON.stringify(d);
+      this.storage.setItem(PROFILE_KEY, json);
+      // 다시 읽어 확인: 그 사이 다른 탭이 덮어썼거나 일부만 저장됐으면 실패로 처리 (거래 되돌림 · 다시 시도 가능)
+      if (this.storage.getItem(PROFILE_KEY) !== json) { console.warn('프로필 저장 확인 실패 (다른 탭과 충돌?)'); return false; }
       return true;
     } catch (err) {
       // 저장소 자체를 쓸 수 없는 환경(차단)이면 이번 실행 동안만 기억, 용량 초과 등은 실패

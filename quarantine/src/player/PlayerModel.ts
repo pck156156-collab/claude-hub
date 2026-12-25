@@ -23,6 +23,8 @@ export interface PlayerVisualState {
   meleeProgress: number;
   swingId: MeleeId;
   swingHitFraction: number;
+  /** 메뉴 · 상점 등 전투가 아닌 화면: 조준 · 재장전 · 근접 · 반동 · 피격 자세를 즉시 풀고 기본 대기 자세로 */
+  rest?: boolean;
 }
 
 /** 총기 모델: 총구는 모두 같은 위치(GUN_TIP_Z), 손 위치 · 탄창 위치만 다르다 */
@@ -671,6 +673,8 @@ export class PlayerModel {
     // ── 근접 · 교체 상태
     const melee = s.meleeProgress >= 0;
     this.meleeBlend += ((melee ? 1 : 0) - this.meleeBlend) * damp(melee ? 30 : 10, dt);
+    // 메뉴에서는 시간이 거의 흐르지 않아 판 마지막 자세(조준 · 근접 · 재장전)가 그대로 굳을 수 있으므로 바로 초기화
+    if (s.rest) { this.meleeBlend = 0; this.aimBlend = 0; this.reloadBlend = 0; this.lastReload = 0; this.recoil = 0; this.flinch = 0; this.hitForce = 0; }
     if (s.meleeId !== this.shownMelee && !melee) this.setMeleeModel(s.meleeId);
     if (melee && this.shownMelee !== s.swingId) this.setMeleeModel(s.swingId);
     // 교체: 앞 절반은 이전 총을 내리고, 뒤 절반은 새 총을 올림
@@ -686,6 +690,7 @@ export class PlayerModel {
     // ── 조준 / 대기 자세 전환
     const wantAim = s.aiming && !s.reloading && !melee && s.switchProgress < 0 ? 1 : 0;
     this.aimBlend += (wantAim - this.aimBlend) * damp(wantAim > this.aimBlend ? 22 : 4, dt);
+    if (s.rest) this.aimBlend = 0;
 
     // ── 반동: 사격 순간 뒤로 밀렸다가 총기별 속도로 복귀 (샷건은 묵직하게 천천히, SMG 는 빠르게).
     //    재장전 중에는 반동을 바로 없앤다. 반동은 모델만 움직이고 총알 방향(조준)에는 영향 없음
@@ -696,6 +701,7 @@ export class PlayerModel {
     // ── 재장전 동작 진행도
     const rp = s.reloading ? s.reloadProgress : 0;
     this.reloadBlend += ((s.reloading ? 1 : 0) - this.reloadBlend) * damp(14, dt);
+    if (s.rest) this.reloadBlend = 0;
     if (s.reloading && this.lastReload < 0.32 && rp >= 0.32) this.dropMagazine();
     this.lastReload = rp;
 

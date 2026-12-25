@@ -112,12 +112,23 @@ export class EquipUI {
   private renderShop(): void {
     const chips: (SlotId | 'all')[] = ['all', ...SLOTS];
     $('shop-filter').innerHTML = chips.map((s) => `<button type="button" class="chip" data-slot="${s}" aria-pressed="${s === this.shopSlot}">${s === 'all' ? L('전체', 'All') : slotName(s)}</button>`).join('');
-    for (const b of $('shop-filter').querySelectorAll<HTMLButtonElement>('.chip')) b.onclick = () => { this.shopSlot = b.dataset.slot as SlotId | 'all'; this.renderShop(); };
+    for (const b of $('shop-filter').querySelectorAll<HTMLButtonElement>('.chip')) b.onclick = () => this.setShopFilter(b.dataset.slot as SlotId | 'all');
     const list = SHOP_ITEMS.filter((i) => this.shopSlot === 'all' || i.slot === this.shopSlot);
     $('shop-list').innerHTML = list.map((it) => this.card(it, `<span class="eq-price">${this.profile.owns(it.id) ? '—' : `${fmt(it.price)} CR`}</span>`, it.id === this.shopSel)).join('');
     for (const b of $('shop-list').querySelectorAll<HTMLButtonElement>('.eq-card')) b.onclick = () => this.selectShop(b.dataset.item!);
     this.renderShopDetail();
   }
+
+  /** 부위 필터 변경: 고른 장비가 새 필터에 없으면 선택 · 미리보기 · 상세를 함께 해제 (화면 · 3D 가 항상 같은 상태) */
+  setShopFilter(slot: SlotId | 'all'): void {
+    this.shopSlot = slot;
+    const sel = this.shopSel ? ITEM_BY_ID[this.shopSel] : null;
+    if (sel && slot !== 'all' && sel.slot !== slot) this.clearPreview();
+    this.render();
+  }
+
+  /** 상점에서 고른 장비 (테스트) */
+  get shopSelection(): string | null { return this.shopSel; }
 
   private selectShop(id: string): void {
     this.shopSel = this.shopSel === id ? null : id;
@@ -154,15 +165,15 @@ export class EquipUI {
     const b = act('buy');
     if (b) b.onclick = () => this.buy(it, b);
     const e = act('equip');
-    if (e) e.onclick = () => { this.profile.equip(it.id); this.preview(null); };
+    if (e) e.onclick = () => { this.preview(null); void this.profile.run(() => this.profile.equip(it.id)); };
   }
 
-  private buy(it: ItemDef, btn: HTMLButtonElement): void {
+  private async buy(it: ItemDef, btn: HTMLButtonElement): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     btn.disabled = true;
     try {
-      const r = this.profile.buy(it.id);
+      const r = await this.profile.run(() => this.profile.buy(it.id));
       const msg = r.ok ? L(`${itemName(it)} 구매 완료 — 보관함에 추가되었습니다`, `Purchased ${itemName(it)} — added to your inventory`)
         : r.reason === 'credits' ? L('크레딧이 부족합니다', 'Not enough credits')
         : r.reason === 'owned' ? L('이미 보유한 장비입니다', 'Already owned')
@@ -195,11 +206,9 @@ export class EquipUI {
       b.onclick = () => {
         if (this.busy) return;
         this.busy = true;
-        try {
-          // 착용: 이전 장비 해제 → 새 장비 착용 → 저장 → (변경 알림으로) 3D 외형 · 방어력 · 화면 갱신
-          const id = b.dataset.item!;
-          if (id) this.profile.equip(id); else this.profile.unequip(this.gearSlot);
-        } finally { this.busy = false; }
+        // 착용: 이전 장비 해제 → 새 장비 착용 → 저장 → (변경 알림으로) 3D 외형 · 방어력 · 화면 갱신
+        const id = b.dataset.item!, slot = this.gearSlot;
+        void this.profile.run(() => (id ? this.profile.equip(id) : this.profile.unequip(slot))).finally(() => { this.busy = false; });
       };
     }
   }
@@ -225,16 +234,18 @@ export class EquipUI {
     $('crate-frag').innerHTML = L(`보급품 조각: <b>${p.fragments} / ${CRATE.fragments}</b> — 보스 1마리 처치마다 1개 (강화 보스 2개)`, `Supply fragments: <b>${p.fragments} / ${CRATE.fragments}</b> — 1 per boss kill (2 for empowered bosses)`);
     const pool = [...CRATE_POOL.legendary, ...CRATE_POOL.epic];
     $('crate-pool').innerHTML = pool.map((it) => this.card(it)).join('');
-    for (const b of $('crate-pool').querySelectorAll<HTMLButtonElement>('.eq-card')) b.onclick = () => { if (this.profile.owns(b.dataset.item!)) this.profile.equip(b.dataset.item!); };
+    for (const b of $('crate-pool').querySelectorAll<HTMLButtonElement>('.eq-card')) b.onclick = () => { const id = b.dataset.item!; if (this.profile.owns(id)) void this.profile.run(() => this.profile.equip(id)); };
   }
 
-  private openCrate(pay: CratePay): void {
+  private async openCrate(pay: CratePay): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     ($('btn-crate') as HTMLButtonElement).disabled = true;
     ($('btn-crate-frag') as HTMLButtonElement).disabled = true;
-    // 결과 확정 + 저장이 먼저 (앱이 꺼져도 결과 유지), 연출은 그다음. 차감 · 지급 · 천장이 한 번에 저장됨
-    const r = this.profile.openCrate(Math.random, pay);
+    // 결과 확정 + 저장이 먼저 (앱이 꺼져도 결과 유지), 연출은 그다음. 차감 · 지급 · 천장이 한 번에 저장됨 (다른 탭과 차례로)
+    let r: Awaited<ReturnType<Profile['openCrate']>>;
+    try { r = await this.profile.run(() => this.profile.openCrate(Math.random, pay)); }
+    catch { r = { ok: false, reason: 'save' }; }
     const box = $('crate-result');
     if (!r.ok) {
       this.busy = false;
@@ -268,7 +279,7 @@ export class EquipUI {
       <p class="cr-meta">${slotName(it.slot)} · ${L('방어력', 'Defense')} ${it.defense}${it.ability ? ` · ★ ${itemAbilityText(it)}` : ''}</p>${dup}
       <div class="eq-actions">${!roll.duplicate && !this.profile.isEquipped(it.id) ? `<button type="button" class="btn" data-act="equip">${L('바로 착용', 'Equip now')}</button>` : ''}</div>`;
     const e = box.querySelector<HTMLButtonElement>('[data-act="equip"]');
-    if (e) e.onclick = () => { this.profile.equip(it.id); e.remove(); };
+    if (e) e.onclick = () => { e.remove(); void this.profile.run(() => this.profile.equip(it.id)); };
     this.render();
     box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }

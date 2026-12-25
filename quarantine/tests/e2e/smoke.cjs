@@ -317,6 +317,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     r.preview = await p.evaluate(() => ({ def: window.__game.profile.defense(), armor: window.__game.profile.equippedIn('armor'), parts: window.__game.model.outfitParts }));
     const cr0 = await p.evaluate(() => window.__game.profile.credits);
     await p.evaluate(() => { const b = document.querySelector('#shop-detail [data-act="buy"]'); b.click(); b.click(); b.click(); });
+    await wait(200);
     r.buy = await p.evaluate((c0) => ({ spent: c0 - window.__game.profile.credits, owned: window.__game.profile.owns('carrier_plate') }), cr0);
     await p.click('.nav-item[data-tab="gear"]');
     await p.click('#gear-slots .eq-slot[data-slot="armor"]');
@@ -324,8 +325,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await wait(150);
     r.equip = await p.evaluate(() => ({ armor: window.__game.profile.equippedIn('armor'), def: window.__game.profile.defense(), parts: window.__game.model.outfitParts }));
     await p.click('#gear-list .eq-card[data-item=""]');
+    await wait(150);
     r.unequip = await p.evaluate(() => ({ armor: window.__game.profile.equippedIn('armor'), parts: window.__game.model.outfitParts }));
     await p.click('#gear-list .eq-card[data-item="carrier_plate"]');
+    await wait(150);
     // 전투: 방어력 → 피해 감소
     r.dmg = await p.evaluate(() => {
       const g = window.__game; g.startRun(); g.stop(); g.zombies.spawningEnabled = false;
@@ -342,6 +345,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await p.click('.nav-item[data-tab="crate"]');
     const c1 = await p.evaluate(() => window.__game.profile.credits);
     await p.evaluate(() => { const b = document.getElementById('btn-crate'); b.click(); b.click(); });
+    await wait(150); // 연출(0.9초) 전
     r.crateSaved = await p.evaluate((c1) => { const d = JSON.parse(localStorage.getItem('quarantine.profile.v1')); return { spent: c1 - d.credits, pity: d.pity, crates: d.stats.crates }; }, c1);
     await wait(1200);
     r.crate = await p.evaluate(() => ({ text: document.getElementById('crate-result').innerText.replace(/\s+/g, ' ').trim(), legendary: document.getElementById('crate-result').classList.contains('legendary') }));
@@ -369,6 +373,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await p.click('.nav-item[data-tab="contracts"]');
     r.cards = await p.evaluate(() => document.querySelectorAll('#ct-list .ct-card[data-id]:not([data-id=""])').length);
     await p.click('#ct-list .ct-card[data-id="sweep_first"]');
+    await wait(150);
     r.sel = await p.evaluate(() => ({ c: window.__game.profile.contract, on: document.querySelector('#ct-list .ct-card[data-id="sweep_first"]').getAttribute('aria-pressed'), play: document.getElementById('play-contract').innerText }));
     await p.click('.nav-item[data-tab="play"]');
     await p.click('#btn-start');
@@ -419,7 +424,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await wait(200);
     r.again = await p.evaluate(() => ({ cr: window.__game.profile.credits, plays: window.__game.profile.data.stats.plays }));
     // 무피격 계약: 피해를 받으면 처음부터, 3분 연속이면 완료
-    await p.evaluate(() => window.__game.profile.selectContract('untouched'));
+    await p.evaluate(() => window.__game.profile.run(() => window.__game.profile.selectContract('untouched')));
     r.nohit = await p.evaluate(() => {
       const g = window.__game; g.startRun(); g.stop(); g.zombies.spawningEnabled = false; g.waves.step = ((orig) => function (dt) { return orig.call(this, dt); })(g.waves.step);
       window.__run(60 * 60);
@@ -434,6 +439,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await p.click('.nav-item[data-tab="crate"]');
     const c0 = await p.evaluate(() => window.__game.profile.credits);
     await p.evaluate(() => { const b = document.getElementById('btn-crate-frag'); b.click(); b.click(); });
+    await wait(150);
     r.fcrate = await p.evaluate((c0) => { const d = JSON.parse(localStorage.getItem('quarantine.profile.v1')); return { frag: d.fragments, pity: d.pity, crates: d.stats.fragmentCrates, cr: d.credits - c0, label: document.getElementById('crate-frag').innerText }; }, c0);
     rec('S15', '출격 계약 · 보스 조각: 계약 10종 표시 · 선택 저장 · 실제 처치로 HUD 진행 · 완료 알림 1회 · 보스(디렉터) 처치마다 조각 1회(일반 1 · 강화 2, 즉시 저장) · 사망 정산에 계약 보상 1회 · 메뉴로 나가도 중복 없음 · 무피격(맞으면 처음부터) · 조각 상자(크레딧 그대로 · 천장 공유)',
       r.cards === 10 && r.sel.c === 'sweep_first' && r.sel.on === 'true' && /첫 번째 소탕/.test(r.sel.play) &&
@@ -468,6 +474,179 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       r.run.hp === 105 && r.run.cur === 105 && Math.abs(r.run.reload - r.base.reload * 0.95) < 1e-6 && Math.abs(r.run.speed / r.base.speed - 1.1) < 1e-6 && Math.abs(r.run.sp - 0.05) < 1e-9 && r.run.dr === 0 && r.run.parts > 0 &&
       saved.credits === 4321 && errs.length === 0,
       `${JSON.stringify(r)} · 저장 v${saved.v} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
+  // ══ S17. 정산 저장 실패 → 다시 시도 (사망 · 승리 · 다시 시작 · 메뉴 복귀) · 같은 판 중복 지급 없음
+  {
+    const failInit = `(() => { const o = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (window.__failProfile && k === 'quarantine.profile.v1') throw new DOMException('quota', 'QuotaExceededError'); return o.call(this, k, v); }; })();`;
+    const { ctx, p, errs } = await open(b, fileUrl, {}, failInit);
+    await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    await p.evaluate(() => {
+      const g = window.__game;
+      window.__kill = (n) => { const P = g.player.position, T = P.constructor; for (let i = 0; i < n; i++) { const z = g.zombies.spawnKind('walker', P.x - 8 + i, P.z - 12); z.state = 'chase'; z.stateTime = 9; z.takeDamage({ damage: 1e7, point: z.position.clone(), direction: new T(0, 0, -1), sourceId: 'ar12', attackId: 30000 + Math.floor(Math.random() * 1e6) }); g.zombies.notifyDamaged(z); } for (let i = 0; i < 5; i++) g.advance(1 / 60, false); };
+      window.__snap = () => { const d = JSON.parse(localStorage.getItem('quarantine.profile.v1')); return { cr: d.credits, plays: d.stats.plays, settled: d.settled.length, uniq: new Set(d.settled).size, pend: g.settlePending }; };
+    });
+    const r = {};
+    // A. 사망
+    r.death = await p.evaluate(async () => {
+      const g = window.__game; g.settings.mode = 'endless'; g.startRun(); g.stop(); g.zombies.spawningEnabled = false; window.__kill(10);
+      const s0 = window.__snap(); window.__failProfile = true;
+      g.player.invulnerable = 0; g.player.receiveAttack({ damage: 1e6, point: g.player.position.clone(), direction: g.player.position.clone().set(1, 0, 0), sourceId: 't', attackId: 1 });
+      for (let i = 0; i < 150; i++) g.advance(1 / 60, false);
+      return { s0, failed: window.__snap(), reward: g.lastReward, err: !document.getElementById('go-save-err').hidden, shown: !document.getElementById('screen-gameover').hidden };
+    });
+    await wait(400); // 잠금 뒤 실행되는 저장 시도가 실패할 때까지
+    r.deathErr = await p.evaluate(() => ({ err: !document.getElementById('go-save-err').hidden, pend: window.__game.settlePending, cr: window.__snap().cr }));
+    await p.evaluate(() => { window.__failProfile = false; });
+    await p.click('#btn-retry-save');
+    await wait(200);
+    r.deathRetry = await p.evaluate(() => ({ s: window.__snap(), total: window.__game.lastReward?.total, err: !document.getElementById('go-save-err').hidden, rows: document.querySelectorAll('#go-reward-rows > div').length }));
+    await p.click('#btn-menu');
+    await wait(200);
+    r.deathMenu = await p.evaluate(() => window.__snap());
+    // B. 승리 (10웨이브 도전 최종 보스) → 실패 → 메인 메뉴 버튼으로 자동 재시도
+    r.win = await p.evaluate(() => {
+      const g = window.__game; g.settings.mode = 'challenge'; g.startRun(); g.stop(); g.zombies.spawningEnabled = false; g.player.receiveAttack = () => false; window.__kill(4);
+      const s0 = window.__snap(); window.__failProfile = true;
+      g.bosses.onWave(10, g.zombies); let boss = null;
+      for (let i = 0; i < 900 && !(boss && boss.canBeHit()); i++) { g.advance(1 / 60, false); boss = g.zombies.zombies.find((z) => z.alive && z.stats.kind === 'boss') ?? null; }
+      const T = g.player.position.constructor;
+      if (boss) { boss.takeDamage({ damage: 1e9, point: boss.position.clone(), direction: new T(0, 0, -1), sourceId: 'ar12', attackId: 99 }); g.zombies.notifyDamaged(boss); }
+      for (let i = 0; i < 200; i++) g.advance(1 / 60, false);
+      delete g.player.receiveAttack;
+      return { s0, boss: !!boss, victory: g.lastRun?.victory, failed: window.__snap(), err: !document.getElementById('go-save-err').hidden };
+    });
+    await wait(400);
+    r.winErr = await p.evaluate(() => ({ err: !document.getElementById('go-save-err').hidden, pend: window.__game.settlePending, cr: window.__snap().cr }));
+    await p.evaluate(() => { window.__failProfile = false; });
+    await p.click('#btn-menu');
+    await wait(200);
+    r.winMenu = await p.evaluate(() => window.__snap());
+    // C. 판 중간 다시 시작 (실패 → 다음 다시 시작 때 재시도)
+    r.restart = await p.evaluate(async () => {
+      const t = () => new Promise((res) => setTimeout(res, 100));
+      const g = window.__game; g.settings.mode = 'endless'; g.startRun(); g.stop(); g.zombies.spawningEnabled = false; await t(); window.__kill(7);
+      const s0 = window.__snap(); window.__failProfile = true;
+      g.restart(); g.stop(); await t(); const failed = window.__snap();
+      window.__failProfile = false; g.restart(); g.stop(); await t();
+      const after = window.__snap(); g.restart(); g.stop(); await t();
+      return { s0, failed, after, again: window.__snap() };
+    });
+    // D. 메뉴 복귀 (실패 → 새 판 시작 때 재시도)
+    r.menu = await p.evaluate(async () => {
+      const t = () => new Promise((res) => setTimeout(res, 100));
+      const g = window.__game; g.startRun(); g.stop(); g.zombies.spawningEnabled = false; await t(); window.__kill(6);
+      const s0 = window.__snap(); window.__failProfile = true;
+      g.goToMenu(); await t(); const failed = window.__snap();
+      window.__failProfile = false; g.startRun(); g.stop(); await t();
+      const after = window.__snap(); g.goToMenu(); await t();
+      return { s0, failed, after, again: window.__snap() };
+    });
+    const D = r.death, W = r.win, C = r.restart, M = r.menu;
+    rec('S17', '정산 저장 실패 → 다시 시도: 사망(결과 화면 안내 · 다시 저장 버튼) · 승리(메뉴 버튼에서 자동 재시도) · 판 중간 다시 시작 · 메뉴 복귀(새 판 시작 때 재시도) — 실패 중 지급 없음 · 성공 후 1회만 · 이후 중복 없음',
+      D.shown && r.deathErr.err && r.deathErr.pend === 1 && r.deathErr.cr === D.s0.cr && D.reward === null && D.failed.cr === D.s0.cr && D.failed.pend === 1 &&
+      r.deathRetry.s.cr === D.s0.cr + r.deathRetry.total && r.deathRetry.total >= 20 && r.deathRetry.s.plays === D.s0.plays + 1 && !r.deathRetry.err && r.deathRetry.rows === 8 && r.deathRetry.s.pend === 0 &&
+      r.deathMenu.cr === r.deathRetry.s.cr && r.deathMenu.plays === r.deathRetry.s.plays &&
+      W.boss && W.victory === true && r.winErr.err && r.winErr.pend >= 1 && r.winErr.cr === W.s0.cr && W.failed.cr === W.s0.cr && W.failed.pend >= 1 && r.winMenu.plays === W.s0.plays + 1 && r.winMenu.cr > W.s0.cr && r.winMenu.pend === 0 &&
+      C.failed.cr === C.s0.cr && C.failed.pend >= 1 && C.after.plays === C.s0.plays + 2 && C.after.cr >= C.s0.cr + 14 && C.again.plays === C.after.plays + 1 && C.again.cr === C.after.cr && C.after.pend === 0 &&
+      M.failed.cr === M.s0.cr && M.failed.pend >= 1 && M.after.plays === M.s0.plays + 1 && M.after.cr >= M.s0.cr + 12 && M.after.pend === 0 && M.again.plays === M.after.plays + 1 &&
+      M.again.uniq === M.again.settled && errs.filter((e) => !/프로필 저장 실패/.test(e)).length === 0,
+      `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    allErrors.push(...errs.filter((e) => !/프로필 저장 실패/.test(e)));
+    await ctx.close();
+  }
+
+  // ══ S18. 상점 필터 · 다중 탭 · 강제 종료: 필터를 바꾸면 선택 · 미리보기 · 상세가 함께 해제 · 두 탭 거래 충돌 없음 · 상자 연출 중 종료해도 결과 유지 · 판 중 종료는 중복 정산 없음
+  {
+    const ctx = await b.newContext({ viewport: { width: 1280, height: 720 }, locale: 'ko-KR' });
+    const errs = [];
+    const mk = async () => { const p = await ctx.newPage(); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); }); p.on('pageerror', (e) => errs.push('pageerror: ' + e.message)); await p.goto(fileUrl, { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForFunction(() => window.__game?.model?.skinned, null, { timeout: 120000 }); await p.evaluate(() => { window.__game.ui.showMenuView(); }); return p; };
+    const A = await mk();
+    const r = {};
+    await A.evaluate(() => window.__game.profile.settleRun('grant', { kills: 3000, waves: 0, bosses: 0, time: 0 }, 1)); // 6,000 CR
+    await A.evaluate(() => window.__game.ui.showTab('shop'));
+    const parts0 = await A.evaluate(() => window.__game.model.outfitParts);
+    await A.click('#shop-list .eq-card[data-item="carrier_plate"]');
+    r.sel = await A.evaluate(() => ({ sel: window.__game.equipUI.shopSelection, parts: window.__game.model.outfitParts, detail: !!document.querySelector('#shop-detail [data-act="buy"]') }));
+    await A.click('#shop-filter .chip[data-slot="head"]');
+    r.other = await A.evaluate(() => ({ sel: window.__game.equipUI.shopSelection, parts: window.__game.model.outfitParts, detail: !!document.querySelector('#shop-detail [data-act="buy"]'), hint: !!document.querySelector('#shop-detail .eq-hint'), selCards: document.querySelectorAll('#shop-list .eq-card.sel').length, armor: window.__game.profile.equippedIn('armor') }));
+    await A.click('#shop-list .eq-card[data-item="beanie"]');
+    await A.click('#shop-filter .chip[data-slot="all"]');
+    r.keep = await A.evaluate(() => ({ sel: window.__game.equipUI.shopSelection, card: !!document.querySelector('#shop-list .eq-card.sel[data-item="beanie"]') }));
+    await A.click('#shop-filter .chip[data-slot="head"]');
+    r.keepHead = await A.evaluate(() => window.__game.equipUI.shopSelection);
+    await A.click('#shop-detail [data-act="clear"]');
+    r.cleared = await A.evaluate(() => ({ sel: window.__game.equipUI.shopSelection, parts: window.__game.model.outfitParts }));
+    // 두 탭: A 에서 산 뒤 B 는 저장소 최신 값으로 거래
+    const B = await mk();
+    await B.evaluate(() => window.__game.ui.showTab('shop'));
+    await A.click('#shop-list .eq-card[data-item="hardhat"]');
+    await A.click('#shop-detail [data-act="buy"]');
+    await wait(400);
+    r.tabB = await B.evaluate(() => ({ cr: window.__game.profile.credits, wallet: document.getElementById('wallet-credits').textContent, owns: window.__game.profile.owns('hardhat') }));
+    r.dupBuy = await B.evaluate(() => window.__game.profile.buy('hardhat'));
+    // 동시 구매: 두 탭이 같은 순간 서로 다른 장비 구매 (남은 4,800 → 3,600 짜리 두 개는 하나만)
+    await A.evaluate(() => window.__game.profile.settleRun('grant2', { kills: 0, waves: 0, bosses: 0, time: 0 }, 1));
+    const [ra, rb] = await Promise.all([A.evaluate(() => window.__game.profile.run(() => window.__game.profile.buy('helmet_tac'))), B.evaluate(() => window.__game.profile.run(() => window.__game.profile.buy('vest_police')))]);
+    r.race = { a: ra, b: rb };
+    r.stored = await A.evaluate(() => { const d = JSON.parse(localStorage.getItem('quarantine.profile.v1')); return { cr: d.credits, owned: d.owned }; });
+    await B.close();
+    // 강제 종료: 상자 연출(0.9초) 중 탭 닫기 → 다시 열면 결과 유지
+    await A.evaluate(() => window.__game.profile.settleRun('grant3', { kills: 7500, waves: 0, bosses: 0, time: 0 }, 1));
+    const before = await A.evaluate(() => { const d = JSON.parse(localStorage.getItem('quarantine.profile.v1')); return { cr: d.credits, n: d.owned.length, pity: d.pity }; });
+    await A.evaluate(() => { window.__game.ui.showTab('crate'); document.getElementById('btn-crate').click(); });
+    await A.close();
+    const C = await mk();
+    r.crate = await C.evaluate((b0) => { const pf = window.__game.profile; return { spent: b0.cr - pf.credits, n: pf.data.owned.length - b0.n, pity: pf.pity - b0.pity, crates: pf.data.stats.crates }; }, before);
+    // 판 중 강제 종료: 정산 안 됨(중복 없음) · 다시 열어도 정상
+    const mid0 = await C.evaluate(() => { const g = window.__game; g.startRun(); g.stop(); for (let i = 0; i < 60; i++) g.advance(1 / 60, false); return { cr: g.profile.credits, plays: g.profile.data.stats.plays }; });
+    await C.close();
+    const D = await mk();
+    r.mid = { before: mid0, after: await D.evaluate(() => ({ cr: window.__game.profile.credits, plays: window.__game.profile.data.stats.plays, state: window.__game.state })) };
+    await D.close();
+    rec('S18', '상점 필터 · 다중 탭 · 강제 종료: 다른 부위 필터 → 선택 · 미리보기 · 상세 해제(장비 불변) · 같은 부위/전체 필터는 유지 · 미리보기 해제 · 다른 탭 구매가 즉시 반영 · 중복 구매 거절 · 동시 구매에서 크레딧 초과 사용 없음 · 상자 연출 중 종료해도 결과 유지 · 판 중 종료는 정산 없음',
+      r.sel.sel === 'carrier_plate' && r.sel.parts > parts0 && r.sel.detail && r.other.sel === null && r.other.parts === parts0 && !r.other.detail && r.other.hint && r.other.selCards === 0 && r.other.armor === null &&
+      r.keep.sel === 'beanie' && r.keep.card && r.keepHead === 'beanie' && r.cleared.sel === null && r.cleared.parts === parts0 &&
+      r.tabB.cr === 4800 && r.tabB.wallet === '4,800' && r.tabB.owns && r.dupBuy.ok === false &&
+      [r.race.a.ok, r.race.b.ok].filter(Boolean).length === 1 && r.stored.owned.includes('helmet_tac') === r.race.a.ok && r.stored.owned.includes('vest_police') === r.race.b.ok && r.stored.cr >= 0 && r.stored.cr === 4800 - (r.race.a.ok ? 3600 : 0) - (r.race.b.ok ? 1800 : 0) &&
+      (r.crate.crates === 1 ? (r.crate.n === 1 ? r.crate.spent === 15000 : r.crate.n === 0 && r.crate.spent < 15000) : r.crate.crates === 0 && r.crate.spent === 0 && r.crate.n === 0 && r.crate.pity === 0) &&
+      r.mid.after.cr === r.mid.before.cr && r.mid.after.plays === r.mid.before.plays && r.mid.after.state === 'start' && errs.length === 0,
+      `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
+  // ══ S19. 메뉴 · 상점 캐릭터 자세: 권총 조준 · 근접 · 재장전 · 사격 중에 일시정지 → 메인 메뉴 / 사망 → 결과 화면 '장비 상점' 이어도 처음과 같은 기본 자세
+  {
+    const { ctx, p, errs } = await open(b, fileUrl, { viewport: { width: 412, height: 860 }, hasTouch: true, isMobile: true });
+    await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    const pose = () => p.evaluate(() => { const m = window.__game.model; return { aim: m.aimBlend, rel: m.reloadBlend, melee: m.meleeBlend, ovr: m.anim.override, pa: m.pistolAim, gun: m.shownGun }; });
+    await p.evaluate(() => { window.__game.ui.showTab('shop'); });
+    await wait(300);
+    const fresh = await pose();
+    const cases = {};
+    for (const c of ['pistol-fire-pause', 'pistol-melee-pause', 'reload-pause', 'pistol-melee-die']) {
+      await p.evaluate(() => { const g = window.__game; g.ui.showTab('play'); });
+      await p.click('#btn-start');
+      await p.evaluate(async (c) => {
+        const g = window.__game; const sl = (ms) => new Promise((r) => setTimeout(r, ms)); g.zombies.spawningEnabled = false; await sl(400);
+        if (c.includes('pistol')) { g.actSlot(1); await sl(500); }
+        g.controller.fire = true; await sl(600);
+        if (c.includes('melee')) { g.actMelee(); await sl(120); }
+        if (c.includes('reload')) { g.controller.fire = false; g.weapon.ammo = 0; g.actReload(); await sl(300); }
+        if (c.includes('die')) { g.player.invulnerable = 0; g.player.receiveAttack({ damage: 1e6, point: g.player.position.clone(), direction: g.player.position.clone().set(1, 0, 0), sourceId: 't', attackId: 1 }); }
+        else g.setState('paused');
+      }, c);
+      if (c.includes('die')) { await p.waitForFunction(() => !document.getElementById('screen-gameover').hidden, null, { timeout: 20000 }); await p.click('#btn-go-shop'); }
+      else { await wait(200); await p.click('#btn-menu-pause'); await wait(200); await p.evaluate(() => window.__game.ui.showTab('shop')); }
+      await wait(800);
+      cases[c] = await pose();
+    }
+    const same = (a) => a.aim === 0 && a.rel === 0 && a.melee === 0 && a.ovr === fresh.ovr && a.pa === 0 && a.gun === fresh.gun;
+    rec('S19', '메뉴 · 상점 캐릭터 자세: 권총 사격 · 근접 · 재장전 · 사망 직후 메뉴/상점으로 와도 조준 · 근접 · 재장전 자세가 남지 않고 처음과 같은 기본 자세',
+      Object.values(cases).every(same) && errs.length === 0, `처음 ${JSON.stringify(fresh)} · ${JSON.stringify(cases)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();
   }

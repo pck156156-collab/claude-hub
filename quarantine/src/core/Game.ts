@@ -301,6 +301,7 @@ export class Game {
     this.contractUI = new ContractUI(this.profile, () => ({ info: this.contractModeInfo(), name: L(MODES[this.settings.mode].title, MODES[this.settings.mode].name) }));
     this.contractUI.onOpen = () => this.ui.showTab('contracts');
     this.ui.onTab = (t) => this.equipUI.setTab(t);
+    this.ui.onRetrySave = () => this.retrySettlement();
     this.ui.onShop = (tab = 'shop') => { this.goToMenu(); this.ui.showMenuView(); this.ui.showTab(tab); };
     this.applyOutfit();
     this.profile.onChange(() => this.applyOutfit());
@@ -445,14 +446,7 @@ export class Game {
       // 로직(이동 · 사격 · 좀비 AI · 생성)은 멈추고, 쓰러지는 연출만 진행
       if (this.gameOverDelay > 0) {
         this.gameOverDelay -= dt;
-        if (this.gameOverDelay <= 0 && this.lastRun) {
-          this.ui.showGameOver(this.lastRun.run, this.lastRun.result, {
-            level: this.experience.levels.level, upgrades: this.upgrades.ownedCount, weapons: this.loadoutText(), mainWeapon: this.mainWeapon(),
-            victory: this.lastRun.victory, map: this.world.def.title, mode: this.rules.label, best: this.records.best,
-            reward: this.lastReward, bosses: this.bossKills, wavesDone: this.wavesDone(this.lastRun.victory), credits: this.profile.credits,
-            fragments: this.profile.fragments, contract: this.contractRun.def ? { name: contractName(this.contractRun.def), done: this.contractRun.done, reward: this.contractRun.def.reward, progress: contractProgressText(this.contractRun.def, this.contractRun.best) } : null,
-          });
-        }
+        if (this.gameOverDelay <= 0 && this.lastRun) this.showResult();
       }
     }
     const animate = this.state === 'playing' || this.state === 'gameover';
@@ -482,6 +476,7 @@ export class Game {
       // 장비 고유 능력 (피해 감소 · 최대 체력 · 이동 · 재장전 · 수집 반경)
       this.applyGear(this.profile.abilities());
       this.player.health = Math.round(this.player.maxHealth * this.rules.startHealth);
+      if (this.settlePending > 0) void this.flushSettlements(); // 이전 판 저장 실패분이 있으면 먼저 다시 시도
       this.runId = `${Date.now().toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`;
       this.bossKills = 0;
       this.runFragments = 0;
@@ -501,6 +496,7 @@ export class Game {
   restart(): void {
     // 판 중간에 다시 시작: 그때까지 번 크레딧 정산 (이미 정산했으면 무시)
     if (this.runStarted) this.settleRun(false);
+    else void this.flushSettlements();
     // 강화 · 경험치 먼저 초기화 → 기본 능력치(최대 체력 100 등) 복원 뒤 부활
     this.levelUp.hide();
     this.rewards.clear();
@@ -1273,6 +1269,7 @@ export class Game {
     if (this.state === 'start') return;
     // 판 중간에 메뉴로 나가도 그때까지 번 크레딧은 정산 (이미 정산한 판이면 무시)
     if (this.runStarted) this.settleRun(false);
+    else void this.flushSettlements();
     this.levelUp.hide();
     this.rewards.clear();
     this.zombies.reset();
@@ -1305,15 +1302,85 @@ export class Game {
     return Math.max(0, victory ? this.waves.wave : this.waves.wave - 1);
   }
 
-  /** 판 정산 (사망 · 승리 · 메뉴로 나가기 · 다시 시작). 판 id 로 한 번만 지급 */
+  /**
+   * 판 정산 (사망 · 승리 · 메뉴로 나가기 · 다시 시작).
+   * 판이 끝난 순간의 기록을 그대로 떠서(스냅숏) 정산 대기열에 넣고 저장을 시도한다.
+   * - 저장에 실패하면 대기열에 남겨 두고 다음 기회(결과 화면 '다시 시도' · 메뉴 복귀 · 다시 시작 · 새 판 시작)에 같은 기록으로 다시 시도
+   * - 같은 판 id 는 Profile 이 한 번만 지급 (다른 탭에서 이미 정산했어도 지급 안 함)
+   * runId 는 스냅숏을 뜬 뒤 비운다 → 같은 판을 두 번 떠서 넣는 일이 없다 (판이 끝난 뒤의 값으로 다시 계산하지도 않음)
+   */
   private settleRun(victory: boolean): void {
-    if (!this.runId) return;
+    // 이미 스냅숏을 뜬 판(사망 · 승리 뒤 메뉴/다시 시작): 저장 실패로 남은 정산만 다시 시도
+    if (!this.runId) { if (this.settlePending > 0) void this.flushSettlements(); return; }
     // 마지막 순간(최종 보스 처치 · 사망 직전)의 진행까지 반영한 뒤 정산
     this.updateContract();
-    const id = this.runId;
+    this.pendingSettles.push({
+      id: this.runId,
+      summary: { kills: this.zombies.kills, waves: this.wavesDone(victory), bosses: this.bossKills, time: this.waves.time },
+      wave: this.waves.wave, contract: this.contractRun.completedId, fragments: this.runFragments,
+    });
+    this.settlingId = this.runId;
     this.runId = '';
-    const r = this.profile.settleRun(id, { kills: this.zombies.kills, waves: this.wavesDone(victory), bosses: this.bossKills, time: this.waves.time }, this.waves.wave, this.contractRun.completedId, this.runFragments);
-    if (r) this.lastReward = r;
+    void this.flushSettlements();
+  }
+
+  /** 정산 대기열 (저장 실패로 남은 판 · 보스 조각) */
+  private readonly pendingSettles: { id: string; summary: { kills: number; waves: number; bosses: number; time: number }; wave: number; contract: string | null; fragments: number }[] = [];
+  private readonly pendingBoss: { runId: string; bossId: number; n: number }[] = [];
+  /** 결과 화면에 보여 줄 판 id */
+  private settlingId = '';
+  /** 저장에 실패해 남은 정산이 있는지 (테스트 · 화면) */
+  get settlePending(): number { return this.pendingSettles.length + this.pendingBoss.length; }
+
+  /** 대기 중인 정산 · 보스 조각을 저장 시도 (다른 탭 거래와 차례로). 모두 끝나면 true */
+  flushSettlements(): Promise<boolean> {
+    const before = this.lastReward;
+    return this.profile.run(() => this.flushNow()).catch(() => false).then((ok) => {
+      // 결과 화면이 이미 떠 있는데 정산이 그 뒤에 끝났으면 보상 내역을 다시 그림
+      if (this.lastReward !== before && this.state === 'gameover' && this.gameOverDelay <= 0 && this.lastRun) this.showResult();
+      return ok;
+    });
+  }
+
+  private flushNow(): boolean {
+    for (let i = 0; i < this.pendingBoss.length; ) {
+      const b = this.pendingBoss[i];
+      const got = this.profile.awardBoss(b.runId, b.bossId, b.n);
+      if (got < 0) { i++; continue; }
+      this.pendingBoss.splice(i, 1);
+      if (got > 0) { this.runFragments += got; const ps = this.pendingSettles.find((x) => x.id === b.runId); if (ps) ps.fragments += got; }
+    }
+    for (let i = 0; i < this.pendingSettles.length; ) {
+      const p = this.pendingSettles[i];
+      // 보스 조각이 아직 저장 대기면 그 판 정산도 기다림 (결과 화면 조각 수가 맞도록)
+      if (this.pendingBoss.some((b) => b.runId === p.id)) { i++; continue; }
+      const r = this.profile.settleRun(p.id, p.summary, p.wave, p.contract, p.fragments);
+      if (r) { if (p.id === this.settlingId) this.lastReward = r; this.pendingSettles.splice(i, 1); continue; }
+      // null: 이미 정산한 판이면 대기열에서 제거, 아니면 저장 실패 → 남겨 둠
+      if (this.profile.isSettled(p.id)) { this.pendingSettles.splice(i, 1); continue; }
+      i++;
+    }
+    const ok = this.settlePending === 0;
+    this.ui?.setSettleError(!ok);
+    return ok;
+  }
+
+  /** 결과 화면 (보상 내역 포함) */
+  private showResult(): void {
+    const lr = this.lastRun;
+    if (!lr) return;
+    this.ui.showGameOver(lr.run, lr.result, {
+      level: this.experience.levels.level, upgrades: this.upgrades.ownedCount, weapons: this.loadoutText(), mainWeapon: this.mainWeapon(),
+      victory: lr.victory, map: this.world.def.title, mode: this.rules.label, best: this.records.best,
+      reward: this.lastReward, bosses: this.bossKills, wavesDone: this.wavesDone(lr.victory), credits: this.profile.credits,
+      fragments: this.profile.fragments, contract: this.contractRun.def ? { name: contractName(this.contractRun.def), done: this.contractRun.done, reward: this.contractRun.def.reward, progress: contractProgressText(this.contractRun.def, this.contractRun.best) } : null,
+    });
+    this.ui.setSettleError(this.settlePending > 0);
+  }
+
+  /** 결과 화면 '다시 시도': 성공하면 보상 내역을 다시 그림 */
+  private retrySettlement(): void {
+    void this.flushSettlements();
   }
 
   /** 지금 모드의 계약 판단 정보 (최종 웨이브 · 보스 간격) */
@@ -1451,7 +1518,10 @@ export class Game {
     this.bossKills++;
     // 보스 특별 보상: 보급품 조각 (보스 개체마다 한 번, 처치 즉시 저장). 2번째 이후 보스 = 강화 보스 → 2개
     const idx = this.bossIndexById.get(z.id) ?? 1;
-    const got = this.profile.awardBoss(this.runId, z.id, idx > 1 ? BOSS_FRAGMENTS.empowered : BOSS_FRAGMENTS.normal);
+    const n = idx > 1 ? BOSS_FRAGMENTS.empowered : BOSS_FRAGMENTS.normal;
+    const got = this.profile.awardBoss(this.runId, z.id, n);
+    // 저장 실패: 대기열에 넣고 정산 때 다시 시도 (같은 보스 키라 두 번 지급되지 않음)
+    if (got < 0 && this.runId) this.pendingBoss.push({ runId: this.runId, bossId: z.id, n });
     if (got > 0) {
       this.runFragments += got;
       this.ui.toast(L(`보스 특별 보상 — 보급품 조각 +${got} (보유 ${this.profile.fragments})`, `Boss bonus — supply fragments +${got} (have ${this.profile.fragments})`));
@@ -1534,6 +1604,7 @@ export class Game {
       gunId: menu ? w.slots[0] : w.currentId, switchFrom: w.switchFrom, switchProgress: menu ? -1 : w.switchProgress,
       meleeId: w.meleeId, meleeProgress: menu ? -1 : m.progress, swingId: m.swingId,
       swingHitFraction: m.swingDuration > 0 ? m.swingHitTime / m.swingDuration : 0.35,
+      rest: menu,
     });
 
     if (dt > 0) {

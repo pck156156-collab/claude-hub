@@ -91,6 +91,7 @@ export class GameUI {
   onMenu: (() => void) | null = null;
   /** 결과 화면 '장비 상점' */
   onShop: ((tab?: string) => void) | null = null;
+  onRetrySave: (() => void) | null = null;
   /** 메인 메뉴 탭이 바뀜 */
   onTab: ((tab: string | null) => void) | null = null;
   onMap: ((id: MapId) => void) | null = null;
@@ -120,6 +121,7 @@ export class GameUI {
     $('btn-menu').addEventListener('click', () => this.onMenu?.());
     $('btn-go-shop').addEventListener('click', () => this.onShop?.('shop'));
     $('btn-go-gear').addEventListener('click', () => this.onShop?.('gear'));
+    $('btn-retry-save').addEventListener('click', () => this.onRetrySave?.());
     $('btn-menu-pause').addEventListener('click', () => this.onMenu?.());
     document.getElementById('btn-reload')?.addEventListener('click', () => location.reload());
     this.buildMenu();
@@ -327,6 +329,12 @@ export class GameUI {
       const bar = Math.round(d.bar * 100);
       this.set(`slotbar${i}`, bar, (v) => ((el.querySelector('.s-bar') as HTMLElement).style.width = `${v}%`));
     });
+  }
+
+  /** 정산 저장 실패 안내 (결과 화면) */
+  setSettleError(on: boolean): void {
+    const el = document.getElementById('go-save-err');
+    if (el) el.hidden = !on;
   }
 
   /** 출격 계약 진행 (HUD 위쪽 한 줄). null 이면 숨김 */

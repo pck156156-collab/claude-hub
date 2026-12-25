@@ -206,3 +206,86 @@ describe('장비 고유 능력', () => {
     expect(w.gun(id).stats.reloadTime).toBeCloseTo(before * 0.85);
   });
 });
+
+describe('저장 충돌 · 실패 · 강제 종료 (같은 저장소를 쓰는 두 탭)', () => {
+  it('탭 B 화면이 오래된 값이어도 거래는 최신 저장값 위에서 계산 (크레딧 이중 사용 없음)', () => {
+    const st = new MemStorage();
+    const a = new Profile(st);
+    a.settleRun('grant', { kills: 800, waves: 0, bosses: 0, time: 0 }, 1); // 1,600 CR
+    const b = new Profile(st);
+    expect(a.buy('hardhat').ok).toBe(true); // 1,200 → 남은 400
+    expect(b.credits).toBe(1600); // B 화면은 아직 옛 값
+    expect(b.buy('boots_work')).toEqual({ ok: false, reason: 'credits' }); // 1,000 필요 → 최신 400 기준으로 거절
+    expect(b.buy('beanie').ok).toBe(true); // 400 → 0
+    const c = new Profile(st);
+    expect(c.credits).toBe(0);
+    expect(c.owns('hardhat') && c.owns('beanie') && !c.owns('boots_work')).toBe(true);
+  });
+  it('같은 판을 두 탭에서 정산해도 한 번만', () => {
+    const st = new MemStorage();
+    const a = new Profile(st), b = new Profile(st);
+    expect(a.settleRun('run', { kills: 10, waves: 0, bosses: 0, time: 0 }, 1)).not.toBeNull();
+    expect(b.settleRun('run', { kills: 10, waves: 0, bosses: 0, time: 0 }, 1)).toBeNull();
+    expect(b.isSettled('run')).toBe(true);
+    expect(new Profile(st).credits).toBe(20);
+  });
+  it('저장 실패한 정산은 지급 안 됨 · 정산 기록도 없음 → 나중에 같은 id 로 다시 시도하면 1회 지급', () => {
+    const st = new MemStorage();
+    const pf = new Profile(st);
+    st.failWrites = true;
+    expect(pf.settleRun('r1', { kills: 50, waves: 1, bosses: 0, time: 60 }, 2, 'sweep_first')).toBeNull();
+    expect(pf.isSettled('r1')).toBe(false);
+    expect(pf.credits).toBe(0);
+    st.failWrites = false;
+    const r = pf.settleRun('r1', { kills: 50, waves: 1, bosses: 0, time: 60 }, 2, 'sweep_first');
+    expect(r?.total).toBe(100 + 50 + 20 + 300);
+    expect(pf.settleRun('r1', { kills: 50, waves: 1, bosses: 0, time: 60 }, 2, 'sweep_first')).toBeNull();
+    expect(new Profile(st).credits).toBe(470);
+  });
+  it('보스 조각 저장 실패는 -1 (지급 안 됨) → 다시 시도하면 1회', () => {
+    const st = new MemStorage();
+    const pf = new Profile(st);
+    st.failWrites = true;
+    expect(pf.awardBoss('r', 3, 2)).toBe(-1);
+    expect(pf.fragments).toBe(0);
+    st.failWrites = false;
+    expect(pf.awardBoss('r', 3, 2)).toBe(2);
+    expect(pf.awardBoss('r', 3, 2)).toBe(0);
+  });
+  it('쓴 직후 다른 탭이 덮어쓰면(저장 확인 불일치) 실패로 처리하고 되돌림', () => {
+    const st = new MemStorage();
+    const pf = new Profile(st);
+    pf.settleRun('grant', { kills: 1000, waves: 0, bosses: 0, time: 0 }, 1);
+    const set = st.setItem.bind(st);
+    // 이 탭이 쓰는 순간 다른 탭의 쓰기가 끼어든 상황
+    st.setItem = (k, v) => { set(k, v); const d = JSON.parse(v); d.credits = 7; set(k, JSON.stringify(d)); };
+    expect(pf.buy('beanie')).toEqual({ ok: false, reason: 'save' });
+    expect(pf.owns('beanie')).toBe(false);
+  });
+  it('강제 종료: 상자 결과는 연출 전에 저장 → 다시 열면 장비 · 차감 · 천장이 함께 남아 있음', () => {
+    const st = new MemStorage();
+    const pf = new Profile(st);
+    pf.settleRun('grant', { kills: 7500, waves: 0, bosses: 0, time: 0 }, 1);
+    const r = pf.openCrate(() => 0.5);
+    // (여기서 앱이 꺼졌다고 가정: 메모리의 pf 는 버리고 저장소만 다시 읽음)
+    const again = new Profile(st);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(again.owns(r.roll.item.id)).toBe(true);
+    expect(again.credits).toBe(15000 - CRATE.price);
+    expect(again.pity).toBe(1);
+  });
+  it('기존 프로필은 지우지 않음: 읽을 수 없는(손상) 저장값은 별도 키에 원본 그대로 보관', () => {
+    const st = new MemStorage();
+    st.setItem(PROFILE_KEY, '{망가진 json');
+    const pf = new Profile(st);
+    expect(pf.credits).toBe(0);
+    const keys = [...st.m.keys()].filter((k) => k.startsWith(PROFILE_KEY + '.unreadable-'));
+    expect(keys.length).toBe(1);
+    expect(st.getItem(keys[0])).toBe('{망가진 json');
+    // 정상 v1/v2 저장은 보관 키를 만들지 않음
+    const st2 = new MemStorage();
+    new Profile(st2).settleRun('x', { kills: 1, waves: 0, bosses: 0, time: 0 }, 1);
+    new Profile(st2);
+    expect([...st2.m.keys()].some((k) => k.includes('unreadable'))).toBe(false);
+  });
+});

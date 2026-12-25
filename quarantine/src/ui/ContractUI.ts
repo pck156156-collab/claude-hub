@@ -50,7 +50,7 @@ export class ContractUI {
         ${on ? `<i class="ct-sel">${L('선택됨', 'Selected')}</i>` : ''}${ok ? '' : `<i class="ct-na">${L('이 모드에서는 달성 불가', 'Not possible in this mode')}</i>`}</button>`;
     }).join('');
     for (const b of $('ct-list').querySelectorAll<HTMLButtonElement>('.ct-card')) {
-      b.onclick = () => { if (!b.disabled) this.profile.selectContract(b.dataset.id || null); };
+      b.onclick = () => { if (!b.disabled) void this.profile.run(() => this.profile.selectContract(b.dataset.id || null)); };
     }
     // 출격 준비 화면의 한 줄
     const a = this.active;
