@@ -83,8 +83,9 @@ export const MAPS: Record<MapId, MapDef> = {
     features: ['넓은 개방 공간', '도로를 따라 긴 사선', '폐차 · 바리케이드 엄폐', '환경: 전기 스파크'],
     size: 100, spawn: [0, 4],
     lighting: {
-      sky: ['#3e4a5c', '#6a6670', '#94705a', '#a87a58'], fog: 0x6c6466, fogNear: 44, fogFar: 110,
-      hemiSky: 0xa4b4cc, hemiGround: 0x5e4c3e, hemiIntensity: 1.75, sun: 0xffbe86, sunIntensity: 3.1, sunDir: [-0.7, 0.8, 0.5],
+      // 그래픽 개편: 저녁 노을 → 흐린 낮 (중성 회색 하늘 · 거의 흰 햇빛 · 조금 낮은 해 = 긴 그림자)
+      sky: ['#6f7c88', '#8d969c', '#a6a59e', '#b3aea4'], fog: 0x8e9496, fogNear: 38, fogFar: 105,
+      hemiSky: 0xc4d0dc, hemiGround: 0x6a645c, hemiIntensity: 1.55, sun: 0xfff0dc, sunIntensity: 3.6, sunDir: [-0.75, 0.62, 0.45],
       particles: 0xd8c8b8, lamp: 0xffc27a,
     },
     groundColor: 0xaaa9a5,
@@ -101,10 +102,10 @@ export const MAPS: Record<MapId, MapDef> = {
     size: 100, spawn: [0, 2],
     lighting: {
       sky: ['#3a4048', '#5a5e64', '#7a6c58', '#8d785a'], fog: 0x5e6066, fogNear: 40, fogFar: 100,
-      hemiSky: 0xb4c0cc, hemiGround: 0x6a5e52, hemiIntensity: 2.3, sun: 0xffd2a0, sunIntensity: 3.3, sunDir: [0.5, 0.85, -0.6],
+      hemiSky: 0xb4c0cc, hemiGround: 0x6a5e52, hemiIntensity: 2.3, sun: 0xffe4c8, sunIntensity: 3.3, sunDir: [0.5, 0.85, -0.6],
       particles: 0xb8b0a0, lamp: 0xffa040,
     },
-    groundColor: 0xc4c2ba,
+    groundColor: 0x8a9094,
     event: {
       kind: 'steam', name: '증기 분출', shape: 'lane', radius: 0, length: 7, halfWidth: 1.25,
       warn: 1.3, active: 3.2, burstDamage: 0, dps: 14, zombieDamageMul: 3, interval: [9, 15], bossIntervalMul: 1.8, color: 0xff8a40,
@@ -121,7 +122,7 @@ export const MAPS: Record<MapId, MapDef> = {
       hemiSky: 0xb8dade, hemiGround: 0x5a6660, hemiIntensity: 2.4, sun: 0xe0eeff, sunIntensity: 3.2, sunDir: [-0.4, 0.9, -0.55],
       particles: 0xa8d8a0, lamp: 0xd8f4ff,
     },
-    groundColor: 0xdfe4e0,
+    groundColor: 0x9ea4a2,
     event: {
       kind: 'gas', name: '감염 구역', shape: 'circle', radius: 3.6, length: 0, halfWidth: 0,
       warn: 1.6, active: 5, burstDamage: 0, dps: 9, zombieDamageMul: 2.5, interval: [10, 16], bossIntervalMul: 1.8, color: 0x8aff4a,

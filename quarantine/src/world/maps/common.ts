@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { WORLD_CONFIG } from '../../config/GameConfig';
 import { Random } from '../../core/random';
-import { asphaltTexture, concreteTexture, decalTexture, rustTexture } from '../textures';
+import { decalTexture, rustTexture } from '../textures';
+import { pbrMaterial } from '../pbrTextures';
 import type { World } from '../World';
 
 /**
@@ -12,9 +13,9 @@ const box = new THREE.BoxGeometry(1, 1, 1);
 
 /** 바닥 (160×160, 맵 밖까지 이어져 가장자리가 보이지 않게) */
 export function ground(w: World, kind: 'concrete' | 'asphalt', color: number, repeat = 20): void {
-  const tex = kind === 'concrete' ? concreteTexture() : asphaltTexture();
-  tex.repeat.set(repeat, repeat);
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(160, 160).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95, color }));
+  // CC0 사진 재질 (콘크리트 블록 · 아스팔트). repeat 는 예전 절차적 텍스처 기준이라 사진 크기에 맞게 2배
+  const r = repeat * 2;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(160, 160).rotateX(-Math.PI / 2), pbrMaterial(kind === 'concrete' ? 'pavement' : 'asphalt', r, r, { roughness: 1, color }));
   m.receiveShadow = true;
   m.name = 'ground';
   w.root.add(m);

@@ -248,6 +248,14 @@ kbd.wide { min-width: 0; }
   75% { transform: translateX(4px); }
 }
 
+/* ── 색보정(그래픽 개편): 가장자리를 살짝 어둡고 차갑게 → 시선이 가운데(캐릭터)로. 셰이더 없이 화면 위에 얹는 그라데이션 */
+.grade-vignette {
+  position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse 75% 70% at 50% 50%, rgba(10, 16, 22, 0) 55%, rgba(10, 16, 22, 0.42) 100%);
+}
+#app.at-menu .grade-vignette { opacity: 0.5; }
+#app:not(.post) .grade-vignette { display: none; }
+
 /* ── 피격 화면 효과: 가장자리 붉은 테 */
 .damage-vignette {
   position: absolute; inset: 0; pointer-events: none; opacity: 0;

@@ -8,7 +8,8 @@ import { buildFactory } from './maps/Factory';
 import { buildHospital } from './maps/Hospital';
 import { SPECIAL_EVENTS } from './SpecialEvents';
 import { StaticBatch, worldUV } from './StaticBatch';
-import { asphaltTexture, concreteTexture, decalTexture, facadeTexture, roughnessNoise, setTextureSink } from './textures';
+import { decalTexture, facadeTexture, setTextureSink } from './textures';
+import { pbrMaterial, setPbrDetail } from './pbrTextures';
 
 /** 카메라 시야를 가릴 수 있는 건물. GameCamera 가 투명도를 조절한다. */
 export interface Occluder {
@@ -317,20 +318,18 @@ export class World {
   }
 
   private buildGround(): void {
-    const concrete = concreteTexture();
-    concrete.repeat.set(160 / 8, 160 / 8);
+    // 보도: 콘크리트 블록 사진 재질 (CC0). 블록 한 장 약 1 m → 텍스처 한 장 4 m
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(160, 160).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ map: concrete, roughness: 0.95, color: 0xaaa9a5 }),
+      pbrMaterial('pavement', 160 / 4, 160 / 4, { roughness: 1, color: 0xd2d0ca, normalScale: new THREE.Vector2(1.2, 1.2) }),
     );
     ground.receiveShadow = true;
     ground.name = 'ground';
     this.root.add(ground);
 
-    const asphalt = asphaltTexture();
-    const rough = roughnessNoise(7, 215);
-    const asphaltMat = new THREE.MeshStandardMaterial({
-      map: asphalt, roughnessMap: rough, roughness: 1, color: 0xc8c8c8,
+    // 도로: 갈라진 아스팔트 사진 재질 (CC0). UV 는 아래에서 월드 좌표 / 6 m
+    const asphaltMat = pbrMaterial('asphalt', 1, 1, {
+      roughness: 1, color: 0xb4b4b4, normalScale: new THREE.Vector2(1.4, 1.4),
       polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
     });
     // 도로 두 개 (X축 · Z축), 외곽 벽 밖까지 이어진다
@@ -340,7 +339,7 @@ export class World {
     for (const g of [roadX, roadZ]) {
       const pos = g.getAttribute('position');
       const uv = g.getAttribute('uv');
-      for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / 10, pos.getZ(i) / 10);
+      for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / 6, pos.getZ(i) / 6);
     }
     for (const g of [roadX, roadZ]) {
       const m = new THREE.Mesh(g, asphaltMat);
@@ -418,8 +417,8 @@ export class World {
 
   /** 맵 외곽: 콘크리트 장벽 + 철조망 기둥. 실제 이동 제한은 CollisionWorld.bound 가 담당 */
   private buildBoundary(): void {
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x86837c, roughness: 0.95, map: concreteTexture() });
-    (wallMat.map as THREE.Texture).repeat.set(1, 0.4);
+    // 외곽 벽: 벽돌 사진 재질 (CC0)
+    const wallMat = pbrMaterial('brick', 1.4, 0.6, { roughness: 1, color: 0xb8b0a8 });
     const metal = this.props.mats.metal;
     const box = new THREE.BoxGeometry(1, 1, 1);
     const post = new THREE.CylinderGeometry(0.05, 0.05, 1.4, 6);
@@ -581,7 +580,8 @@ export class World {
    * @param decor 장식 표시 거리 (0 = 장식 · 먼 실루엣 · 재 숨김)
    * @param fireLights 불타는 드럼통 점광원 수
    */
-  setQuality(shadowMapSize: number, streetLights: number, decor = 80, fireLights = 3): void {
+  setQuality(shadowMapSize: number, streetLights: number, decor = 80, fireLights = 3, pbrDetail = true): void {
+    setPbrDetail(this.root, pbrDetail);
     this.decorDistance = decor;
     this.decorTimer = 0;
     this.skyline.visible = decor > 0;

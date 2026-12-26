@@ -434,7 +434,7 @@ export class Game {
     const q = QUALITY_PRESETS[level];
     const shadowsBefore = this.renderer.shadowMap.enabled;
     this.quality = level;
-    this.world.setQuality(q.shadowMapSize, q.streetLights, q.decor, q.fireLights);
+    this.world.setQuality(q.shadowMapSize, q.streetLights, q.decor, q.fireLights, level !== 'low');
     // 저사양 · 휴대폰: 경고 표시 깜빡임 · 화염 일렁임 생략, 투명도 상한 낮춤
     const low = level === 'low' || document.body.classList.contains('touch');
     if (this.telegraphs) this.telegraphs.lowFx = low;
