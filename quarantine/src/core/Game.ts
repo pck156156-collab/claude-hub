@@ -17,6 +17,11 @@ import { ThreatIndicators } from '../ui/ThreatIndicators';
 import { EnemyProjectiles } from '../enemies/EnemyProjectiles';
 import { EnemyTelegraphs } from '../enemies/EnemyTelegraphs';
 import { GroundHazards } from '../combat/GroundHazards';
+import { TacticalSystem } from '../combat/TacticalSystem';
+import { TacticalHUD } from '../ui/TacticalHUD';
+import { AchievementUI } from '../ui/AchievementUI';
+import { TACTICAL, TACTICAL_DROP, type TacticalId } from '../meta/Tactical';
+import { ACHIEVEMENT_BY_ID, type BossKillRecord } from '../meta/Achievements';
 import { BossDirector } from '../enemies/BossDirector';
 import { BOSS_CONFIG, BOSS_CHOICES, BOSS_REWARD, BossReward, ELITE_REWARD } from '../enemies/EnemyData';
 import { GameSettings, loadSettings, saveSettings } from './Settings';
@@ -139,6 +144,16 @@ export class Game {
   readonly telegraphs: EnemyTelegraphs;
   /** 바닥 지속 위험 (보스 독성 장판 · 소이탄 화염) */
   readonly hazards: GroundHazards;
+  /** 4차: 전술 보급품 (판 안 소모품) */
+  readonly tactical: TacticalSystem;
+  private readonly tacHud: TacticalHUD;
+  readonly achievementUI: AchievementUI;
+  /** 보스 전투 기록: 등장 시각 · 등장 때 누적 피해 (업적 판정) */
+  private readonly bossFight = new Map<number, { t0: number; dmg0: number; p2: boolean }>();
+  /** 업적 기록 저장 실패분 (정산 때 다시 시도) */
+  private readonly pendingAch: { runId: string; bossId: number; rec: BossKillRecord }[] = [];
+  /** 이번 판 새로 달성한 업적 (결과 화면) */
+  readonly runAchievements: string[] = [];
   /** 보스 등장 관리 (5웨이브마다) */
   readonly bosses = new BossDirector();
   /** 데미지 숫자 (DOM 풀) */
@@ -261,6 +276,8 @@ export class Game {
     this.scene.add(this.model.root);
     this.controller = new PlayerController(this.input);
     this.touch = new TouchInput(document.getElementById('app') ?? document.body);
+    this.tacHud = new TacticalHUD(document.getElementById('hud') ?? document.body, document.getElementById('touch-ui'));
+    this.tacHud.onUse = (slot) => this.actTactical(slot);
     this.controller.touch = this.touch;
     this.weapons = new WeaponSystem(this.player);
     this.projectiles = new ProjectileSystem(this.scene, this.world.collision, this.registry);
@@ -294,6 +311,7 @@ export class Game {
     this.enemyShots = new EnemyProjectiles(this.scene, this.world.collision, this.player);
     this.telegraphs = new EnemyTelegraphs(this.scene);
     this.hazards = new GroundHazards(this.scene);
+    this.tactical = new TacticalSystem(this.scene, this.world.collision, this.hazards, this.effects);
     this.damageNumbers = new DamageNumbers(document.getElementById('app') ?? document.body);
     this.threats = new ThreatIndicators(document.getElementById('app') ?? document.body);
     this.orbs = new ExperienceOrbs(this.scene);
@@ -326,6 +344,7 @@ export class Game {
     this.ui.showScreen('start');
     this.refreshMenu();
     this.equipUI = new EquipUI(this.profile, (p) => this.setPreview(p));
+    this.achievementUI = new AchievementUI(this.profile);
     this.contractUI = new ContractUI(this.profile, () => ({ info: this.contractModeInfo(), name: L(MODES[this.settings.mode].title, MODES[this.settings.mode].name) }));
     this.contractUI.onOpen = () => this.ui.showTab('contracts');
     this.ui.onTab = (t) => this.equipUI.setTab(t);
@@ -416,6 +435,10 @@ export class Game {
     const shadowsBefore = this.renderer.shadowMap.enabled;
     this.quality = level;
     this.world.setQuality(q.shadowMapSize, q.streetLights, q.decor, q.fireLights);
+    // 저사양 · 휴대폰: 경고 표시 깜빡임 · 화염 일렁임 생략, 투명도 상한 낮춤
+    const low = level === 'low' || document.body.classList.contains('touch');
+    if (this.telegraphs) this.telegraphs.lowFx = low;
+    if (this.hazards) this.hazards.lowFx = low;
     this.effects.setDensity(q.particles);
     this.damageNumbers.limit = q.damageNumbers;
     document.getElementById('app')?.classList.toggle('post', q.post);
@@ -458,6 +481,7 @@ export class Game {
         this.env.step(step, this.envTargets);
         this.specials.step(step);
         this.enemyShots.step(step);
+        this.tactical.step(step, this.zombies.zombies);
         this.hazards.step(step, this.player, this.zombies.zombies, (z) => this.zombies.notifyDamaged(z as Zombie));
         this.bosses.step(step, this.zombies, this.gameCamera.camera, !this.player.dead);
         // 경험치 결정 흡수 → 경험치 (레벨업은 아래에서 상태 전환)
@@ -550,6 +574,9 @@ export class Game {
     this.enemyShots.clear();
     this.telegraphs.clear();
     this.hazards.clear();
+    this.tactical.reset(this.profile.data.tactical);
+    this.bossFight.clear();
+    this.runAchievements.length = 0;
     this.bosses.reset();
     this.env.reset();
     this.specials.reset();
@@ -1055,12 +1082,18 @@ export class Game {
       this.ui.setKills(this.zombies.kills);
       if (z.stats.kind === 'boss') this.rewardBoss(z);
       else if (z.stats.elite) this.rewardElite(z);
+      // 전술 보급품 획득: 일반 처치 낮은 확률 · 엘리트 추가 확률 (고른 2종에만)
+      if (z.stats.kind !== 'boss' && !this.player.dead) {
+        const chance = TACTICAL_DROP.killChance + (z.stats.elite ? TACTICAL_DROP.eliteChance : 0);
+        if (Math.random() < chance) this.grantTactical(L('처치 보상', 'kill drop'));
+      }
     };
     this.zombies.onSpawned = (z) => {
       if (z.stats.elite) { this.ui.toast(L(`⚠ ${z.stats.name} 출현!`, `⚠ ${z.stats.name} incoming!`)); this.audio.eliteStinger(); }
     };
     this.bosses.onSpawn = (boss, wave, index) => {
       this.bossIndexById.set(boss.id, index);
+      this.bossFight.set(boss.id, { t0: this.time, dmg0: this.player.damageTaken, p2: false });
       this.bossWaveById.set(boss.id, wave);
       const final = isFinalBossSpawn(this.rules.finalWave, wave, this.finalBossId);
       if (final) this.finalBossId = boss.id;
@@ -1125,6 +1158,8 @@ export class Game {
 
     this.waves.onWaveStart = (params) => {
       this.zombies.setDifficulty(params);
+      // 웨이브 완료 보상: 다음 웨이브가 시작될 때 전술 보급품 하나
+      if (params.wave > 1 && this.runId && !this.player.dead) for (let i = 0; i < TACTICAL_DROP.waveReward; i++) this.grantTactical(L(`웨이브 ${params.wave - 1} 완료`, `Wave ${params.wave - 1} cleared`));
       this.ui.showWaveBanner(params.wave);
       this.bosses.onWave(params.wave, this.zombies);
       // 특수 이벤트: 웨이브 3부터 일반 웨이브 시작 때 확률로. 보스가 아직 살아 있으면 폭주 · 변이는 제외
@@ -1136,6 +1171,9 @@ export class Game {
     this.input.onPress('KeyR', () => this.actReload());
     // 근접 공격: 누를 때마다 한 번 (키 반복은 InputManager 가 무시)
     this.input.onPress('KeyF', () => this.actMelee());
+    // 전술 보급품: Q · E (터치는 왼쪽 조이스틱 위 버튼)
+    this.input.onPress('KeyQ', () => this.actTactical(0));
+    this.input.onPress('KeyE', () => this.actTactical(1));
     this.touch.onReload = () => this.actReload();
     this.touch.onMelee = () => this.actMelee(this.settings.meleeAutoTarget);
     this.touch.onSlot = (i) => this.actSlot(i);
@@ -1404,7 +1442,7 @@ export class Game {
   /** 결과 화면에 보여 줄 판 id */
   private settlingId = '';
   /** 저장에 실패해 남은 정산이 있는지 (테스트 · 화면) */
-  get settlePending(): number { return this.pendingSettles.length + this.pendingBoss.length; }
+  get settlePending(): number { return this.pendingSettles.length + this.pendingBoss.length + this.pendingAch.length; }
 
   /** 대기 중인 정산 · 보스 조각을 저장 시도 (다른 탭 거래와 차례로). 모두 끝나면 true */
   flushSettlements(): Promise<boolean> {
@@ -1417,6 +1455,7 @@ export class Game {
   }
 
   private flushNow(): boolean {
+    this.flushAchievements();
     for (let i = 0; i < this.pendingBoss.length; ) {
       const b = this.pendingBoss[i];
       const got = this.profile.awardBoss(b.runId, b.bossId, b.n);
@@ -1617,6 +1656,7 @@ export class Game {
     this.orbs.spawn(c.group.position.x, c.group.position.z, R.xp);
     if (this.runId) this.eventCredits += R.credits;
     this.supplyPicked++;
+    for (let i = 0; i < TACTICAL_DROP.supplyReward; i++) this.grantTactical(L('보급품', 'supplies'));
     this.effects.dustBurst(c.group.position, 1);
     this.audio.pickup();
     this.ui.toast(L(`보급품 획득 — 체력 +${Math.round(healed)} · 탄창 보충 · 경험치 ${R.xp} · +${R.credits} CR`, `Supplies collected — +${Math.round(healed)} health · ammo refilled · ${R.xp} XP · +${R.credits} CR`));
@@ -1759,6 +1799,7 @@ export class Game {
       this.runFragments += got;
       this.ui.toast(L(`보스 특별 보상 — 보급품 조각 +${got} (보유 ${this.profile.fragments})`, `Boss bonus — supply fragments +${got} (have ${this.profile.fragments})`));
     }
+    this.recordBossKill(z);
     this.audio.bossDeath();
     const healed = this.player.heal(BOSS_REWARD.heal * this.rules.bossHealMul);
     const reward: BossReward = { xp: z.stats.xp, heal: healed, items: [...BOSS_REWARD.items] };
@@ -1782,6 +1823,65 @@ export class Game {
     this.ui.showAlert('BOSS DEFEATED', L(`${z.stats.name} 처치 · 경험치 +${reward.xp} · 체력 +${Math.round(healed)}`, `${z.stats.name} defeated · +${reward.xp} XP · +${Math.round(healed)} health`), 'defeat');
     this.effects.bossRoar(z.position, 0xffc060);
     this.onBossDefeated?.(reward);
+  }
+
+  /** 보스 처치 기록 → 업적 판정 · 보상 (처치 즉시 저장, 실패하면 정산 때 다시) */
+  private recordBossKill(z: Zombie): void {
+    const f = this.bossFight.get(z.id);
+    const rec: BossKillRecord = {
+      type: z.stats.boss?.type ?? 'brute',
+      duration: f ? this.time - f.t0 : 999,
+      damageTaken: f ? Math.max(0, this.player.damageTaken - f.dmg0) : 1,
+      hardcore: this.rules.mode.id === 'hardcore',
+      phase2: (f?.p2 ?? false) || z.phaseShifts > 0,
+    };
+    this.bossFight.delete(z.id);
+    if (!this.runId) return;
+    const r = this.profile.recordBossKill(this.runId, z.id, rec);
+    if (!r) { this.pendingAch.push({ runId: this.runId, bossId: z.id, rec }); return; }
+    this.announceAchievements(r.unlocked);
+  }
+
+  private announceAchievements(ids: readonly string[]): void {
+    for (const id of ids) {
+      const a = ACHIEVEMENT_BY_ID[id as keyof typeof ACHIEVEMENT_BY_ID];
+      if (!a) continue;
+      this.runAchievements.push(id);
+      const cr = a.reward.kind === 'credits' ? a.reward.amount : 0;
+      this.ui.toast(L(`업적 달성 ${a.medal} ${a.name} — +${cr.toLocaleString()} CR`, `Achievement ${a.medal} ${a.name} — +${cr.toLocaleString()} CR`));
+    }
+  }
+
+  /** 업적 기록 저장 실패분 다시 시도 (같은 처치 키라 두 번 세지 않음) */
+  private flushAchievements(): void {
+    for (let i = this.pendingAch.length - 1; i >= 0; i--) {
+      const p = this.pendingAch[i];
+      const r = this.profile.recordBossKill(p.runId, p.bossId, p.rec);
+      if (r) { this.pendingAch.splice(i, 1); this.announceAchievements(r.unlocked); }
+    }
+  }
+
+  /** 전술 보급품 하나 획득 (고른 2종 중 덜 찬 쪽) */
+  private grantTactical(why: string): void {
+    const id = this.tactical.kit.addRandom();
+    if (!id) return;
+    const d = TACTICAL[id];
+    this.ui.toast(L(`전술 보급품 +1 ${d.name} (${why})`, `Tactical +1 ${d.nameEn} (${why})`));
+  }
+
+  /** 전술 보급품 사용 (Q · E · 터치 버튼) */
+  actTactical(slot: 0 | 1): void {
+    if (this.state !== 'playing') return;
+    const r = this.tactical.use(slot, this.player);
+    const d = TACTICAL[r.id as TacticalId];
+    if (!r.ok) {
+      const why = r.reason === 'empty' ? L('남은 수량 없음', 'none left') : r.reason === 'full' ? L('체력이 가득함', 'health is full') : r.reason === 'active' ? L('보호막 작동 중', 'shield already active') : L('지금은 쓸 수 없음', 'cannot use now');
+      this.ui.toast(`${L(d.name, d.nameEn)} — ${why}`);
+      return;
+    }
+    if (r.id === 'medkit') { this.audio.pickup(); this.effects.shockwave(this.player.position.x, this.player.position.z, 1.6, 0x6dff8e, 0.4, 0.7); }
+    else if (r.id === 'shield') { this.audio.pickup(); this.effects.shockwave(this.player.position.x, this.player.position.z, 1.8, 0x8fb4ff, 0.5, 0.8); }
+    else this.audio.weaponSwitch();
   }
 
   /** 적 특수 행동 사건 → 이펙트 · 사운드 · 화면 흔들림 */
@@ -1837,12 +1937,15 @@ export class Game {
         this.effects.bossRoar(z.position, 0x6cff3a);
         this.audio.thud(0.5);
         break;
-      case 'phase2':
+      case 'phase2': {
+        const f = this.bossFight.get(z.id);
+        if (f) f.p2 = true;
         this.effects.bossRoar(z.position, 0xff2a40);
         this.audio.roar(true);
-        this.ui.showAlert(z.stats.name, L('PHASE 2 — 분노', 'PHASE 2 — ENRAGED'), 'phase');
+        this.ui.showAlert('PHASE 2', L(`${z.stats.name} 분노 — 더 빨라지고 새 공격을 씁니다`, `${z.stats.name} enraged — faster, with a new attack`), 'phase');
         this.gameCamera.shake(0.3);
         break;
+      }
     }
   }
 
@@ -1896,6 +1999,8 @@ export class Game {
     this.env.activeZone(this.envZones);
     this.hazards.zones(this.envZones);
     this.hazards.render();
+    this.tactical.render(alpha);
+    this.tacHud.update(this.tactical.kit.slots, this.tactical.kit.counts, this.player.shieldTime, this.state === 'playing' || this.state === 'paused' || this.state === 'levelup');
     this.telegraphs.update(dt, this.zombies.zombies, this.zombies.context, this.envZones);
     const boss = this.zombies.boss;
     this.ui.setBoss(boss ? { name: boss.stats.name, health: boss.health, maxHealth: boss.maxHealth, phase: boss.phase, weak: boss.exposed, mark: boss.stats.boss?.phase2.threshold } : null);

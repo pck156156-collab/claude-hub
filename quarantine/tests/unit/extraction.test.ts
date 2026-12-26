@@ -131,7 +131,7 @@ describe('장비 도감', () => {
     const eq = { head: 'beanie' };
     st.setItem(PROFILE_KEY, JSON.stringify({ v: 2, credits: 777, owned, equipped: eq, pity: 9, stats: { plays: 3 }, settled: [], fragments: 4 }));
     const pf = new Profile(st);
-    expect(pf.data.v).toBe(3);
+    expect(pf.data.v).toBe(4); // 4차 저장 버전 (v2 → 최신으로 그대로 읽음)
     expect(pf.credits).toBe(777);
     expect(pf.pity).toBe(9);
     expect(pf.fragments).toBe(4);

@@ -47,6 +47,7 @@ export class GroundHazards {
   private readonly list: Hazard[] = [];
   private readonly fireMeshes: THREE.Mesh[] = [];
   private toxicAcc = 0;
+  private toxicWas = false;
   private fireAcc = 0;
   private clock = 0;
   private readonly hit: HitInfo = { damage: 0, point: new THREE.Vector3(), direction: new THREE.Vector3(0, 0, 1), sourceId: '' };
@@ -110,16 +111,26 @@ export class GroundHazards {
     this.clock += dt;
     let anyToxic = false;
     let anyFire = false;
+    // 경고가 이번 스텝 중간에 끝났으면 남은 시간만큼은 이미 활성으로 센다 (프레임 길이와 무관하게 같은 시각에 판정)
+    let carry = 0;
     for (const h of this.list) {
       if (!h.active) continue;
-      if (h.delay > 0) { h.delay -= dt; continue; }
-      h.life -= dt;
+      let used = dt;
+      if (h.delay > 0) {
+        h.delay -= dt;
+        if (h.delay > 0) continue;
+        used = -h.delay;
+        h.delay = 0;
+        if (h.kind === 'toxic') carry = Math.max(carry, used);
+      }
+      h.life -= used;
       if (h.life <= 0) { h.active = false; continue; }
       if (h.kind === 'toxic') anyToxic = true; else anyFire = true;
     }
     // 독성: 고정 주기 판정 (활성 장판이 없으면 누적하지 않음 → 장판이 생긴 뒤 첫 판정까지 tick 초)
     if (anyToxic) {
-      this.toxicAcc += dt;
+      this.toxicAcc += this.toxicWas ? dt : carry || dt;
+      this.toxicWas = true;
       while (this.toxicAcc >= TOXIC_TICK) {
         this.toxicAcc -= TOXIC_TICK;
         this.stats.toxicTicks++;
@@ -142,7 +153,7 @@ export class GroundHazards {
           hit.attackId = undefined;
         }
       }
-    } else this.toxicAcc = 0;
+    } else { this.toxicAcc = 0; this.toxicWas = false; }
     if (anyFire) {
       this.fireAcc += dt;
       while (this.fireAcc >= FIRE_TICK) {
@@ -205,6 +216,7 @@ export class GroundHazards {
   clear(): void {
     for (const h of this.list) h.active = false;
     this.toxicAcc = this.fireAcc = 0;
+    this.toxicWas = false;
     this.stats = { toxicTicks: 0, toxicHits: 0, toxicDamage: 0, fireTicks: 0, fireHits: 0, spawned: 0, cancelled: 0, evicted: 0 };
     this.render();
   }

@@ -1190,3 +1190,45 @@ body.touch .event-hud { font-size: 10px; padding: 1px 6px; }
   .nav-item::before { left: 8px; right: 8px; top: auto; bottom: 0; width: auto; height: 3px; }
   .play-foot { bottom: -12px; }
 }
+
+/* ── 4차: 전술 보급품 HUD (PC: 경험치 막대 위 · 터치: 왼쪽 조이스틱 위) */
+.tac-hud { position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; pointer-events: auto; }
+.tac-slot { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--tac, #fff) 60%, transparent); background: rgba(8, 10, 12, 0.72); color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
+.tac-slot kbd { min-width: 18px; height: 18px; line-height: 16px; font-size: 11px; }
+.tac-slot .n { color: var(--tac, #fff); font-weight: 700; letter-spacing: 0.04em; }
+.tac-slot .c, .tc-tac-btn .c { font-variant-numeric: tabular-nums; }
+.tac-slot.empty, .tc-tac-btn.empty { opacity: 0.4; }
+.tac-slot.down { transform: scale(0.94); }
+.tac-shield { font-size: 12px; font-weight: 700; color: #8fb4ff; text-shadow: 0 1px 4px #000; }
+.tc-tac { display: none; }
+body.touch .tac-hud { display: none; }
+body.touch .tc-tac { display: block; }
+.tc-tac-btn { width: 56px; height: 56px; border-color: color-mix(in srgb, var(--tac, #fff) 70%, transparent); font-size: 10px; display: grid; place-content: center; gap: 1px; }
+.tc-tac-btn .n { color: var(--tac, #fff); font-weight: 800; letter-spacing: 0.02em; }
+.tc-tac-btn .c { font-size: 12px; }
+.tc-tac-btn[data-slot='0'] { left: calc(var(--sal) + 14px); bottom: calc(var(--sab) + 60px + var(--stick-r) * 2 + 24px); }
+.tc-tac-btn[data-slot='1'] { left: calc(var(--sal) + 78px); bottom: calc(var(--sab) + 60px + var(--stick-r) * 2 + 24px); }
+.tc-tac.shielded .tc-tac-btn[data-id='shield'] { box-shadow: 0 0 14px rgba(143, 180, 255, 0.8); }
+
+/* ── 4차: 업적 탭 · 전술 보급품 선택 */
+.ach-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ach-card { display: grid; grid-template-columns: 46px minmax(0, 1fr); grid-template-rows: auto auto auto auto; column-gap: 10px; row-gap: 3px; padding: 10px 12px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); border-radius: 4px; opacity: 0.8; }
+.ach-card.got { opacity: 1; border-color: rgba(255, 200, 90, 0.6); background: linear-gradient(135deg, rgba(255, 190, 70, 0.12), rgba(255, 255, 255, 0.02)); }
+.ach-medal { grid-row: span 4; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; font-size: 22px; background: rgba(0, 0, 0, 0.35); border: 2px solid var(--line); filter: grayscale(1); }
+.ach-card.got .ach-medal { filter: none; border-color: #ffc85a; box-shadow: 0 0 14px rgba(255, 190, 70, 0.45); }
+.ach-name { font-weight: 800; letter-spacing: 0.12em; font-size: 13px; }
+.ach-cond { font-size: 12px; color: var(--ink-dim); }
+.ach-prog { height: 5px; background: rgba(255, 255, 255, 0.08); border-radius: 3px; overflow: hidden; }
+.ach-prog i { display: block; height: 100%; background: linear-gradient(90deg, #b5781c, #ffc85a); }
+.ach-meta { font-size: 11px; color: var(--ink-dim); display: flex; gap: 8px; }
+.ach-meta b { color: var(--gold, #ffc85a); }
+.ach-meta em { font-style: normal; }
+.ach-stats { margin-top: 10px; font-size: 12px; color: var(--ink-dim); }
+.tac-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.tac-card { position: relative; display: grid; gap: 3px; padding: 10px 12px; min-height: 64px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); border-left: 3px solid var(--tac); border-radius: 3px; }
+.tac-card.on { background: color-mix(in srgb, var(--tac) 14%, transparent); border-color: var(--tac); }
+.tac-n { font-weight: 800; color: var(--tac); }
+.tac-d { font-size: 11px; color: var(--ink-dim); line-height: 1.35; }
+.tac-m { font-size: 10px; color: var(--ink-dim); }
+.tac-k { position: absolute; top: 8px; right: 8px; font-style: normal; font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 3px; background: var(--tac); color: #111; }
+@media (max-width: 720px) { .ach-list { grid-template-columns: 1fr; } }

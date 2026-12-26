@@ -82,6 +82,7 @@
             <li data-en="&lt;kbd class=&quot;wide&quot;&gt;Left click&lt;/kbd&gt; Fire (hold for auto)"><kbd class="wide">마우스 좌클릭</kbd> 사격 (누르고 있으면 연사)</li>
             <li data-en="&lt;kbd&gt;R&lt;/kbd&gt; Reload · &lt;kbd&gt;F&lt;/kbd&gt; Melee"><kbd>R</kbd> 재장전 · <kbd>F</kbd> 근접 공격</li>
             <li data-en="&lt;kbd&gt;1&lt;/kbd&gt;&lt;kbd&gt;2&lt;/kbd&gt; / Wheel Switch gun"><kbd>1</kbd><kbd>2</kbd> / 휠 총기 교체</li>
+            <li data-en="&lt;kbd&gt;Q&lt;/kbd&gt;&lt;kbd&gt;E&lt;/kbd&gt; Tactical items"><kbd>Q</kbd><kbd>E</kbd> 전술 보급품</li>
             <li class="muted" data-en="&lt;kbd&gt;ESC&lt;/kbd&gt; Pause · &lt;kbd&gt;F3&lt;/kbd&gt; Debug · &lt;kbd&gt;M&lt;/kbd&gt; Sound"><kbd>ESC</kbd> 일시정지 · <kbd>F3</kbd> 디버그 · <kbd>M</kbd> 소리</li>
           </ul>
         </section>
@@ -133,11 +134,12 @@
             <div class="nav-logo"><b>QUARANTINE</b><small data-version></small></div>
             <nav class="nav-list" aria-label="메인 메뉴" data-en-aria="Main menu">
               <button type="button" class="nav-item" data-tab="play" aria-pressed="true"><b data-en="Play">게임 시작</b><small data-en="Choose a zone and deploy">지역을 골라 출격</small></button>
-              <button type="button" class="nav-item" data-tab="contracts" aria-pressed="false"><b data-en="Contracts">출격 계약</b><small data-en="Bonus goal for one run">한 판 특별 목표 · 추가 보상</small></button>
+              <button type="button" class="nav-item" data-tab="contracts" aria-pressed="false"><b data-en="Contracts">출격 계약</b><small data-en="Bonus goal · tactical items">특별 목표 · 전술 보급품</small></button>
               <button type="button" class="nav-item" data-tab="shop" aria-pressed="false"><b data-en="Gear Shop">장비 상점</b><small data-en="Buy gear with credits">크레딧으로 장비 구매</small></button>
               <button type="button" class="nav-item" data-tab="gear" aria-pressed="false"><b data-en="Equipment">장비 관리</b><small data-en="Equip and check defense">착용 · 방어력 확인</small></button>
               <button type="button" class="nav-item" data-tab="crate" aria-pressed="false"><b data-en="Supply Crate">특수 보급 상자</b><small data-en="Epic · Legendary gear">영웅 · 전설 장비</small></button>
               <button type="button" class="nav-item" data-tab="codex" aria-pressed="false"><b data-en="Gear Codex">장비 도감</b><small data-en="Collection · 3D try-on">수집 기록 · 3D 미리보기</small></button>
+              <button type="button" class="nav-item" data-tab="achievements" aria-pressed="false"><b data-en="Achievements">업적</b><small data-en="Boss combat medals">보스 전투 훈장</small></button>
               <button type="button" class="nav-item" data-tab="settings" aria-pressed="false"><b data-en="Settings">설정</b><small data-en="Language · graphics · sound">언어 · 그래픽 · 사운드</small></button>
               <button type="button" class="nav-item" data-tab="howto" aria-pressed="false"><b data-en="How to Play">조작법</b><small data-en="Controls and the infected">조작과 감염체</small></button>
               <button type="button" class="nav-item" data-tab="credits" aria-pressed="false"><b data-en="Credits">크레딧</b><small data-en="Assets and licenses">에셋 · 라이선스</small></button>
@@ -199,6 +201,16 @@
               <h2 class="tab-h"><span data-en="Sortie Contracts">출격 계약</span></h2>
               <p class="ct-intro" id="ct-intro"></p>
               <div class="ct-list" id="ct-list"></div>
+              <h3 class="menu-h" data-en="Tactical items (pick 2)">전술 보급품 (2종 선택)</h3>
+              <p class="ct-intro" id="tac-intro"></p>
+              <div class="tac-pick" id="tac-pick"></div>
+            </div>
+
+            <div class="menu-tab" data-panel="achievements" hidden>
+              <h2 class="tab-h"><span data-en="Achievements">업적</span></h2>
+              <p class="ct-intro" id="ach-intro"></p>
+              <div class="ach-list" id="ach-list"></div>
+              <div class="ach-stats" id="ach-stats"></div>
             </div>
 
             <div class="menu-tab" data-panel="play">
@@ -262,13 +274,14 @@
               <ul class="howto howto-touch">
                 <li data-en="&lt;b class=&quot;tk&quot;&gt;Left&lt;/b&gt; Drag the left side to move"><b class="tk">왼쪽</b> 화면 왼쪽을 끌어 이동</li>
                 <li data-en="&lt;b class=&quot;tk&quot;&gt;Right&lt;/b&gt; Drag to aim · hold to auto-fire"><b class="tk">오른쪽</b> 끌어서 조준 · 밀고 있으면 자동 사격</li>
-                <li data-en="&lt;b class=&quot;tk&quot;&gt;Buttons&lt;/b&gt; Melee · reload · gun 1/2 · pause"><b class="tk">버튼</b> 근접 · 재장전 · 총기 1/2 · 일시정지</li>
+                <li data-en="&lt;b class=&quot;tk&quot;&gt;Buttons&lt;/b&gt; Melee · reload · gun 1/2 · pause · 2 tactical items (above the move stick)"><b class="tk">버튼</b> 근접 · 재장전 · 총기 1/2 · 일시정지 · 전술 보급품 2칸(이동 조이스틱 위)</li>
               </ul>
               <ul class="howto howto-pc">
                 <li data-en="&lt;kbd&gt;W&lt;/kbd&gt;&lt;kbd&gt;A&lt;/kbd&gt;&lt;kbd&gt;S&lt;/kbd&gt;&lt;kbd&gt;D&lt;/kbd&gt; Move (screen-relative)"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 화면 기준 이동</li>
                 <li data-en="&lt;kbd class=&quot;wide&quot;&gt;Mouse&lt;/kbd&gt; Aim (independent of movement)"><kbd class="wide">마우스</kbd> 조준 (이동과 독립)</li>
                 <li data-en="&lt;kbd class=&quot;wide&quot;&gt;Left click&lt;/kbd&gt; Fire · &lt;kbd&gt;R&lt;/kbd&gt; Reload"><kbd class="wide">좌클릭</kbd> 사격 · <kbd>R</kbd> 재장전</li>
                 <li data-en="&lt;kbd&gt;F&lt;/kbd&gt; Melee · &lt;kbd&gt;1&lt;/kbd&gt;&lt;kbd&gt;2&lt;/kbd&gt;/wheel Switch gun"><kbd>F</kbd> 근접 · <kbd>1</kbd><kbd>2</kbd>/휠 총기 교체</li>
+                <li data-en="&lt;kbd&gt;Q&lt;/kbd&gt;&lt;kbd&gt;E&lt;/kbd&gt; Tactical items (thrown toward your aim)"><kbd>Q</kbd><kbd>E</kbd> 전술 보급품 (조준 방향으로 던짐)</li>
                 <li data-en="&lt;kbd&gt;ESC&lt;/kbd&gt; Pause · &lt;kbd&gt;M&lt;/kbd&gt; Sound"><kbd>ESC</kbd> 일시정지 · <kbd>M</kbd> 소리</li>
               </ul>
                 </section>

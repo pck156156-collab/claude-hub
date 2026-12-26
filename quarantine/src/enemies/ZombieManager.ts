@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DIFFICULTIES, DifficultyDef, EnemyKind, NAV_CONFIG, SPAWN_CONFIG, WaveParams, ZOMBIE_TYPES, ZombieStats, waveParams } from '../config/GameConfig';
+import { DIFFICULTIES, DifficultyDef, BossType, EnemyKind, NAV_CONFIG, SPAWN_CONFIG, WaveParams, ZOMBIE_TYPES, ZombieStats, waveParams } from '../config/GameConfig';
 import { BOSS_CONFIG, ELITE_CONFIG, ENEMY_TYPES, SPAWN_EXTRA_DISTANCE, SPAWN_TABLE, bossStats, eliteChance, makeElite, scaleForWave, spawnCap, spawnWeight } from './EnemyData';
 import { ENEMY_BEHAVIORS } from './EnemyBehaviors';
 import { DamageableRegistry } from '../combat/Damageable';
@@ -213,8 +213,8 @@ export class ZombieManager {
   }
 
   /** 종류를 지정해 생성 (위치 지정: 조건 검사 없음 · 테스트 · 디버그) */
-  spawnKind(kind: EnemyKind, x: number, z: number, opts: { elite?: boolean; bossIndex?: number } = {}): Zombie {
-    const stats = kind === 'boss' ? bossStats(opts.bossIndex ?? 1) : this.statsFor(kind, opts.elite);
+  spawnKind(kind: EnemyKind, x: number, z: number, opts: { elite?: boolean; bossIndex?: number; bossType?: BossType } = {}): Zombie {
+    const stats = kind === 'boss' ? bossStats(opts.bossIndex ?? 1, opts.bossType) : this.statsFor(kind, opts.elite);
     return this.spawnAt(x, z, stats);
   }
 

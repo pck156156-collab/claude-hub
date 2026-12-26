@@ -1237,6 +1237,238 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     rec('S27', "휴대폰 메뉴 터치: 가로(낮은 화면)에서도 탭 목록 · 탭 내용이 손가락으로 스크롤되고 맨 아래 '크레딧' 탭까지 눌러 열림 · 세로는 아래쪽 탭이 모두 보임 · 탭 높이 44px 이상", ok, JSON.stringify(out));
   }
 
+  // ══ S28. 4차 보스 3유형: 경고 범위 = 판정 범위 · 피하면 피해 없음 · 한 공격 한 번 · 빈틈(약점) 피해 증가 · 2페이즈 한 번(40%)
+  {
+    const { ctx, p, errs } = await open(b, fileUrl);
+    await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    const r = await p.evaluate(() => {
+      const g = window.__game; const V = g.player.position.constructor;
+      const hits = [];
+      const orig = g.player.receiveAttack.bind(g.player);
+      g.player.receiveAttack = (h) => { const ok = orig(h); if (ok) hits.push({ id: h.attackId, d: h.damage, src: h.sourceId }); return ok; };
+      const step = (n) => { for (let i = 0; i < n; i++) { g.advance(1 / 60, false); g.player.health = 1e9; g.player.maxHealth = 1e9; } };
+      const setup = (type) => {
+        g.goToMenu(); g.startRun(); g.stop(); g.zombies.spawningEnabled = false;
+        g.player.receiveAttack = (h) => { const ok = orig(h); if (ok) hits.push({ id: h.attackId, d: h.damage, src: h.sourceId }); return ok; };
+        const P = g.player.position;
+        const z = g.zombies.spawnKind('boss', P.x, P.z + 6, { bossType: type });
+        step(200); z.state = 'chase'; z.stateTime = 9; z.cdA = z.cdB = z.cdC = 99; z.cdGap = 0;
+        return z;
+      };
+      const put = (z, dist, side = 0) => { const P = g.player.position; const f = new V(Math.sin(z.yaw), 0, Math.cos(z.yaw)); const sd = new V(f.z, 0, -f.x); g.player.teleport(new V(z.position.x + f.x * dist + sd.x * side, 0, z.position.z + f.z * dist + sd.z * side), g.player.yaw ?? 0); };
+      const out = {};
+      // BRUTE 지면 강타: 원 안 → 판정 1회, 경고 반경 = 판정 반경
+      let z = setup('brute');
+      put(z, 2.5); hits.length = 0; z.setSpecial('slam'); step(30);
+      const slamZone = g.telegraphs.drawn.find((d) => d.shape === 'circle');
+      step(120);
+      out.slam = { zoneR: slamZone ? +slamZone.radius.toFixed(2) : -1, hits: hits.length, weakSeen: false };
+      // BRUTE 돌진: 준비 → 방향 고정 뒤 옆으로 비키면 피해 없음 → 빈틈(약점) 피해 1.5배
+      z.cdA = z.cdC = 99; z.state = 'chase'; z.special = ''; put(z, 9); hits.length = 0;
+      z.setSpecial('chargePrep'); z.stepNo = 0; step(2);
+      let lane = g.telegraphs.drawn.find((d) => d.shape === 'lane');
+      step(56); // 고정 구간 안 (1.2초 중 0.97초)
+      put(z, 6, 4.5);
+      let sawRecover = false, weakMul = 0;
+      for (let i = 0; i < 180; i++) { step(1); if (z.special === 'recover' && !sawRecover) { sawRecover = true; z.takeDamage({ damage: 100, point: z.position.clone(), direction: new V(1, 0, 0), sourceId: 'test', attackId: 7001 }); weakMul = z.lastDamageTaken / 100; } }
+      out.charge = { lane: !!lane, laneHalf: lane ? +lane.half.toFixed(2) : 0, hitsDodged: hits.length, sawRecover, weakMul };
+      // 2페이즈: 40% 이하에서 한 번만 · 포효 중 무적 아님
+      z.health = z.maxHealth * 0.41; z.state = 'chase'; z.special = ''; step(5);
+      const before = z.phase;
+      z.health = z.maxHealth * 0.39; step(3);
+      const roarHp = z.health; z.takeDamage({ damage: 50, point: z.position.clone(), direction: new V(1, 0, 0), sourceId: 'test', attackId: 7002 });
+      const roarDmg = roarHp - z.health;
+      step(200); z.health = z.maxHealth * 0.2; step(200);
+      out.phase = { before, after: z.phase, shifts: z.phaseShifts, roarDmg: Math.round(roarDmg), hud: document.getElementById('boss-hud').classList.contains('p2'), alert: document.getElementById('ab-title').textContent };
+      // REAPER 3연속 베기: 정면 가까이 → 공격마다 한 번(서로 다른 ID), 뒤쪽 멀리 → 0
+      z = setup('reaper'); put(z, 1.8); hits.length = 0;
+      z.setSpecial('slash1'); z.stepNo = 0;
+      const sectors = new Set();
+      for (let i = 0; i < 200 && z.special.startsWith('slash'); i++) { step(1); for (const d of g.telegraphs.drawn) if (d.shape === 'sector') sectors.add(d.radius.toFixed(2)); put(z, 1.8); }
+      out.combo = { hits: hits.length, ids: new Set(hits.map((h) => h.id)).size, sectors: [...sectors] };
+      z.state = 'chase'; z.special = ''; z.cdA = 99; put(z, -6); hits.length = 0;
+      z.setSpecial('slash1'); z.stepNo = 0; step(200);
+      out.comboMiss = hits.length;
+      // REAPER 도약: 착지 원 밖으로 나가면 피해 없음, 머물면 1회
+      z.state = 'chase'; z.special = ''; put(z, 10); hits.length = 0;
+      z.setSpecial('leapPrep'); step(50);
+      const lp = { x: z.lockPoint.x, z: z.lockPoint.z };
+      g.player.teleport(new V(lp.x + 5, 0, lp.z), 0); let maxAir = 0;
+      for (let i = 0; i < 90; i++) { step(1); maxAir = Math.max(maxAir, z.airY); }
+      const leapDodge = hits.length;
+      z.state = 'chase'; z.special = ''; step(90); put(z, 9); hits.length = 0;
+      z.setSpecial('leapPrep'); step(50);
+      g.player.teleport(new V(z.lockPoint.x, 0, z.lockPoint.z), 0); step(90);
+      out.leap = { dodge: leapDodge, stay: hits.length, maxAir: +maxAir.toFixed(2) };
+      // PLAGUE: 독 장판 — 경고 중 피해 없음 · 일정 주기 피해 · 밖이면 0 / 투사체: 궤적 표시
+      z = setup('plague'); put(z, 9); hits.length = 0;
+      z.cdC = 0; z.cdB = 99; step(3);
+      const toxicWarn = g.telegraphs.drawn.filter((d) => d.color === 0x6cff3a && d.shape === 'circle' && d.mode === 'warn').length;
+      const hit0 = hits.length; step(240);
+      const poolHits = hits.filter((h) => h.src === 'hazard:toxic').length;
+      out.pools = { toxicWarn, duringWarn: hit0, poolHits, active: g.hazards.activeToxic };
+      g.hazards.clear(); z.state = 'chase'; z.special = ''; z.cdC = 99; put(z, 8); hits.length = 0;
+      z.setSpecial('spitPrep'); step(20);
+      out.spit = { lane: g.telegraphs.drawn.some((d) => d.shape === 'lane' && d.color === 0x6cff3a), splash: g.telegraphs.drawn.some((d) => d.shape === 'circle' && d.color === 0x6cff3a) };
+      step(120);
+      out.spit.fired = g.enemyShots.stats.bossFired;
+      g.player.receiveAttack = orig;
+      return out;
+    });
+    const ok = r.slam.zoneR === 5 && r.slam.hits === 1 &&
+      r.charge.lane && r.charge.hitsDodged === 0 && r.charge.sawRecover && Math.abs(r.charge.weakMul - 1.5) < 0.01 &&
+      r.phase.before === 1 && r.phase.after === 2 && r.phase.shifts === 1 && r.phase.roarDmg === 50 && r.phase.hud && r.phase.alert === 'PHASE 2' &&
+      r.combo.hits === 3 && r.combo.ids === 3 && r.combo.sectors.length >= 2 && r.comboMiss === 0 &&
+      r.leap.dodge === 0 && r.leap.stay === 1 && r.leap.maxAir > 1.5 &&
+      r.pools.toxicWarn >= 2 && r.pools.duringWarn === 0 && r.pools.poolHits >= 3 &&
+      r.spit.lane && r.spit.splash && r.spit.fired >= 1 && errs.length === 0;
+    rec('S28', '4차 보스 3유형: BRUTE 강타(경고 반경 = 판정 반경 · 1회) · 돌진(방향 고정 뒤 비키면 0 · 빈틈 피해 1.5배) · 2페이즈(40% · 1회 · 포효 중 무적 아님 · HUD · PHASE 2 경고) · REAPER 3연속 베기(3회 · ID 별개 · 뒤쪽 0) · 도약(원 밖 0 · 머물면 1) · PLAGUE 장판(경고 중 0 · 주기 피해) · 독 투사체(궤적 · 착탄 표시)',
+      ok, `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
+  // ══ S29. 전술 보급품 5종: 슬롯 2칸 · 수량 · 키(Q/E) · EMP(일반 마비 · 보스 감속만) · 메디킷(30% · 초과 없음 · 가득/사망 시 불가) ·
+  //        보호막(5초 -30% · 중복 불가 · HUD 시간) · 유인 장치(일반 좀비만) · 소이탄(화염 지대 지속 피해) · 처치 · 웨이브 획득 · 터치 버튼 위치
+  {
+    const { ctx, p, errs } = await open(b, fileUrl);
+    await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    const r = await p.evaluate(async () => {
+      const g = window.__game; const V = g.player.position.constructor;
+      const step = (n) => { for (let i = 0; i < n; i++) g.advance(1 / 60, false); };
+      const start = (a, b2) => { g.goToMenu(); g.profile.setTactical([a, b2]); g.startRun(); g.stop(); g.zombies.spawningEnabled = false; };
+      const out = {};
+      // EMP + 메디킷
+      start('emp', 'medkit');
+      const P = g.player.position;
+      out.start = { slots: [...g.tactical.kit.slots], emp: g.tactical.kit.counts.emp, medkit: g.tactical.kit.counts.medkit, shield: g.tactical.kit.counts.shield };
+      const w = g.zombies.spawnKind('walker', P.x, P.z + 6); const boss = g.zombies.spawnKind('boss', P.x + 1.5, P.z + 7.5, { bossType: 'brute' });
+      step(200); w.state = 'chase'; w.stateTime = 9;
+      g.player.bodyAimYaw = 0; g.player.aimDistance = 6;
+      g.player.health = g.player.maxHealth; const full = g.tactical.use(1, g.player);
+      const keyQ = () => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ', key: 'q', bubbles: true }));
+      g.state = 'playing'; keyQ(); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyQ', key: 'q', bubbles: true })); g.stop();
+      step(30);
+      out.emp = { walkerState: w.state, walkerStun: +w.stunTime.toFixed(1), bossState: boss.state, bossSlow: +boss.slowMul.toFixed(2), bossSlowT: boss.slowT > 0, left: g.tactical.kit.counts.emp };
+      g.player.health = g.player.maxHealth * 0.5; const hp0 = g.player.health;
+      const med = g.tactical.use(1, g.player);
+      out.medkit = { full: full.ok === false && full.reason === 'full', ok: med.ok, healed: Math.round(g.player.health - hp0), expect: Math.round(g.player.maxHealth * 0.3), empty: g.tactical.use(1, g.player).reason };
+      g.player.health = g.player.maxHealth * 0.95; g.tactical.kit.add('medkit'); g.tactical.use(1, g.player);
+      out.medkit.noOver = g.player.health <= g.player.maxHealth;
+      // 보호막 · 소이탄
+      start('shield', 'incendiary');
+      const P2 = g.player.position;
+      const sh = g.tactical.use(0, g.player); g.tactical.kit.add('shield'); const sh2 = g.tactical.use(0, g.player);
+      g.state = 'playing'; g.renderFrame(0, 1); g.stop();
+      const hud = document.querySelector('.tac-shield').textContent;
+      const hp1 = g.player.health; g.player.invulnerable = 0;
+      g.player.receiveAttack({ damage: 20, point: P2.clone(), direction: new V(1, 0, 0), sourceId: 'test', special: false });
+      const shieldDmg = +(hp1 - g.player.health).toFixed(2);
+      step(320);
+      const hp2 = g.player.health; g.player.invulnerable = 0;
+      g.player.receiveAttack({ damage: 20, point: P2.clone(), direction: new V(1, 0, 0), sourceId: 'test', special: false });
+      const noShieldDmg = +(hp2 - g.player.health).toFixed(2);
+      out.shield = { ok: sh.ok, again: sh2.reason, hud, ratio: +(shieldDmg / noShieldDmg).toFixed(2), timeAfter: g.player.shieldTime };
+      const w2 = g.zombies.spawnKind('walker', P2.x, P2.z + 7); step(150); w2.state = 'chase';
+      w2.state = 'hit'; w2.stunTime = 9; w2.stateTime = 0; // 제자리에 묶어 둠 (화염 지대 판정만 확인)
+      g.player.bodyAimYaw = Math.atan2(w2.position.x - P2.x, w2.position.z - P2.z); g.player.aimDistance = Math.hypot(w2.position.x - P2.x, w2.position.z - P2.z);
+      const hpW = w2.health; g.tactical.use(1, g.player);
+      for (let i = 0; i < 150; i++) { g.advance(1 / 60, false); g.player.bodyAimYaw = 0; }
+      out.fire = { fires: g.tactical.stats.fires, active: g.hazards.activeFire >= 0, burned: Math.round(hpW - w2.health), fireHits: g.hazards.stats.fireHits };
+      // 유인 장치: 일반 좀비는 장치 쪽으로 · 보스는 무시
+      start('decoy', 'emp');
+      const P3 = g.player.position;
+      const w3 = g.zombies.spawnKind('walker', P3.x + 6, P3.z); const b3 = g.zombies.spawnKind('boss', P3.x - 8, P3.z + 4, { bossType: 'brute' });
+      step(200); w3.state = 'chase'; w3.stateTime = 9;
+      g.player.bodyAimYaw = 0; g.player.aimDistance = 8;
+      g.tactical.use(0, g.player); step(60);
+      const dx = g.tactical.decoy.x, dz = g.tactical.decoy.z;
+      const d0 = Math.hypot(w3.position.x - dx, w3.position.z - dz); step(120);
+      out.decoy = { active: g.tactical.decoy.active, closer: Math.hypot(w3.position.x - dx, w3.position.z - dz) < d0 - 1, wLure: w3.lureT > 0, bossLure: b3.lureT };
+      // 획득: 웨이브 완료 · 엘리트 처치 (고른 2종에만)
+      g.tactical.kit.counts.decoy = 0; g.tactical.kit.counts.emp = 0;
+      g.state = 'playing'; g.waves.time = 60.2; step(2); g.stop();
+      out.gain = { afterWave: g.tactical.kit.counts.decoy + g.tactical.kit.counts.emp, other: g.tactical.kit.counts.medkit + g.tactical.kit.counts.shield + g.tactical.kit.counts.incendiary };
+      return out;
+    });
+    // 터치: 버튼 위치가 기존 조작 버튼과 겹치지 않음
+    const t = await open(b, fileUrl, { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+    await t.p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    const tr = await t.p.evaluate(() => {
+      const g = window.__game; document.body.classList.add('touch'); g.touch.setEnabled(true); g.startRun(); g.touch.setVisible(true); g.renderFrame(0, 1);
+      const rect = (el) => el.getBoundingClientRect();
+      const tac = [...document.querySelectorAll('.tc-tac-btn')].map(rect);
+      const others = [...document.querySelectorAll('.tc-btn:not(.tc-tac-btn)')].filter((e) => e.offsetParent).map(rect);
+      const hit = (a, c) => a.left < c.right && c.left < a.right && a.top < c.bottom && c.top < a.bottom;
+      return { n: tac.length, visible: tac.every((a) => a.width >= 44 && a.top >= 0 && a.bottom <= innerHeight), overlap: tac.some((a) => others.some((c) => hit(a, c))) };
+    });
+    await t.ctx.close();
+    const ok = r.start.slots.join() === 'emp,medkit' && r.start.emp === 1 && r.start.medkit === 1 && r.start.shield === 0 &&
+      r.emp.walkerState === 'hit' && r.emp.walkerStun >= 2 && r.emp.bossState !== 'hit' && r.emp.bossSlow < 1 && r.emp.bossSlowT && r.emp.left === 0 &&
+      r.medkit.full && r.medkit.ok && r.medkit.healed === r.medkit.expect && r.medkit.empty === 'empty' && r.medkit.noOver &&
+      r.shield.ok && r.shield.again === 'active' && /\d/.test(r.shield.hud) && Math.abs(r.shield.ratio - 0.7) < 0.02 && r.shield.timeAfter === 0 &&
+      r.fire.fires === 1 && r.fire.burned > 0 && r.fire.fireHits > 0 &&
+      r.decoy.closer && r.decoy.bossLure === 0 &&
+      r.gain.afterWave === 1 && r.gain.other === 0 &&
+      tr.n === 2 && tr.visible && !tr.overlap && errs.length === 0 && t.errs.length === 0;
+    rec('S29', '전술 보급품: 슬롯 2칸 · 시작 수량 · Q 키 · EMP(일반 마비 · 보스 감속만) · 메디킷(30% · 초과 없음 · 가득 시 불가 · 수량 0 불가) · 보호막(-30% · 중복 불가 · HUD 시간 · 5초 뒤 종료) · 소이탄(지속 피해) · 유인 장치(보스 제외) · 웨이브 완료 획득(고른 종류만) · 터치 버튼 겹침 없음',
+      ok, `${JSON.stringify(r)} · 터치 ${JSON.stringify(tr)} · 오류 ${errs.length + t.errs.length}`);
+    allErrors.push(...errs, ...t.errs);
+    await ctx.close();
+  }
+
+  // ══ S30. 업적 · 저장 v4: v3 저장으로 시작(크레딧 · 장비 · 조각 유지) → 실제 보스 처치 사건으로 업적 달성 · 크레딧 1회 · 새로고침 유지 · 업적 탭 훈장 표시 · 전술 선택 저장
+  {
+    const v3 = { v: 3, credits: 4321, owned: ['jacket_riot'], equipped: { body: 'jacket_riot' }, fragments: 6, collected: ['jacket_riot'], stats: { bosses: 3, plays: 5 } };
+    const init = `try { if (!sessionStorage.getItem('__s30')) { localStorage.setItem('quarantine.profile.v1', ${JSON.stringify(JSON.stringify(v3))}); sessionStorage.setItem('__s30', '1'); } } catch (e) {}`;
+    const { ctx, p, errs } = await open(b, fileUrl, {}, init);
+    await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    const r = await p.evaluate(() => {
+      const g = window.__game; const V = g.player.position.constructor;
+      const d0 = { v: g.profile.data.v, credits: g.profile.credits, frag: g.profile.fragments, owned: g.profile.owns('jacket_riot'), eq: g.profile.equippedIn('body') };
+      g.startRun(); g.stop(); g.zombies.spawningEnabled = false;
+      g.player.receiveAttack = () => false;
+      const P = g.player.position;
+      // 실제 등장 경로(BossDirector)로 보스 → 피해 없이 빠르게 처치 (2페이즈 거쳐서)
+      g.state = 'playing'; g.waves.time = 4 * 60 + 0.2; let boss = null;
+      for (let i = 0; i < 900 && !(boss && boss.canBeHit()); i++) { g.advance(1 / 60, false); boss = g.zombies.boss; }
+      g.stop();
+      const hit = (dmg, id) => { boss.takeDamage({ damage: dmg, point: boss.position.clone(), direction: new V(1, 0, 0), sourceId: 'ar12', attackId: id }); g.zombies.notifyDamaged(boss); };
+      hit(boss.maxHealth * 0.65, 91001); for (let i = 0; i < 300 && boss.phase < 2; i++) g.advance(1 / 60, false);
+      const p2 = boss.phase;
+      hit(1e9, 91002); for (let i = 0; i < 10; i++) g.advance(1 / 60, false);
+      const d1 = { credits: g.profile.credits, ach: Object.keys(g.profile.data.achievements).sort(), kills: g.profile.data.bossRecord.kills, p2, runAch: [...g.runAchievements] };
+      // 같은 처치 다시 처리해도 중복 없음
+      g.zombies.notifyDamaged(boss);
+      d1.creditsAgain = g.profile.credits;
+      g.profile.setTactical(['shield', 'decoy']);
+      return { d0, d1 };
+    });
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.waitForFunction(() => window.__game, null, { timeout: 120000 });
+    await p.waitForTimeout(300);
+    await p.evaluate(() => { const t = document.getElementById('title-view'); if (t && !t.hidden) t.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); });
+    await p.click('.nav-item[data-tab="achievements"]');
+    const ui = await p.evaluate(() => ({
+      v: window.__game.profile.data.v, credits: window.__game.profile.credits, ach: Object.keys(window.__game.profile.data.achievements).length,
+      got: document.querySelectorAll('.ach-card.got').length, cards: document.querySelectorAll('.ach-card').length,
+      medal: document.querySelector('.ach-card.got .ach-medal')?.textContent, tac: [...window.__game.profile.data.tactical], frag: window.__game.profile.fragments,
+      tabVisible: !document.querySelector('.menu-tab[data-panel="achievements"]').hidden,
+    }));
+    await p.click('.nav-item[data-tab="contracts"]');
+    const pick = await p.evaluate(() => [...document.querySelectorAll('.tac-card.on')].map((e) => e.dataset.id));
+    const gained = r.d1.credits - r.d0.credits;
+    const ok = r.d0.v === 4 && r.d0.credits === 4321 && r.d0.frag === 6 && r.d0.owned && r.d0.eq === 'jacket_riot' &&
+      r.d1.p2 === 2 && r.d1.kills === 1 && r.d1.ach.join() === ['first_blood', 'phase_breaker', 'speed_killer', 'untouchable'].sort().join() && gained >= 1500 + 2500 + 4000 + 5000 &&
+      r.d1.creditsAgain === r.d1.credits && r.d1.runAch.length === 4 &&
+      ui.v === 4 && ui.credits === r.d1.credits && ui.ach === 4 && ui.got === 4 && ui.cards === 6 && ui.medal && ui.medal !== '🔒' && ui.tac.join() === 'shield,decoy' && ui.frag >= 6 && ui.tabVisible &&
+      pick.sort().join() === 'decoy,shield' && errs.length === 0;
+    rec('S30', '업적 · 저장 v4: v3 저장 그대로 읽기(크레딧 · 장비 · 조각 유지) · 실제 보스 처치로 FIRST BLOOD · UNTOUCHABLE · SPEED KILLER · PHASE BREAKER 달성 · 보상 1회 · 새로고침 유지 · 업적 탭 훈장 4/6 · 전술 선택 저장',
+      ok, `${JSON.stringify(r)} · 화면 ${JSON.stringify(ui)} · 선택 ${pick} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
   rec('E0', '콘솔 오류 없음 (정상 흐름)', allErrors.length === 0, allErrors.slice(0, 5).join(' | ') || '없음');
   await b.close();
   const failed = results.filter((r) => !r.pass).length;

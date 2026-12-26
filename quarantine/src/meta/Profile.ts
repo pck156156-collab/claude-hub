@@ -12,14 +12,19 @@
  *   v1 저장은 지우지 않고 그대로 읽어 새 항목만 기본값으로 채운다 (같은 키, 크레딧 · 장비 · 천장 유지).
  * - 3차(v3): 장비 도감 수집 기록(collected) · 탈출 성공 횟수 · 위험 보너스 누적. v2 이하 저장은 그대로 읽고,
  *   이미 보유한 장비는 수집 완료로 인정한다 (collected = 이전 collected ∪ owned).
+ * - 4차(v4): 보스 전투 기록(bossRecord) · 업적 달성/보상 지급 기록(achievements) · 처치 기록 키(bossLog) ·
+ *   전술 보급품 슬롯 선택(tactical). v3 이하 저장은 그대로 읽고 새 항목만 기본값 (크레딧 · 장비 · 조각 · 도감 유지).
+ *   기존 누적 보스 처치 수(stats.bosses)는 판 정산 통계라 업적 판정에 쓰지 않는다 (4차부터 실제 처치 사건으로만 집계)
  * - 로컬 저장 게임이므로 기기 안 데이터 조작을 완전히 막을 수는 없다.
  */
 import { CRATE, CrateRoll, ITEM_BY_ID, RARITY, RunReward, RunSummary, SLOTS, STARTER_IDS, SlotId, computeReward, gearAbilities, rollCrate, totalDefense, type GearAbilities } from './Equipment';
 import { CONTRACT_BY_ID } from './Contracts';
 import { riskPayout, type RiskPayout } from './Extraction';
+import { ACHIEVEMENTS, ACHIEVEMENT_BY_ID, addKill, freshBossStats, type AchievementId, type BossKillRecord, type BossRecordStats } from './Achievements';
+import { normalizeLoadout, type TacticalId } from './Tactical';
 
 export const PROFILE_KEY = 'quarantine.profile.v1';
-export const VERSION = 3;
+export const VERSION = 4;
 /** 다른 탭과 거래를 차례로 처리하는 잠금 이름 */
 const PROFILE_LOCK = 'quarantine.profile';
 /** 정산한 판 id 를 최근 몇 개까지 기억할지 */
@@ -46,7 +51,18 @@ export interface ProfileData {
   bossKeys: string[];
   /** 장비 도감: 한 번이라도 얻은 장비 (착용 해제 · 보관과 무관하게 영구 기록) */
   collected: string[];
+  /** 4차: 보스 전투 누적 기록 */
+  bossRecord: BossRecordStats;
+  /** 4차: 업적 — 달성 시각(ms) · 보상 지급 여부 */
+  achievements: Partial<Record<AchievementId, { at: number; claimed: boolean }>>;
+  /** 4차: 기록한 보스 처치 ("판id#보스id") — 같은 처치를 두 번 세지 않음 */
+  bossLog: string[];
+  /** 4차: 전술 보급품 슬롯 2칸에 넣을 종류 */
+  tactical: [TacticalId, TacticalId];
 }
+
+/** 보스 처치 기록 결과: 이번에 새로 달성한 업적 · 지급한 크레딧 */
+export interface BossKillResult { unlocked: AchievementId[]; credits: number }
 
 export interface ProfileStats {
   totalEarned: number; bestWave: number; plays: number; crates: number;
@@ -84,6 +100,7 @@ function fresh(bestWave = 0): ProfileData {
     v: VERSION, credits: 0, owned: [...STARTER_IDS], equipped, pity: 0,
     stats: { totalEarned: 0, bestWave, plays: 0, crates: 0, totalKills: 0, bosses: 0, bestTime: 0, contractsDone: 0, fragmentsEarned: 0, fragmentCrates: 0, extractions: 0, riskEarned: 0 },
     settled: [], fragments: 0, contract: null, contracts: {}, bossKeys: [], collected: [...STARTER_IDS],
+    bossRecord: freshBossStats(), achievements: {}, bossLog: [], tactical: normalizeLoadout(null),
   };
 }
 
@@ -125,7 +142,35 @@ export function normalize(raw: unknown, bestWave = 0): ProfileData {
     bossKeys: Array.isArray(r.bossKeys) ? r.bossKeys.filter((x) => typeof x === 'string').slice(-BOSS_KEEP) : [],
     // v3: 도감 기록. 이전 저장에는 없으므로 보유 장비를 수집 완료로 인정 (기록이 있어도 보유 장비는 항상 포함)
     collected: Array.from(new Set([...(Array.isArray(r.collected) ? r.collected : []), ...owned])).filter((id) => typeof id === 'string' && !!ITEM_BY_ID[id]),
+    // v4 항목 (v3 이하 저장에는 없음 → 기본값)
+    bossRecord: normalizeBossRecord(r.bossRecord),
+    achievements: normalizeAchievements(r.achievements),
+    bossLog: Array.isArray(r.bossLog) ? r.bossLog.filter((x) => typeof x === 'string').slice(-BOSS_KEEP) : [],
+    tactical: normalizeLoadout(r.tactical),
   };
+}
+
+function normalizeBossRecord(v: unknown): BossRecordStats {
+  const b = freshBossStats();
+  if (!v || typeof v !== 'object') return b;
+  const r = v as Partial<BossRecordStats>;
+  const bt = (r.byType ?? {}) as Partial<BossRecordStats['byType']>;
+  return {
+    kills: int(r.kills), phase2Kills: int(r.phase2Kills), noHitKills: int(r.noHitKills), hardcoreKills: int(r.hardcoreKills),
+    fastest: typeof r.fastest === 'number' && Number.isFinite(r.fastest) && r.fastest > 0 ? r.fastest : 0,
+    byType: { brute: int(bt.brute), reaper: int(bt.reaper), plague: int(bt.plague) },
+  };
+}
+
+function normalizeAchievements(v: unknown): ProfileData['achievements'] {
+  const out: ProfileData['achievements'] = {};
+  if (!v || typeof v !== 'object') return out;
+  for (const [k, e] of Object.entries(v as Record<string, unknown>)) {
+    if (!ACHIEVEMENT_BY_ID[k as AchievementId] || !e || typeof e !== 'object') continue;
+    const x = e as { at?: unknown; claimed?: unknown };
+    out[k as AchievementId] = { at: int(x.at), claimed: x.claimed === true };
+  }
+  return out;
 }
 
 export class Profile {
@@ -235,6 +280,39 @@ export class Profile {
       return n;
     });
     return typeof r === 'number' ? r : -1;
+  }
+
+  /**
+   * 보스 처치 기록 + 업적 판정 + 업적 보상(크레딧)을 한 번에 저장.
+   * 같은 처치(판id#보스id)는 한 번만 센다. 업적 보상은 업적마다 한 번 (claimed).
+   * 저장 실패 시 null (기록 · 보상 모두 반영 안 됨 → 다시 시도 가능)
+   */
+  recordBossKill(runId: string, bossId: number, rec: BossKillRecord, now = Date.now()): BossKillResult | null {
+    const key = `${runId}#${bossId}`;
+    if (!runId) return { unlocked: [], credits: 0 };
+    const r = this.commit<BossKillResult | false | 0>((d) => {
+      if (d.bossLog.includes(key)) return { unlocked: [], credits: 0 };
+      addKill(d.bossRecord, rec);
+      d.bossLog = [...d.bossLog, key].slice(-BOSS_KEEP);
+      const unlocked: AchievementId[] = [];
+      let credits = 0;
+      for (const a of ACHIEVEMENTS) {
+        if (d.achievements[a.id]) continue;
+        if (!a.check(rec, d.bossRecord)) continue;
+        // 보상: 지금은 크레딧만 (외형 보상은 reward.kind 로 확장)
+        if (a.reward.kind === 'credits') { d.credits += a.reward.amount; d.stats.totalEarned += a.reward.amount; credits += a.reward.amount; }
+        d.achievements[a.id] = { at: now, claimed: true };
+        unlocked.push(a.id);
+      }
+      return { unlocked, credits };
+    });
+    return r && typeof r === 'object' ? r : null;
+  }
+
+  /** 전술 보급품 슬롯 선택 (서로 다른 2종) */
+  setTactical(loadout: [TacticalId, TacticalId]): boolean {
+    const n = normalizeLoadout(loadout);
+    return this.commit((d) => { d.tactical = n; return true; });
   }
 
   /** 착용 (같은 슬롯의 이전 장비는 보관함으로) */

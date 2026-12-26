@@ -1,0 +1,141 @@
+/**
+ * 4차: 전술 보급품 (판 안에서만 쓰는 소모품). 영구 장비 · 가방 능력과 별개.
+ * - 출격 전에 5종 중 2종을 골라 슬롯 2칸에 넣는다 (Profile.tactical 에 저장)
+ * - 판 시작 때 각 슬롯 startCount 개, 판 중 획득은 고른 2종에만 (일반 처치 낮은 확률 · 엘리트 추가 확률 · 웨이브 완료 · 보급품 이벤트)
+ * - 판이 끝나면 남은 수량은 사라진다 (저장하지 않음). 장비 보급 상자(가챠)에서는 나오지 않는다
+ * 확률 · 수량 · 효과 수치는 모두 이 파일의 데이터로 조정한다.
+ */
+export type TacticalId = 'emp' | 'medkit' | 'shield' | 'decoy' | 'incendiary';
+export const TACTICAL_IDS: TacticalId[] = ['emp', 'medkit', 'shield', 'decoy', 'incendiary'];
+
+export interface TacticalDef {
+  id: TacticalId;
+  name: string; nameEn: string;
+  short: string; shortEn: string;
+  desc: string; descEn: string;
+  /** 한 판에 들고 있을 수 있는 최대 수량 */
+  max: number;
+  /** 던지는 물건이면 최대 거리 (조준 방향, 장애물 앞에서 멈춤) */
+  range?: number;
+  /** 효과 반경 */
+  radius?: number;
+  /** 지속 시간 (보호막 · 유인 장치 · 화염) */
+  time?: number;
+  /** EMP: 일반 · 특수 좀비 마비 시간 / 보스 감속 배율 · 시간 */
+  stun?: number; bossSlow?: number; bossSlowTime?: number;
+  /** 메디킷: 최대 체력 대비 회복 비율 */
+  heal?: number;
+  /** 보호막: 받는 피해 감소율 */
+  reduction?: number;
+  /** 화염: 초당 피해 */
+  dps?: number;
+  color: string;
+}
+
+export const TACTICAL: Record<TacticalId, TacticalDef> = {
+  emp: {
+    id: 'emp', name: 'EMP 수류탄', nameEn: 'EMP Grenade', short: 'EMP', shortEn: 'EMP',
+    desc: '조준 방향으로 던짐. 범위 안 일반 · 특수 좀비 2.5초 마비, 보스는 1.2초 감속만', descEn: 'Thrown where you aim. Stuns infected in range for 2.5s; bosses are only slowed for 1.2s',
+    max: 3, range: 11, radius: 5, stun: 2.5, bossSlow: 0.55, bossSlowTime: 1.2, color: '#6cc8ff',
+  },
+  medkit: {
+    id: 'medkit', name: '메디킷', nameEn: 'Medkit', short: '회복', shortEn: 'HEAL',
+    desc: '최대 체력의 30% 즉시 회복 (최대 체력 초과 없음 · 체력이 가득하면 쓰지 않음)', descEn: 'Instantly heals 30% of max health (no overheal; not used at full health)',
+    max: 2, heal: 0.3, color: '#6dff8e',
+  },
+  shield: {
+    id: 'shield', name: '보호막 생성기', nameEn: 'Shield Generator', short: '보호막', shortEn: 'SHIELD',
+    desc: '5초 동안 받는 피해 30% 감소 (지속 중에는 다시 쓸 수 없음)', descEn: '−30% damage taken for 5s (cannot stack while active)',
+    max: 2, time: 5, reduction: 0.3, color: '#8fb4ff',
+  },
+  decoy: {
+    id: 'decoy', name: '유인 장치', nameEn: 'Decoy Beacon', short: '유인', shortEn: 'DECOY',
+    desc: '조준 방향에 설치. 6초 동안 주변 일반 좀비를 끌어당김 (보스는 무시)', descEn: 'Placed where you aim. Lures nearby infected for 6s (bosses ignore it)',
+    max: 2, range: 9, radius: 11, time: 6, color: '#ffd166',
+  },
+  incendiary: {
+    id: 'incendiary', name: '소이탄', nameEn: 'Incendiary Grenade', short: '소이탄', shortEn: 'FIRE',
+    desc: '조준 방향으로 던짐. 5초 동안 화염 지대 (안의 적에게 지속 피해)', descEn: 'Thrown where you aim. 5s fire zone that burns enemies inside',
+    max: 3, range: 11, radius: 3.2, time: 5, dps: 34, color: '#ff8a3a',
+  },
+};
+
+/** 획득 규칙 (확률 · 수량) */
+export const TACTICAL_DROP = {
+  /** 판 시작 때 각 슬롯 수량 */
+  startCount: 1,
+  /** 일반 처치 시 획득 확률 (고른 2종 중 하나) */
+  killChance: 0.012,
+  /** 엘리트 처치 추가 확률 */
+  eliteChance: 0.3,
+  /** 웨이브 완료(다음 웨이브 시작) 때 고른 2종 중 하나 +1 */
+  waveReward: 1,
+  /** 특수 이벤트 보급품 상자를 주웠을 때 +1 */
+  supplyReward: 1,
+};
+
+export const DEFAULT_TACTICAL: [TacticalId, TacticalId] = ['medkit', 'emp'];
+
+export function isTacticalId(v: unknown): v is TacticalId {
+  return typeof v === 'string' && (TACTICAL_IDS as string[]).includes(v);
+}
+
+/** 저장 값 정리: 서로 다른 2종 (잘못된 값은 기본값으로) */
+export function normalizeLoadout(v: unknown): [TacticalId, TacticalId] {
+  const a = Array.isArray(v) ? v.filter(isTacticalId) : [];
+  const out: TacticalId[] = [];
+  for (const id of [...a, ...DEFAULT_TACTICAL, ...TACTICAL_IDS]) if (!out.includes(id)) out.push(id);
+  return [out[0], out[1]];
+}
+
+export type UseResult = { ok: true } | { ok: false; reason: 'empty' | 'dead' | 'full' | 'active' | 'state' };
+
+/**
+ * 판 하나의 전술 보급품 보유 상태 (저장 안 함). 효과 적용은 Game 이 한다 (사용 가능 여부 · 수량만 여기서).
+ */
+export class TacticalKit {
+  slots: [TacticalId, TacticalId] = [...DEFAULT_TACTICAL];
+  readonly counts: Record<TacticalId, number> = { emp: 0, medkit: 0, shield: 0, decoy: 0, incendiary: 0 };
+  /** 통계 (테스트 · 업적 확장) */
+  used = 0;
+  gained = 0;
+
+  reset(loadout: [TacticalId, TacticalId]): void {
+    this.slots = [loadout[0], loadout[1]];
+    for (const id of TACTICAL_IDS) this.counts[id] = 0;
+    for (const id of this.slots) this.counts[id] = Math.min(TACTICAL[id].max, TACTICAL_DROP.startCount);
+    this.used = this.gained = 0;
+  }
+
+  /** 슬롯 종류에 n 개 추가 (최대 수량까지). 실제로 늘어난 수 */
+  add(id: TacticalId, n = 1): number {
+    if (!this.slots.includes(id)) return 0;
+    const before = this.counts[id];
+    this.counts[id] = Math.min(TACTICAL[id].max, before + n);
+    const got = this.counts[id] - before;
+    this.gained += got;
+    return got;
+  }
+
+  /** 고른 2종 중 덜 찬 쪽에 하나 (둘 다 가득이면 0) */
+  addRandom(rng: () => number = Math.random): TacticalId | null {
+    const open = this.slots.filter((id) => this.counts[id] < TACTICAL[id].max);
+    if (!open.length) return null;
+    const id = open[Math.floor(rng() * open.length) % open.length];
+    return this.add(id) > 0 ? id : null;
+  }
+
+  /** 사용 가능 확인 (수량 · 상태). 확인이 끝나면 consume 으로 하나 소모 */
+  check(id: TacticalId, s: { dead: boolean; health: number; maxHealth: number; shieldTime: number }): UseResult {
+    if (s.dead) return { ok: false, reason: 'dead' };
+    if (this.counts[id] <= 0) return { ok: false, reason: 'empty' };
+    if (id === 'medkit' && s.health >= s.maxHealth) return { ok: false, reason: 'full' };
+    if (id === 'shield' && s.shieldTime > 0) return { ok: false, reason: 'active' };
+    return { ok: true };
+  }
+
+  consume(id: TacticalId): void {
+    this.counts[id] = Math.max(0, this.counts[id] - 1);
+    this.used++;
+  }
+}
