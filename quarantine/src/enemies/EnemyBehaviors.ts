@@ -320,8 +320,11 @@ const extraTmp: DangerZone[] = Array.from({ length: 6 }, () => emptyZone());
  * 보스가 한 번에 여러 범위를 보여 줄 때 (PLAGUE 투사체: 줄마다 착탄 범위 원 + 2페이즈 부채꼴의 양옆 줄).
  * 판정도 같은 값: 착탄 범위 = splashRadius, 줄 = 투사체 반경 + 플레이어 반경
  */
-export function bossExtraZones(z: Zombie, ctx: ZombieContext): DangerZone[] {
-  const out: DangerZone[] = [];
+const extraOut: DangerZone[] = [];
+export function bossExtraZones(z: Zombie, ctx: ZombieContext): readonly DangerZone[] {
+  // 매 프레임 새 배열을 만들지 않음 (미리 만든 범위 객체를 다시 씀)
+  const out = extraOut;
+  out.length = 0;
   if (!z.alive || z.stats.kind !== 'boss' || z.state !== ZombieState.Special || z.special !== 'spitPrep' || z.hitDone) return out;
   const pl = bp(z).plague!;
   const n = spitCount(z);

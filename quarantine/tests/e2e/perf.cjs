@@ -10,6 +10,8 @@ const SCENARIOS = {
   horde60: 'spawnRing(60, false);',
   hordeBossLmg: 'spawnRing(50, true); fire("titan");',
   shotgun40: 'spawnRing(40, false); fire("bulldog");',
+  // 4차: 보스전 (PLAGUE + 독 장판 4 · 화염 지대 1 · 경고 표시) — 이전 빌드에서는 같은 자리에 기존 보스만
+  bossHazards: 'spawnRing(30, false); { const bz = g.zombies.spawnKind("boss", 0, 14, { bossType: "plague" }); bz.health = 1e7; if (g.hazards) { for (let i = 0; i < 4; i++) g.hazards.spawnToxic(bz.id, Math.sin(i * 1.6) * 7, 4 + Math.cos(i * 1.6) * 7, 3, 0, 60, 1, 6); g.hazards.spawnFire(3, 8, 3.2, 60, 1); } }',
   orbsEvent: 'g.zombies.spawningEnabled = false; for (let i = 0; i < 220; i++) g.orbs.spawn(Math.sin(i) * (6 + i % 14), 4 + Math.cos(i) * (6 + i % 14), 3); g.env.trigger(0); g.env.trigger(1);',
 };
 
@@ -19,8 +21,9 @@ async function measure(ctxOpts, label, quality) {
   const p = await ctx.newPage();
   await p.goto(url, { waitUntil: 'domcontentloaded' });
   await p.waitForFunction(() => window.__game, null, { timeout: 120000 });
-  const touch = await p.evaluate(() => window.__game.touchMode);
-  if (touch) await p.locator('#btn-start').tap(); else await p.click('#btn-start');
+  // 타이틀 · 메인 메뉴를 거치지 않고 바로 판 시작 (메뉴 화면 구성과 무관하게 측정)
+  await p.waitForFunction(() => window.__game.model?.skinned !== false, null, { timeout: 120000 }).catch(() => {});
+  await p.evaluate(() => window.__game.startRun());
   const gpuName = await p.evaluate(() => window.__game.gpuName);
   const out = [];
   for (const [name, setup] of Object.entries(SCENARIOS)) {
