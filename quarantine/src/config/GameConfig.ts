@@ -108,14 +108,53 @@ export interface RangedParams {
 /** 폭발 좀비 */
 export interface ExplodeParams { trigger: number; radius: number; primeTime: number; damage: number; primeSpeedMul: number }
 /** 보스 패턴 */
+/** 4차: 보스 유형 — 돌진형 · 근접 연속 공격형 · 독성 원거리형 */
+export type BossType = 'brute' | 'reaper' | 'plague';
+
 export interface BossParams {
+  type: BossType;
   meleeRange: number; meleeArcDeg: number; meleeWindup: number; meleeRecover: number; meleeInterval: number;
   chargeMinDist: number; chargeMaxDist: number; chargeDistance: number; chargeSpeed: number; chargeWindup: number;
   chargeLock: number; chargeTurnRate: number; chargeCooldown: number; chargeDamageMul: number; chargeRecover: number; chargeWallRecover: number;
   slamRadius: number; slamTrigger: number; slamWindup: number; slamCooldown: number; slamDamageMul: number; slamRecover: number;
   /** 패턴 사이 최소 간격 */
   patternGap: number;
-  phase2: { threshold: number; cooldownMul: number; windupMul: number; speedMul: number; chargeCooldown: number; slamRadiusMul: number; roarTime: number };
+  /** 공격 후 빈틈(회복 동작) 동안 받는 피해 배율 — 약점 노출 */
+  weakMul: number;
+  /**
+   * 2페이즈: threshold 이하 체력에서 한 번. 이동 speedMul · 준비 시간 windupMul(공정성: 최대 10% 단축) ·
+   * 쿨다운 cooldownMul. 공격 후 회복(빈틈) 시간은 바꾸지 않는다. 전환 포효(roarTime) 동안 무적 아님
+   */
+  phase2: {
+    threshold: number; cooldownMul: number; windupMul: number; speedMul: number; chargeCooldown: number; slamRadiusMul: number; roarTime: number;
+    /** BRUTE 연속 돌진: 한 번에 최대 돌진 수 · 두 번째 돌진 준비 시간(방향을 바꿀 대응 시간) */
+    chain: number; chainWindup: number;
+  };
+  reaper?: ReaperParams;
+  plague?: PlagueParams;
+}
+
+/** REAPER: 3연속 베기 · 도약 공격 · (2페이즈) 광폭 연속 공격 */
+export interface ReaperParams {
+  /** 베기 3회: 사거리 · 반각(도) · 정면 기준 방향 오프셋(도, +왼쪽) · 준비 시간 · 피해 배율 */
+  slashes: { range: number; arcDeg: number; offsetDeg: number; windup: number; damageMul: number }[];
+  comboTrigger: number; comboRecover: number; comboCooldown: number;
+  leapMinDist: number; leapMaxDist: number; leapWindup: number; leapLock: number; leapAir: number; leapHeight: number;
+  leapRadius: number; leapDamageMul: number; leapRecover: number; leapCooldown: number;
+  /** 2페이즈 광폭: 베기 준비 시간 배율(하한 frenzyMinWindup) · 마지막 베기 사거리 배율 */
+  frenzyWindupMul: number; frenzyMinWindup: number; frenzyFinalRangeMul: number;
+}
+
+/** PLAGUE: 독성 투사체 · 독성 장판 · (2페이즈) 독성 확산 */
+export interface PlagueParams {
+  preferMin: number; preferMax: number;
+  spitRange: number; spitWindup: number; spitLock: number; spitSpeed: number; spitRadius: number; splashRadius: number; spitCooldown: number; spitRecover: number;
+  /** 2페이즈: 부채꼴로 쏘는 투사체 수 · 사이 각도(도) */
+  spitFan: number; spitFanDeg: number;
+  poolWindup: number; poolRadius: number; poolDuration: number; poolDps: number; poolTick: number; poolCount: number; poolSpacing: number;
+  poolCooldown: number; poolRecover: number; maxPools: number;
+  /** 2페이즈 확산: 장판 수 · 반경 배율 · 최대 동시 장판 */
+  spreadCount: number; spreadRadiusMul: number; spreadMaxPools: number;
 }
 
 export interface ZombieStats {

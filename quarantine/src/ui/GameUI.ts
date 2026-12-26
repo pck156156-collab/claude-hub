@@ -71,6 +71,7 @@ export class GameUI {
   private readonly bossHud = $('boss-hud');
   private readonly bossName = $('boss-name');
   private readonly bossPhase = $('boss-phase');
+  private readonly bossMark = document.querySelector('.boss-mark') as HTMLElement;
   private readonly bossFill = $('boss-fill');
   private readonly bossTrail = $('boss-trail');
   private readonly bossHp = $('boss-hp');
@@ -363,19 +364,23 @@ export class GameUI {
   }
 
   /** 보스 체력바 (화면 상단). null 이면 숨김 */
-  setBoss(info: { name: string; health: number; maxHealth: number; phase: number } | null): void {
+  setBoss(info: { name: string; health: number; maxHealth: number; phase: number; weak?: boolean; mark?: number } | null): void {
     if (!info) {
       this.set('boss', null, () => { this.bossHud.hidden = true; });
       return;
     }
     const ratio = Math.max(0, info.health / info.maxHealth);
-    this.set('boss', `${info.name}|${Math.ceil(info.health)}|${info.phase}`, () => {
+    this.set('boss', `${info.name}|${Math.ceil(info.health)}|${info.phase}|${info.weak ? 1 : 0}|${info.mark ?? 0.4}`, () => {
       this.bossHud.hidden = false;
       this.bossName.textContent = info.name;
-      this.bossPhase.textContent = info.phase >= 2 ? L('PHASE 2 · 분노', 'PHASE 2 · ENRAGED') : '';
+      // 약점 노출(공격 뒤 빈틈) 중이면 '약점' 표시 → 이때 공격하면 피해 증가
+      this.bossPhase.textContent = info.weak ? L('약점 노출!', 'WEAK POINT!') : info.phase >= 2 ? L('PHASE 2 · 분노', 'PHASE 2 · ENRAGED') : '';
       this.bossHud.classList.toggle('p2', info.phase >= 2);
+      this.bossHud.classList.toggle('weak', !!info.weak);
       this.bossFill.style.width = `${ratio * 100}%`;
       this.bossTrail.style.width = `${ratio * 100}%`;
+      this.bossMark.style.left = `${(info.mark ?? 0.4) * 100}%`;
+      this.bossMark.hidden = info.phase >= 2;
       this.bossHp.textContent = `${Math.ceil(info.health).toLocaleString()} / ${info.maxHealth.toLocaleString()}`;
     });
   }

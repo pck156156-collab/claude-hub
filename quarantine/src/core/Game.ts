@@ -16,6 +16,7 @@ import { DamageNumbers } from '../ui/DamageNumbers';
 import { ThreatIndicators } from '../ui/ThreatIndicators';
 import { EnemyProjectiles } from '../enemies/EnemyProjectiles';
 import { EnemyTelegraphs } from '../enemies/EnemyTelegraphs';
+import { GroundHazards } from '../combat/GroundHazards';
 import { BossDirector } from '../enemies/BossDirector';
 import { BOSS_CONFIG, BOSS_CHOICES, BOSS_REWARD, BossReward, ELITE_REWARD } from '../enemies/EnemyData';
 import { GameSettings, loadSettings, saveSettings } from './Settings';
@@ -136,6 +137,8 @@ export class Game {
   readonly enemyShots: EnemyProjectiles;
   /** 적 공격 위험 범위 표시 */
   readonly telegraphs: EnemyTelegraphs;
+  /** 바닥 지속 위험 (보스 독성 장판 · 소이탄 화염) */
+  readonly hazards: GroundHazards;
   /** 보스 등장 관리 (5웨이브마다) */
   readonly bosses = new BossDirector();
   /** 데미지 숫자 (DOM 풀) */
@@ -290,6 +293,7 @@ export class Game {
     });
     this.enemyShots = new EnemyProjectiles(this.scene, this.world.collision, this.player);
     this.telegraphs = new EnemyTelegraphs(this.scene);
+    this.hazards = new GroundHazards(this.scene);
     this.damageNumbers = new DamageNumbers(document.getElementById('app') ?? document.body);
     this.threats = new ThreatIndicators(document.getElementById('app') ?? document.body);
     this.orbs = new ExperienceOrbs(this.scene);
@@ -454,6 +458,7 @@ export class Game {
         this.env.step(step, this.envTargets);
         this.specials.step(step);
         this.enemyShots.step(step);
+        this.hazards.step(step, this.player, this.zombies.zombies, (z) => this.zombies.notifyDamaged(z as Zombie));
         this.bosses.step(step, this.zombies, this.gameCamera.camera, !this.player.dead);
         // 경험치 결정 흡수 → 경험치 (레벨업은 아래에서 상태 전환)
         this.orbs.step(step, this.player.position.x, this.player.position.z, this.upgrades.stats.pickupRadius * (1 + this.gear.pickup), (v) => { this.experience.collect(v); this.audio.pickup(); });
@@ -544,6 +549,7 @@ export class Game {
     this.zombies.reset();
     this.enemyShots.clear();
     this.telegraphs.clear();
+    this.hazards.clear();
     this.bosses.reset();
     this.env.reset();
     this.specials.reset();
@@ -870,6 +876,7 @@ export class Game {
     this.zombieModels.dispose();
     this.enemyShots.dispose();
     this.telegraphs.dispose();
+    this.hazards.dispose();
     this.model.dispose();
     this.world.dispose();
     this.audio.dispose();
@@ -1057,6 +1064,9 @@ export class Game {
       this.bossWaveById.set(boss.id, wave);
       const final = isFinalBossSpawn(this.rules.finalWave, wave, this.finalBossId);
       if (final) this.finalBossId = boss.id;
+      const bt = boss.stats.boss?.type ?? 'brute';
+      const hint = bt === 'reaper' ? L('3연속 베기 · 도약 공격', 'triple slash · leap') : bt === 'plague' ? L('독 투사체 · 독 장판', 'toxic shots · toxic pools') : L('돌진 · 지면 강타', 'charge · ground slam');
+      this.ui.toast(L(`${boss.stats.name} — ${hint}. 공격 뒤 빈틈(노란빛)에 약점 노출`, `${boss.stats.name} — ${hint}. Weak point exposed after attacks (yellow glow)`));
       this.ui.showAlert(boss.stats.name, final ? L(`WAVE ${wave} · 최종 보스 — 처치하면 승리`, `WAVE ${wave} · FINAL BOSS — kill it to win`) : index > 1 ? L(`WAVE ${wave} · 강화 보스 (${index}번째)`, `WAVE ${wave} · EMPOWERED BOSS (#${index})`) : L(`WAVE ${wave} · 보스 등장`, `WAVE ${wave} · BOSS INCOMING`), 'boss');
       this.audio.bossAppear();
       haptic('boss');
@@ -1069,8 +1079,21 @@ export class Game {
         if (this.enemyShots.fire(x, y, zz, dx, dz, speed, radius, damage, (z.stats.ranged?.range ?? 12) + 2, `zombie:${z.stats.id}`)) this.audio.spit();
       },
       emit: (type, z, value = 0) => this.onEnemyEvent(type, z, value),
+      // 보스 독성 투사체 (스피터 발사 제한과 별개) · 독성 장판
+      bossSpit: (z, x, y, zz, dx, dz, speed, radius, damage, splash, range) => {
+        this.enemyShots.fireBoss(x, y, zz, dx, dz, speed, radius, damage, range, splash, `zombie:${z.stats.id}`);
+      },
+      bossPools: (z, spots, radius, delay, max) => {
+        const pl = z.stats.boss?.plague;
+        if (!pl) return;
+        const dps = pl.poolDps * (z.stats.attackDamage / 35);
+        for (const p of spots) this.hazards.spawnToxic(z.id, p.x, p.z, radius, delay, pl.poolDuration, dps, max);
+      },
     };
-    this.enemyShots.onImpact = (x, y, z) => this.effects.toxicSplash(x, y, z);
+    this.enemyShots.onImpact = (x, y, z, _wall, splash) => {
+      this.effects.toxicSplash(x, y, z);
+      if (splash > 0) this.effects.shockwave(x, z, splash, 0x6cff3a, 0.3, 0.45);
+    };
     this.player.onDamaged = (hit) => {
       this.lastHurtAt = this.waves.time;
       this.model.noteHit(hit.direction, hit.damage);
@@ -1282,6 +1305,7 @@ export class Game {
     this.projectiles.clear();
     this.effects.clear();
     this.telegraphs.clear();
+    this.hazards.clear();
     this.orbs.reset();
     // three.js 의 그림자 렌더러는 공용 깊이 재질에 마지막으로 그린 재질의 텍스처를 남겨 두어,
     // 맵 전환 직후 첫 그림자 렌더에서 이전 맵 텍스처 하나를 다시 올린다 → 몇 프레임 뒤 한 번 더 해제
@@ -1320,6 +1344,7 @@ export class Game {
     this.projectiles.clear();
     this.effects.clear();
     this.telegraphs.clear();
+    this.hazards.clear();
     this.threats.clear();
     this.damageNumbers.clear();
     this.env.reset();
@@ -1723,6 +1748,7 @@ export class Game {
   /** 보스 처치 보상: 경험치(결정으로 이미 떨어짐) + 체력 회복(최대 체력까지) + 알림 + 확장 훅 */
   private rewardBoss(z: Zombie): void {
     this.bossKills++;
+    this.hazards.cancelPending(z.id);
     // 보스 특별 보상: 보급품 조각 (보스 개체마다 한 번, 처치 즉시 저장). 2번째 이후 보스 = 강화 보스 → 2개
     const idx = this.bossIndexById.get(z.id) ?? 1;
     const n = idx > 1 ? BOSS_FRAGMENTS.empowered : BOSS_FRAGMENTS.normal;
@@ -1792,6 +1818,25 @@ export class Game {
         this.audio.thud(1);
         this.gameCamera.shake(0.3 * near);
         break;
+      case 'slash':
+        // REAPER 베기: value = 단계(0~2) + 명중 시 10
+        this.effects.shockwave(z.position.x + Math.sin(z.yaw) * 2.2, z.position.z + Math.cos(z.yaw) * 2.2, (value % 10) === 2 ? 3 : 2, 0xc0a0ff, 0.28, 0.45);
+        this.audio.thud((value % 10) === 2 ? 0.9 : 0.5);
+        this.gameCamera.shake(((value % 10) === 2 ? 0.25 : 0.12) * near);
+        break;
+      case 'leapPrep': this.audio.bossChargePrep(z.stats.boss?.reaper?.leapWindup ?? 1); break;
+      case 'leap': this.effects.dustBurst(z.position, 2); this.audio.thud(0.4); break;
+      case 'land':
+        this.effects.groundSlam(z.position, z.stats.boss?.reaper?.leapRadius ?? 3, z.phase >= 2 ? 0xff2a40 : 0xb080ff);
+        this.audio.thud(1.1);
+        this.gameCamera.shake(0.4 * near);
+        break;
+      case 'toxicSpit': this.audio.spit(); break;
+      case 'poolPrep': this.audio.spitterCharge(); break;
+      case 'pools':
+        this.effects.bossRoar(z.position, 0x6cff3a);
+        this.audio.thud(0.5);
+        break;
       case 'phase2':
         this.effects.bossRoar(z.position, 0xff2a40);
         this.audio.roar(true);
@@ -1849,9 +1894,11 @@ export class Game {
     this.enemyShots.render(alpha);
     this.envZones.length = 0;
     this.env.activeZone(this.envZones);
+    this.hazards.zones(this.envZones);
+    this.hazards.render();
     this.telegraphs.update(dt, this.zombies.zombies, this.zombies.context, this.envZones);
     const boss = this.zombies.boss;
-    this.ui.setBoss(boss ? { name: boss.stats.name, health: boss.health, maxHealth: boss.maxHealth, phase: boss.phase } : null);
+    this.ui.setBoss(boss ? { name: boss.stats.name, health: boss.health, maxHealth: boss.maxHealth, phase: boss.phase, weak: boss.exposed, mark: boss.stats.boss?.phase2.threshold } : null);
     this.updateObjective(boss !== null);
     if (this.state === 'playing') this.threats.update(this.zombies.zombies, this.gameCamera.camera, window.innerWidth, window.innerHeight);
     else this.threats.clear();

@@ -10,6 +10,7 @@
  * 모델 파일은 scripts/convert-models.mjs 로 원본 FBX 에서 줄인 GLB.
  */
 import * as THREE from 'three';
+import { bossHitTime } from './EnemyBehaviors';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -26,7 +27,7 @@ import polyUrl from '../assets/models/polyart-zombies.glb?url';
 import { retargetClips } from './Retarget';
 import { EnemyKind } from '../config/GameConfig';
 import { clamp, wrapAngle } from '../core/random';
-import { ELITE_CONFIG } from './EnemyData';
+import { BOSS_TYPES, ELITE_CONFIG } from './EnemyData';
 import { Zombie, ZombieState } from './Zombie';
 import { J, MEN_RAG, Ragdoll, ZOMBIE_RAG } from './Ragdoll';
 
@@ -284,6 +285,8 @@ export class ZombieModels {
     }
     if (z.stats.elite) inst.shirt.lerp(this.gold, 0.45);
     inst.tint.set(1, 1, 1);
+    // 보스 유형 구분 (임시: 같은 보스 모델에 색만 다르게 — BRUTE 원색 · REAPER 보랏빛 · PLAGUE 녹색)
+    if (boss && z.stats.boss) inst.tint.set(BOSS_TYPES[z.stats.boss.type].tint);
     if (z.stats.elite) inst.tint.lerp(this.gold, 0.4);
     this.setupExtras(inst, z);
     this.scene.add(inst.holder);
@@ -405,10 +408,14 @@ export class ZombieModels {
     if (!z.alive && inst.rag) { this.ragdoll(inst, inst.rag, z, dt, H); return; }
     const pos = this.v.lerpVectors(z.prevPosition, z.position, alpha);
     const yaw = z.prevYaw + wrapAngle(z.yaw - z.prevYaw) * alpha;
-    inst.holder.position.set(pos.x, 0, pos.z);
+    // 도약 중 공중 높이 (REAPER)
+    inst.holder.position.set(pos.x, z.airY, pos.z);
     inst.holder.rotation.set(0, yaw, 0);
     const wide = s.kind === 'tank' ? 1.3 : s.kind === 'exploder' ? 1.12 : s.kind === 'runner' ? 0.94 : 1;
-    inst.holder.scale.set(H * wide, H, H * wide);
+    // 보스 유형 체형 (임시 구분: REAPER 마르고 큼 · PLAGUE 넓고 낮음)
+    const shape = inst.boss && s.boss ? BOSS_TYPES[s.boss.type].shape : null;
+    if (shape) inst.holder.scale.set(H * shape[0], H * shape[1], H * shape[0]);
+    else inst.holder.scale.set(H * wide, H, H * wide);
 
     // 동작 고르기
     const special = z.state === ZombieState.Special;
@@ -500,18 +507,28 @@ export class ZombieModels {
   /** 보스 동작 고르기 → [동작, 배속, 섞는 시간] */
   private bossClip(inst: Inst, z: Zombie, H: number, moving: boolean, speed: number): [string, number, number] {
     const b = z.stats.boss;
-    const wm = z.phase === 2 && b ? b.phase2.windupMul : 1;
-    // 한 번 동작은 타격 순간이 공격 판정 시각(준비 시간)에 맞게 배속
-    const hitAt = (clip: keyof typeof BOSS_HIT, windup: number): number => clamp(BOSS_HIT[clip] / Math.max(0.2, windup * wm), 0.5, 2.5);
+    // 한 번 동작은 타격 순간이 공격 판정 시각(준비 시간, 2페이즈 단축 포함)에 맞게 배속
+    const hitAt = (clip: keyof typeof BOSS_HIT, windup: number): number => clamp(BOSS_HIT[clip] / Math.max(0.2, windup), 0.5, 2.5);
     if (z.state === ZombieState.Spawn) return ['BossScream', clamp(2.8 / Math.max(0.5, z.stats.spawnTime), 0.8, 2), 0.2];
     if (z.state === ZombieState.Special && b) {
+      const w = bossHitTime(z);
+      const hf = inst.actions.has('BossSwipeHF');
       switch (z.special) {
-        case 'melee': return inst.actions.has('BossSwipeHF') ? ['BossSwipeHF', hitAt('BossSwipeHF', b.meleeWindup), 0.15] : ['BossSwipe', hitAt('BossSwipe', b.meleeWindup), 0.15];
-        case 'slam': return ['BossScream', hitAt('BossScream', b.slamWindup), 0.15];
-        case 'chargePrep': return ['BossGrab', hitAt('BossGrab', b.chargeWindup), 0.2];
+        case 'melee': return hf ? ['BossSwipeHF', hitAt('BossSwipeHF', w), 0.15] : ['BossSwipe', hitAt('BossSwipe', w), 0.15];
+        case 'slam': return ['BossScream', hitAt('BossScream', w), 0.15];
+        case 'chargePrep': return ['BossGrab', hitAt('BossGrab', w), 0.2];
         case 'roar': return ['BossScream', clamp(2.8 / b.phase2.roarTime, 1, 2.2), 0.15];
         case 'charge': return ['BossRun', clamp(b.chargeSpeed / (NATURAL.BossRun * H), 0.5, 2.8), 0.12];
-        case 'recover': return ['BossIdle', 0.6, 0.3];
+        // REAPER: 왼쪽 할퀴기 → 반대쪽 할퀴기 → 앞으로 덮치는 강타 (임시: 기존 보스 동작 재사용)
+        case 'slash1': return ['BossSwipe', hitAt('BossSwipe', w), 0.12];
+        case 'slash2': return hf ? ['BossSwipeHF', hitAt('BossSwipeHF', w), 0.12] : ['BossSwipe', hitAt('BossSwipe', w), 0.12];
+        case 'slash3': return ['BossGrab', hitAt('BossGrab', w), 0.12];
+        case 'leapPrep': return ['BossGrab', clamp(0.55 / Math.max(0.3, w), 0.4, 1.2), 0.2];
+        case 'leap': return ['BossRun', 1.6, 0.1];
+        // PLAGUE: 독 뱉기 · 장판 = 포효 동작 (임시)
+        case 'spitPrep': return ['BossScream', hitAt('BossScream', w), 0.15];
+        case 'poolPrep': return ['BossScream', hitAt('BossScream', w), 0.15];
+        case 'recover': case 'land': return ['BossIdle', 0.6, 0.3];
       }
     }
     if (z.state === ZombieState.Attack) return ['BossSwipe', hitAt('BossSwipe', z.stats.attackWindup), 0.15];
@@ -575,7 +592,9 @@ export class ZombieModels {
       const m = inst.mat;
       m.color.copy(inst.tint).multiplyScalar(z.alive ? 1 : 0.65);
       const rage = z.alive && z.phase === 2 ? 0.16 + 0.06 * Math.sin(this.clock * 6) : 0;
-      m.emissive.setRGB(z.flash * 0.7 + rage, z.flash * 0.55 + rage * 0.15, z.flash * 0.5);
+      // 약점 노출(공격 뒤 빈틈): 노란빛 맥동
+      const weak = z.alive && z.exposed ? 0.22 + 0.1 * Math.sin(this.clock * 14) : 0;
+      m.emissive.setRGB(z.flash * 0.7 + rage + weak, z.flash * 0.55 + rage * 0.15 + weak * 0.8, z.flash * 0.5);
       return;
     }
     const flash = Math.round(z.flash * 8) / 8;

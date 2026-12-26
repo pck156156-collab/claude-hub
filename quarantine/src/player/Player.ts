@@ -76,8 +76,14 @@ export class Player {
    */
   receiveAttack(hit: HitInfo): boolean {
     if (this.dead) return false;
+    // 같은 공격 ID(보스 베기 한 번 · 착지 한 번 · 투사체 하나)는 한 번만
+    if (hit.attackId !== undefined) {
+      if (this.recentAttacks.includes(hit.attackId)) { this.blockedHits++; return false; }
+    }
     if (this.invulnerable > 0) { this.blockedHits++; return false; }
-    const dmg = hit.damage * (1 - this.damageReduction) * (1 - this.armorReduction) * (1 - this.gearReduction) * (hit.special ? 1 - this.specialReduction : 1);
+    if (hit.attackId !== undefined) { this.recentAttacks[this.recentIdx] = hit.attackId; this.recentIdx = (this.recentIdx + 1) % this.recentAttacks.length; }
+    // 전술 보급품 보호막: 지속 중 받는 피해 감소 (다른 감소와 곱연산)
+    const dmg = hit.damage * (1 - this.damageReduction) * (1 - this.armorReduction) * (1 - this.gearReduction) * (hit.special ? 1 - this.specialReduction : 1) * (this.shieldTime > 0 ? 1 - this.shieldReduction : 1);
     this.health = Math.max(0, this.health - dmg);
     this.damageTaken += dmg;
     this.lastDamage = dmg;
@@ -95,6 +101,13 @@ export class Player {
   muzzleZOffset = 0;
   /** 3D 모델 체형에 따른 총구 보정 (옆 x · 높이 y · 앞 z, m): 모델이 든 총의 총구와 총알 시작점을 맞춤 */
   readonly muzzleAdjust = new THREE.Vector3();
+
+  /** 최근 받은 공격 ID (중복 판정 방지) */
+  private readonly recentAttacks: number[] = new Array(8).fill(-1);
+  private recentIdx = 0;
+  /** 보호막 생성기: 남은 시간 · 피해 감소율 */
+  shieldTime = 0;
+  shieldReduction = 0;
 
   /** 마지막으로 받은 실제 피해 (감소 적용 후) */
   lastDamage = 0;
@@ -120,6 +133,8 @@ export class Player {
     this.dead = false;
     this.damageTaken = 0;
     this.blockedHits = 0;
+    this.shieldTime = 0;
+    this.recentAttacks.fill(-1);
     this.teleport(spawn, Math.PI);
   }
 
@@ -136,6 +151,7 @@ export class Player {
     this.prevPosition.copy(this.position);
     this.prevAimYaw = this.aimYaw;
     if (this.invulnerable > 0) this.invulnerable = Math.max(0, this.invulnerable - dt);
+    if (this.shieldTime > 0) this.shieldTime = Math.max(0, this.shieldTime - dt);
     if (this.dead) return;
 
     // ── 이동: 목표 속도로 일정 가속/감속 (큰 관성 없음, 정지 시 미끄러짐 없음)

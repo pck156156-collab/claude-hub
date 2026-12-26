@@ -17,13 +17,18 @@ export enum ZombieState {
 
 /** 적 행동이 게임에 알리는 사건 (이펙트 · 사운드 · 알림). 피해 판정은 행동 모듈이 직접 한다 */
 export type EnemyEventType =
-  | 'explode' | 'prime' | 'slam' | 'bossSwing' | 'chargePrep' | 'chargeStart' | 'chargeHit' | 'chargeWall' | 'roar' | 'phase2' | 'spitWindup' | 'dash';
+  | 'explode' | 'prime' | 'slam' | 'bossSwing' | 'chargePrep' | 'chargeStart' | 'chargeHit' | 'chargeWall' | 'roar' | 'phase2' | 'spitWindup' | 'dash'
+  | 'slash' | 'leapPrep' | 'leap' | 'land' | 'toxicSpit' | 'poolPrep' | 'pools';
 
 export interface EnemyEvents {
   /** 지금 독성 투사체를 쏠 수 있는지 (동시 투사체 수 · 발사 간격 제한) */
   canSpit(): boolean;
   spit(z: Zombie, x: number, y: number, zz: number, dx: number, dz: number, speed: number, radius: number, damage: number): void;
   emit(type: EnemyEventType, z: Zombie, value?: number): void;
+  /** 보스 독성 투사체 (발사 제한 없음 · 착탄 범위 피해). 없으면 무시 */
+  bossSpit?(z: Zombie, x: number, y: number, zz: number, dx: number, dz: number, speed: number, radius: number, damage: number, splash: number, range: number): void;
+  /** 보스 독성 장판 생성 (준비가 끝난 순간). 없으면 무시 */
+  bossPools?(z: Zombie, spots: readonly { x: number; z: number }[], radius: number, delay: number, maxPools: number): void;
 }
 
 /** 한 스텝 이동 계산에 쓰는 값 (행동 모듈과 공유) */
@@ -113,6 +118,9 @@ export interface ZombieContext {
 }
 
 let nextId = 1;
+/** 특수 공격 판정 ID (보스 패턴 한 번마다 새 번호) */
+let nextStrikeId = 1_000_000;
+export function newStrikeId(): number { return nextStrikeId++; }
 /** 이 넉백 속도 이상이면 공격 동작을 끊고 경직 */
 const HEAVY_KNOCKBACK = 4;
 /** 이보다 짧은 경직은 적용하지 않음 (초) */
@@ -181,6 +189,19 @@ export class Zombie implements Damageable {
   travel = 0;
   aux = 0;
   hitDone = false;
+  /** 보스 패턴 단계 번호 (연속 베기 몇 번째 · 연속 돌진 몇 번째) */
+  stepNo = 0;
+  /** 도약 등 공중 높이 (표시용, m) */
+  airY = 0;
+  /** 도약 목표 · 장판 위치 등 패턴이 고정한 지점 */
+  readonly lockPoint = { x: 0, z: 0 };
+  /** 전술 보급품 효과: 행동 불능(EMP) · 감속 남은 시간과 배율 */
+  disabledT = 0;
+  slowT = 0;
+  slowMul = 1;
+  /** 유인 장치: 남은 시간 · 위치 (일반 좀비만) */
+  lureT = 0;
+  readonly lure = { x: 0, z: 0 };
   strafeDir = 1;
   strafeTimer = 0;
   /** 자폭으로 사라졌는지 (처치 아님) */
@@ -205,6 +226,8 @@ export class Zombie implements Damageable {
   /** 최근에 맞은 공격 ID (중복 피해 방지) */
   private readonly recentAttacks: number[] = [-1, -1, -1, -1, -1, -1, -1, -1];
   private recentIndex = 0;
+  /** 마지막으로 받은 피해 (약점 배율 적용 후, 테스트 · 표시용) */
+  lastDamageTaken = 0;
 
   get maxHealth(): number {
     return this.stats.maxHealth;
@@ -256,6 +279,12 @@ export class Zombie implements Damageable {
     this.phaseShifts = 0;
     this.lockLen = this.travel = this.aux = 0;
     this.hitDone = false;
+    this.stepNo = 0;
+    this.airY = 0;
+    this.weak = false;
+    this.lockPoint.x = this.lockPoint.z = 0;
+    this.disabledT = this.slowT = this.lureT = 0;
+    this.slowMul = 1;
     this.strafeDir = Math.random() < 0.5 ? -1 : 1;
     this.strafeTimer = 0;
     this.exploded = false;
@@ -265,6 +294,38 @@ export class Zombie implements Damageable {
     this.hitShape.radius = stats.radius + 0.05;
     this.hitShape.yMax = 1.75 * stats.appearance.scale;
     this.syncHitShape();
+  }
+
+  /** 보스 약점 노출: 공격 뒤 회복 동작(빈틈) 중에는 받는 피해가 늘어난다 (special 이름이 'recover' 로 시작) */
+  get exposed(): boolean {
+    return this.weak && this.state === ZombieState.Special && !!this.stats.boss;
+  }
+  /** 보스 패턴이 빈틈(약점 노출)을 열었는지 — 새 특수 행동을 시작하면 닫힌다 */
+  weak = false;
+
+  /**
+   * EMP: 일반 · 특수 좀비는 seconds 동안 행동 불능 (공격 · 특수 행동 취소).
+   * 보스는 마비시키지 않고 짧은 경직 대신 slowSeconds 동안 이동 감속만 (bossSlow 배율)
+   */
+  applyEmp(seconds: number, bossSlow: number, slowSeconds: number): void {
+    if (!this.alive || this.state === ZombieState.Spawn) return;
+    if (this.stats.kind === 'boss') {
+      this.slowT = Math.max(this.slowT, slowSeconds);
+      this.slowMul = Math.min(this.slowMul < 1 && this.slowT > 0 ? this.slowMul : 1, bossSlow);
+      return;
+    }
+    this.disabledT = Math.max(this.disabledT, seconds);
+    this.special = '';
+    this.setState(ZombieState.Hit);
+    this.stunTime = seconds;
+    this.stateTime = 0;
+  }
+
+  /** 유인 장치 쪽으로 (보스 제외) */
+  lureTo(x: number, z: number, seconds: number): void {
+    if (!this.alive || this.stats.kind === 'boss') return;
+    this.lure.x = x; this.lure.z = z;
+    this.lureT = Math.max(this.lureT, seconds);
   }
 
   canBeHit(): boolean {
@@ -283,7 +344,10 @@ export class Zombie implements Damageable {
       this.recentAttacks[this.recentIndex] = hit.attackId;
       this.recentIndex = (this.recentIndex + 1) % this.recentAttacks.length;
     }
-    this.health = Math.max(0, this.health - hit.damage);
+    // 보스 약점 노출 중에는 더 아프다 (표시: 보스 몸이 노랗게 빛남 · 체력바 '약점')
+    const dmg = this.exposed ? hit.damage * (this.stats.boss?.weakMul ?? 1) : hit.damage;
+    this.lastDamageTaken = dmg;
+    this.health = Math.max(0, this.health - dmg);
     this.flash = 1;
     const resistK = Math.min(1, Math.max(0, this.stats.knockbackResistance ?? 0));
     // 피격 반동 연출: 넉백이 셀수록 크게 젖혀짐 (방망이 · 도끼). 넉백 저항만큼 줄어듦
@@ -336,6 +400,9 @@ export class Zombie implements Damageable {
     if (this.cdC > 0) this.cdC -= dt;
     if (this.cdGap > 0) this.cdGap -= dt;
     if (this.strafeTimer > 0) this.strafeTimer -= dt;
+    if (this.disabledT > 0) this.disabledT -= dt;
+    if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) this.slowMul = 1; }
+    if (this.lureT > 0) this.lureT -= dt;
     this.specialTime += dt;
 
     if (this.state === ZombieState.Dead) {
@@ -390,6 +457,19 @@ export class Zombie implements Damageable {
 
       case ZombieState.Chase: {
         if (!t.isAlive()) break;
+        // 유인 장치: 장치 쪽으로 곧장 가서 그 앞에 머문다 (플레이어 공격 · 특수 행동 안 함)
+        if (this.lureT > 0) {
+          const lx = this.lure.x - this.position.x, lz = this.lure.z - this.position.z;
+          const ld = Math.hypot(lx, lz);
+          const la = Math.atan2(lx, lz);
+          if (ld > 1.3) {
+            mvx = (lx / ld) * s.moveSpeed;
+            mvz = (lz / ld) * s.moveSpeed;
+            this.heading = la;
+          }
+          this.turnToward(la, s.turnSpeed, dt);
+          break;
+        }
         this.refreshLos(dt, ctx, dist);
         // 종류별 행동이 먼저 (특수 공격 시작 · 거리 유지 등)
         if (this.behavior?.chase && this.behavior.chase(this, dt, ctx, m)) {
@@ -433,6 +513,8 @@ export class Zombie implements Damageable {
       }
     }
 
+    // 감속 (EMP 를 맞은 보스)
+    if (this.slowT > 0) { mvx *= this.slowMul; mvz *= this.slowMul; }
     // 이동 + 넉백 + 장애물 충돌
     this.position.x += mvx * dt;
     this.position.z += mvz * dt;
@@ -479,6 +561,7 @@ export class Zombie implements Damageable {
     this.special = name;
     this.specialTime = 0;
     this.hitDone = false;
+    this.weak = false;
   }
 
   endSpecial(): void {
@@ -538,7 +621,7 @@ export class Zombie implements Damageable {
   }
 
   /** 판정 순간: 위험 범위 안이면 피해 (보스 · 특수 공격 공통) */
-  strike(t: AttackTarget, zone: DangerZone, damage: number): boolean {
+  strike(t: AttackTarget, zone: DangerZone, damage: number, attackId?: number): boolean {
     if (!t.isAlive() || !zoneContains(zone, t.position.x, t.position.z)) return false;
     hitInfo.damage = damage;
     hitInfo.point.copy(t.position).setY(1.1);
@@ -548,7 +631,11 @@ export class Zombie implements Damageable {
     hitInfo.direction.set(dx / l, 0, dz / l);
     hitInfo.sourceId = `zombie:${this.stats.id}`;
     hitInfo.special = true;
-    return t.receiveAttack(hitInfo);
+    // 공격 ID: 한 번의 판정(베기 한 번 · 착지 한 번)은 같은 대상에게 한 번만
+    hitInfo.attackId = attackId ?? nextStrikeId++;
+    const ok = t.receiveAttack(hitInfo);
+    hitInfo.attackId = undefined;
+    return ok;
   }
 
   /** 공격 판정 순간: 살아 있고, 사거리 안이고, 정면 범위 안일 때만 피해 */

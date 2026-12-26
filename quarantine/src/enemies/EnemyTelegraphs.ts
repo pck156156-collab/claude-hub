@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { dangerZone } from './EnemyBehaviors';
+import { bossExtraZones, dangerZone } from './EnemyBehaviors';
 import { DangerZone, Zombie, ZombieContext, emptyZone } from './Zombie';
 
 interface Slot {
@@ -7,7 +7,7 @@ interface Slot {
   fill: THREE.Mesh;
 }
 
-const MAX_ZONES = 14;
+const MAX_ZONES = 24;
 
 /**
  * 적 공격 위험 범위를 바닥에 그린다 (보스 패턴 · 폭발 준비 · 탱커 내려치기).
@@ -27,6 +27,8 @@ export class EnemyTelegraphs {
   private clock = 0;
   /** 이번 프레임에 그린 범위 (테스트 · 디버그) */
   readonly drawn: DangerZone[] = [];
+  /** 저사양(모바일): 투명도 상한을 낮추고 깜빡임 생략 */
+  lowFx = false;
 
   constructor(private readonly scene: THREE.Scene) {
     this.ring = new THREE.RingGeometry(0.955, 1, 64).rotateX(-Math.PI / 2);
@@ -66,6 +68,15 @@ export class EnemyTelegraphs {
       this.draw(this.slots[n++], this.zone);
       this.drawn.push({ ...this.zone });
     }
+    // 보스가 동시에 보여 주는 추가 범위 (PLAGUE 투사체 줄 · 착탄 원)
+    for (const z of zombies) {
+      if (z.stats.kind !== 'boss' || !z.alive) continue;
+      for (const zn of bossExtraZones(z, ctx)) {
+        if (n >= MAX_ZONES) break;
+        this.draw(this.slots[n++], zn);
+        this.drawn.push({ ...zn });
+      }
+    }
     for (let i = n; i < MAX_ZONES; i++) { this.slots[i].outline.visible = false; this.slots[i].fill.visible = false; }
   }
 
@@ -76,9 +87,11 @@ export class EnemyTelegraphs {
     om.color.setHex(zn.color);
     fm.color.setHex(zn.color);
     // 판정이 가까울수록 외곽선이 빠르게 깜빡임
-    const blink = zn.mode === 'active' ? 0.6 : 0.55 + 0.45 * Math.abs(Math.sin(this.clock * (6 + zn.progress * 16)));
-    om.opacity = 0.75 * blink;
-    fm.opacity = zn.mode === 'active' ? 0.22 : 0.12 + 0.3 * zn.progress;
+    const blink = zn.mode === 'active' || this.lowFx ? 0.6 : 0.55 + 0.45 * Math.abs(Math.sin(this.clock * (6 + zn.progress * 16)));
+    // 준비: 반투명 → 판정 직전(마지막 20%): 강한 색 (외곽선 진하게 · 채움 밝게)
+    const hot = zn.mode === 'warn' && zn.progress > 0.8 ? (zn.progress - 0.8) / 0.2 : 0;
+    om.opacity = Math.max(0.75 * blink, 0.75 + 0.25 * hot);
+    fm.opacity = (zn.mode === 'active' ? 0.22 : 0.12 + 0.26 * zn.progress + 0.14 * hot) * (this.lowFx ? 0.8 : 1);
     const y = 0.035;
     outline.visible = fill.visible = true;
     outline.position.set(zn.x, y + 0.002, zn.z);

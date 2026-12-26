@@ -4,7 +4,7 @@ import { L } from '../ui/i18n';
  * 밸런스(능력치 · 등장 비율 · 동시 출현 상한 · 보스 성장)는 이 파일만 고치면 된다.
  * 일반 좀비(워커)는 기존 GameConfig.ZOMBIE_TYPES.walker 를 그대로 사용한다.
  */
-import { EnemyKind, ZOMBIE_TYPES, ZombieStats } from '../config/GameConfig';
+import { BossParams, BossType, EnemyKind, ZOMBIE_TYPES, ZombieStats } from '../config/GameConfig';
 
 const walker = ZOMBIE_TYPES.walker;
 
@@ -79,21 +79,24 @@ export const ENEMY_TYPES: Record<EnemyKind, ZombieStats> = {
     },
   },
 
-  // ── 보스: THE ABOMINATION
+  // ── 보스 기본 = BRUTE (돌진형). REAPER · PLAGUE 는 아래 BOSS_TYPES 에서 이 값을 바꿔 쓴다
   boss: {
     ...walker,
-    id: 'boss', name: 'THE ABOMINATION', kind: 'boss', attackType: 'boss',
+    id: 'boss', name: 'BRUTE', kind: 'boss', attackType: 'boss',
     maxHealth: 3000, moveSpeed: 1.8, attackDamage: 35, attackRange: 3.3, attackInterval: 1.6,
     radius: 1.25, hitStunTime: 0, knockback: 0, knockbackResistance: 1, statusResistance: 1,
     turnSpeed: 2.2, steerRate: 2.4, mass: 12, spawnTime: 2.4, corpseTime: 6, xp: 300,
-    abilities: ['A 근접 강타', 'B 돌진', 'C 지면 강타', '체력 50% 이하 2페이즈'],
+    abilities: ['A 강력한 돌진 (경로 표시 · 방향 고정 · 끝나면 1.5초 빈틈)', 'B 지면 강타 (원형 표시)', '근접 할퀴기', '2페이즈(40%): 연속 돌진 2회'],
     boss: {
+      type: 'brute',
       meleeRange: 3.3, meleeArcDeg: 50, meleeWindup: 0.8, meleeRecover: 0.7, meleeInterval: 1.6,
+      // 돌진: 준비 1.2초 중 마지막 0.4초는 방향 고정, 돌진 중에는 방향을 바꾸지 않음(turnRate 0) → 옆으로 피하면 지나감
       chargeMinDist: 5.5, chargeMaxDist: 22, chargeDistance: 18, chargeSpeed: 12, chargeWindup: 1.2,
-      chargeLock: 0.4, chargeTurnRate: 0.12, chargeCooldown: 8, chargeDamageMul: 1.2, chargeRecover: 0.9, chargeWallRecover: 1.6,
+      chargeLock: 0.4, chargeTurnRate: 0, chargeCooldown: 8, chargeDamageMul: 1.2, chargeRecover: 1.5, chargeWallRecover: 1.8,
       slamRadius: 5, slamTrigger: 4.2, slamWindup: 1.35, slamCooldown: 7, slamDamageMul: 0.9, slamRecover: 1.0,
       patternGap: 0.6,
-      phase2: { threshold: 0.5, cooldownMul: 0.7, windupMul: 0.85, speedMul: 1.15, chargeCooldown: 5, slamRadiusMul: 1.3, roarTime: 1.4 },
+      weakMul: 1.5,
+      phase2: { threshold: 0.4, cooldownMul: 0.8, windupMul: 0.9, speedMul: 1.1, chargeCooldown: 6, slamRadiusMul: 1.2, roarTime: 1.4, chain: 2, chainWindup: 0.8 },
     },
     appearance: {
       scale: 2.3, hunch: 0.32, gait: 'boss',
@@ -103,6 +106,59 @@ export const ENEMY_TYPES: Record<EnemyKind, ZombieStats> = {
     },
   },
 };
+
+/**
+ * 보스 유형별 차이 (기본 = 위 boss 항목 = BRUTE).
+ * 모델은 아직 세 유형 모두 같은 보스 모델(boss.glb)을 색 · 체형만 바꿔 쓰는 임시 구현 (최종 에셋 아님).
+ */
+export const BOSS_TYPES: Record<BossType, { name: string; nameKo: string; hpMul: number; tint: number; shape: [number, number]; patch: Partial<ZombieStats>; boss: Partial<BossParams> }> = {
+  brute: { name: 'BRUTE', nameKo: '브루트', hpMul: 1, tint: 0xffffff, shape: [1, 1], patch: {}, boss: {} },
+  reaper: {
+    name: 'REAPER', nameKo: '리퍼', hpMul: 0.8, tint: 0x9a90c8, shape: [0.86, 1.08],
+    patch: {
+      moveSpeed: 2.5, turnSpeed: 3.2, steerRate: 3.4, radius: 1.05,
+      abilities: ['A 3연속 베기 (좌 · 우 · 정면 강타, 부채꼴 표시)', 'B 도약 공격 (착지 위치 원형 표시)', '2페이즈(40%): 광폭 연속 공격 (간격 단축 · 마지막 베기 범위 확대)'],
+    },
+    boss: {
+      reaper: {
+        slashes: [
+          { range: 3.2, arcDeg: 50, offsetDeg: 40, windup: 0.7, damageMul: 0.55 },
+          { range: 3.2, arcDeg: 50, offsetDeg: -40, windup: 0.55, damageMul: 0.55 },
+          { range: 4.0, arcDeg: 32, offsetDeg: 0, windup: 0.8, damageMul: 1.0 },
+        ],
+        comboTrigger: 3.0, comboRecover: 1.3, comboCooldown: 2.2,
+        leapMinDist: 6, leapMaxDist: 15, leapWindup: 1.0, leapLock: 0.35, leapAir: 0.75, leapHeight: 2.6,
+        leapRadius: 3.2, leapDamageMul: 1.0, leapRecover: 1.1, leapCooldown: 7,
+        frenzyWindupMul: 0.85, frenzyMinWindup: 0.45, frenzyFinalRangeMul: 1.35,
+      },
+    },
+  },
+  plague: {
+    name: 'PLAGUE', nameKo: '플레이그', hpMul: 0.85, tint: 0x9fd07a, shape: [1.08, 0.96],
+    patch: {
+      moveSpeed: 1.6,
+      abilities: ['A 독성 투사체 (궤적 표시 · 착탄 범위 피해 · 벽에 막힘)', 'B 독성 장판 (일정 시간 지속 피해)', '2페이즈(40%): 독성 확산 (장판 수 · 범위 증가, 안전 공간 유지)'],
+    },
+    boss: {
+      plague: {
+        preferMin: 7, preferMax: 12,
+        spitRange: 16, spitWindup: 0.9, spitLock: 0.3, spitSpeed: 11, spitRadius: 0.45, splashRadius: 2.0, spitCooldown: 2.6, spitRecover: 0.8,
+        spitFan: 3, spitFanDeg: 16,
+        poolWindup: 1.1, poolRadius: 2.6, poolDuration: 7, poolDps: 8, poolTick: 0.5, poolCount: 2, poolSpacing: 4.5,
+        poolCooldown: 8, poolRecover: 1.2, maxPools: 4,
+        spreadCount: 3, spreadRadiusMul: 1.2, spreadMaxPools: 6,
+      },
+    },
+  },
+};
+
+/** n 번째 보스의 유형: BRUTE → REAPER → PLAGUE 순서로 반복. 주소에 ?boss=reaper 등을 붙이면 고정 (시험용) */
+export const BOSS_ORDER: BossType[] = ['brute', 'reaper', 'plague'];
+export function bossTypeFor(index: number): BossType {
+  const q = typeof location !== 'undefined' ? /[?&]boss=(brute|reaper|plague)\b/.exec(location.search) : null;
+  if (q) return q[1] as BossType;
+  return BOSS_ORDER[(Math.max(1, index) - 1) % BOSS_ORDER.length];
+}
 
 /** 엘리트: 기존 종류의 강화 변형 (AI 는 원래 종류 그대로) */
 export const ELITE_CONFIG = {
@@ -229,18 +285,22 @@ export const BOSS_CONFIG = {
   intervalMul: 1.4,
 };
 
-/** n 번째 보스 능력치 */
-export function bossStats(index: number): ZombieStats {
+/** n 번째 보스 능력치 (유형을 주면 그 유형, 아니면 순서대로) */
+export function bossStats(index: number, type: BossType = bossTypeFor(index)): ZombieStats {
   const base = ENEMY_TYPES.boss;
   const g = BOSS_CONFIG.growth;
+  const t = BOSS_TYPES[type];
   const n = Math.max(1, index) - 1;
   const hm = Math.min(g.maxHealthMul, 1 + g.health * n);
   const dm = Math.min(g.maxDamageMul, 1 + g.damage * n);
   return {
     ...base,
+    ...t.patch,
     id: index > 1 ? `boss-${index}` : 'boss',
-    maxHealth: Math.round(base.maxHealth * hm),
+    name: t.name,
+    maxHealth: Math.round(base.maxHealth * hm * t.hpMul),
     attackDamage: +(base.attackDamage * dm).toFixed(2),
+    boss: { ...base.boss!, ...t.boss, type },
   };
 }
 

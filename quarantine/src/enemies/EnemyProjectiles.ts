@@ -16,9 +16,15 @@ interface Spit {
   range: number;
   sourceId: string;
   age: number;
+  /** 착탄 범위 피해 반경 (보스 독성 투사체). 0 이면 직격만 */
+  splash: number;
+  /** 이 투사체의 공격 ID (직격 + 범위 피해가 겹쳐도 한 번만) */
+  attackId: number;
 }
 
-const CAPACITY = 16;
+let nextShotId = 2_000_000;
+
+const CAPACITY = 20;
 
 /**
  * 스피터의 독성 투사체 (객체 풀 + InstancedMesh).
@@ -45,14 +51,14 @@ export class EnemyProjectiles {
   private clock = 0;
   private readonly disposables: { dispose(): void }[] = [];
   /** 통계 (테스트 · 디버그) */
-  stats = { fired: 0, hitPlayer: 0, hitWall: 0, expired: 0, denied: 0 };
+  stats = { fired: 0, hitPlayer: 0, hitWall: 0, expired: 0, denied: 0, splashHit: 0, bossFired: 0 };
 
   /** 충돌 지점 (이펙트): 벽이면 wall=true */
-  onImpact: ((x: number, y: number, z: number, wall: boolean) => void) | null = null;
+  onImpact: ((x: number, y: number, z: number, wall: boolean, splash: number) => void) | null = null;
 
   constructor(private readonly scene: THREE.Scene, private readonly collision: CollisionWorld, private readonly target: AttackTarget) {
     for (let i = 0; i < CAPACITY; i++) {
-      this.pool.push({ active: false, x: 0, y: 0, z: 0, px: 0, pz: 0, dx: 0, dz: 1, speed: 0, radius: 0.25, damage: 0, traveled: 0, range: 0, sourceId: '', age: 0 });
+      this.pool.push({ active: false, x: 0, y: 0, z: 0, px: 0, pz: 0, dx: 0, dz: 1, speed: 0, radius: 0.25, damage: 0, traveled: 0, range: 0, sourceId: '', age: 0, splash: 0, attackId: 0 });
     }
     const ballGeo = new THREE.IcosahedronGeometry(1, 1);
     const ballMat = new THREE.MeshBasicMaterial({ color: 0x9dff4a, toneMapped: false });
@@ -131,9 +137,44 @@ export class EnemyProjectiles {
     p.dx = dx; p.dz = dz;
     p.speed = speed; p.radius = radius; p.damage = damage;
     p.traveled = 0; p.range = range; p.sourceId = sourceId; p.age = 0;
+    p.splash = 0; p.attackId = nextShotId++;
     this.lastFire = this.clock;
     this.stats.fired++;
     return true;
+  }
+
+  /**
+   * 보스 독성 투사체: 스피터 발사 제한(예약 · 간격)과 별개. 착탄(플레이어 · 벽 · 사거리 끝) 지점 splash 반경 안이면 피해.
+   * 직격과 범위 피해는 같은 공격 ID 라 한 번만 들어간다.
+   */
+  fireBoss(x: number, y: number, z: number, dx: number, dz: number, speed: number, radius: number, damage: number, range: number, splash: number, sourceId: string): boolean {
+    const p = this.pool.find((o) => !o.active);
+    if (!p) return false;
+    p.active = true;
+    p.x = p.px = x; p.y = y; p.z = p.pz = z;
+    p.dx = dx; p.dz = dz;
+    p.speed = speed; p.radius = radius; p.damage = damage;
+    p.traveled = 0; p.range = range; p.sourceId = sourceId; p.age = 0;
+    p.splash = splash; p.attackId = nextShotId++;
+    this.stats.fired++;
+    this.stats.bossFired++;
+    return true;
+  }
+
+  /** 착탄 범위 피해 (플레이어 중심이 반경 안이면) */
+  private splashAt(p: Spit, x: number, z: number): void {
+    if (p.splash <= 0) return;
+    const t = this.target;
+    if (!t.isAlive() || Math.hypot(t.position.x - x, t.position.z - z) > p.splash) return;
+    const h = this.hit;
+    h.damage = p.damage;
+    h.point.set(x, p.y, z);
+    h.direction.set(p.dx, 0, p.dz);
+    h.sourceId = p.sourceId;
+    h.special = true;
+    h.attackId = p.attackId;
+    if (t.receiveAttack(h)) this.stats.splashHit++;
+    h.attackId = undefined;
   }
 
   step(dt: number): void {
@@ -162,10 +203,12 @@ export class EnemyProjectiles {
         h.direction.set(p.dx, 0, p.dz);
         h.sourceId = p.sourceId;
         h.special = true;
+        h.attackId = p.attackId;
         t.receiveAttack(h);
+        h.attackId = undefined;
         this.stats.hitPlayer++;
         p.active = false;
-        this.onImpact?.(hx, p.y, hz, false);
+        this.onImpact?.(hx, p.y, hz, false, p.splash);
         continue;
       }
       if (wall) {
@@ -173,7 +216,8 @@ export class EnemyProjectiles {
         const hz = p.z + (z1 - p.z) * wallT;
         this.stats.hitWall++;
         p.active = false;
-        this.onImpact?.(hx, p.y, hz, true);
+        this.splashAt(p, hx, hz);
+        this.onImpact?.(hx, p.y, hz, true, p.splash);
         continue;
       }
       p.x = x1; p.z = z1;
@@ -181,7 +225,8 @@ export class EnemyProjectiles {
       if (expire) {
         p.active = false;
         this.stats.expired++;
-        this.onImpact?.(p.x, 0.05, p.z, true); // 바닥에 떨어짐
+        this.splashAt(p, p.x, p.z);
+        this.onImpact?.(p.x, 0.05, p.z, true, p.splash); // 바닥에 떨어짐
       }
     }
   }
@@ -223,7 +268,7 @@ export class EnemyProjectiles {
     for (const p of this.pool) p.active = false;
     this.lastFire = -10;
     this.reservations.length = 0;
-    this.stats = { fired: 0, hitPlayer: 0, hitWall: 0, expired: 0, denied: 0 };
+    this.stats = { fired: 0, hitPlayer: 0, hitWall: 0, expired: 0, denied: 0, splashHit: 0, bossFired: 0 };
     this.render(1);
   }
 

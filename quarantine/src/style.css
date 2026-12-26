@@ -396,8 +396,11 @@ h2 { margin: 8px 0 12px; font-size: clamp(22px, 4.6vw, 30px); letter-spacing: 0.
 .boss-bar i { position: absolute; left: 0; top: 0; bottom: 0; }
 .boss-trail { background: rgba(255, 220, 160, 0.55); transition: width 0.6s ease-out 0.25s; }
 .boss-fill { background: linear-gradient(90deg, #7a120c, #d8331f 60%, #ff6a3a); }
-.boss-mark { left: 50% !important; width: 2px; background: rgba(255, 255, 255, 0.55); }
+.boss-mark { left: 40%; width: 2px; background: rgba(255, 255, 255, 0.55); }
 .hud-boss.p2 .boss-fill { background: linear-gradient(90deg, #5a0418, #d0103a 60%, #ff3a5a); animation: bosspulse 0.9s ease-in-out infinite; }
+.hud-boss.weak .boss-name em { color: #ffe066; animation: bossweak 0.35s ease-in-out infinite alternate; }
+@keyframes bossweak { from { opacity: 0.6; } to { opacity: 1; } }
+.hud-boss.weak .boss-bar { border-color: rgba(255, 224, 102, 0.9); }
 .hud-boss.p2 .boss-bar { border-color: rgba(255, 60, 90, 0.8); box-shadow: 0 0 22px rgba(255, 30, 60, 0.45); }
 @keyframes bosspulse { 50% { filter: brightness(1.35); } }
 .boss-hp { margin-top: 3px; font-size: 11px; color: var(--ink-dim); font-variant-numeric: tabular-nums; letter-spacing: 0.06em; }
