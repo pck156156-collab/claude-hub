@@ -1214,8 +1214,9 @@ body.touch .tc-tac { display: block; }
 .ach-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .ach-card { display: grid; grid-template-columns: 46px minmax(0, 1fr); grid-template-rows: auto auto auto auto; column-gap: 10px; row-gap: 3px; padding: 10px 12px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); border-radius: 4px; opacity: 0.8; }
 .ach-card.got { opacity: 1; border-color: rgba(255, 200, 90, 0.6); background: linear-gradient(135deg, rgba(255, 190, 70, 0.12), rgba(255, 255, 255, 0.02)); }
-.ach-medal { grid-row: span 4; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; font-size: 22px; background: rgba(0, 0, 0, 0.35); border: 2px solid var(--line); filter: grayscale(1); }
-.ach-card.got .ach-medal { filter: none; border-color: #ffc85a; box-shadow: 0 0 14px rgba(255, 190, 70, 0.45); }
+.ach-medal { grid-row: span 4; display: grid; place-items: center; width: 50px; height: 50px; }
+.ach-medal .ico { width: 50px; height: 50px; }
+.ach-card.got .ach-medal .ico { filter: drop-shadow(0 0 8px rgba(255, 190, 70, 0.45)); }
 .ach-name { font-weight: 800; letter-spacing: 0.12em; font-size: 13px; }
 .ach-cond { font-size: 12px; color: var(--ink-dim); }
 .ach-prog { height: 5px; background: rgba(255, 255, 255, 0.08); border-radius: 3px; overflow: hidden; }
@@ -1232,3 +1233,13 @@ body.touch .tc-tac { display: block; }
 .tac-m { font-size: 10px; color: var(--ink-dim); }
 .tac-k { position: absolute; top: 8px; right: 8px; font-style: normal; font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 3px; background: var(--tac); color: #111; }
 @media (max-width: 720px) { .ach-list { grid-template-columns: 1fr; } }
+
+/* 4차 에셋: 전술 보급품 아이콘 (직접 그린 SVG) */
+.ico { display: block; flex: none; }
+.tac-slot .ic { color: var(--tac, #fff); display: block; }
+.tac-slot .ico { width: 20px; height: 20px; }
+.tc-tac-btn .ic { color: var(--tac, #fff); display: grid; place-items: center; }
+.tc-tac-btn .ico { width: 22px; height: 22px; }
+.tc-tac-btn .n { font-size: 9px; }
+.tac-n { display: flex; align-items: center; gap: 7px; }
+.tac-n .ico { width: 22px; height: 22px; }

@@ -25,7 +25,7 @@ import bossAnimsUrl from '../assets/models/boss-anims.glb?url';
 import bossSwipeHfUrl from '../assets/models/boss-swipe-hf.glb?url';
 import polyUrl from '../assets/models/polyart-zombies.glb?url';
 import { retargetClips } from './Retarget';
-import { EnemyKind } from '../config/GameConfig';
+import { BossType, EnemyKind } from '../config/GameConfig';
 import { clamp, wrapAngle } from '../core/random';
 import { BOSS_TYPES, ELITE_CONFIG } from './EnemyData';
 import { Zombie, ZombieState } from './Zombie';
@@ -38,7 +38,16 @@ const MODELED: ReadonlySet<EnemyKind> = new Set<EnemyKind>(['walker', 'runner', 
 /** 보스 모델 크기 (예전 절차적 보스 키에 맞춤: HEIGHT × scale × 이 값) */
 const BOSS_SIZE = 0.85;
 /** 보스 한 번 동작: 타격(손이 닿는) 순간의 동작 시각 (초) */
-const BOSS_HIT = { BossSwipe: 1.0, BossScream: 1.1, BossGrab: 0.9, BossSwipeHF: 1.3 } as const;
+const BOSS_HIT: Record<string, number> = { BossSwipe: 1.0, BossScream: 1.1, BossGrab: 0.9, BossSwipeHF: 1.3 };
+/**
+ * 4차 보스 에셋 끼워넣기 칸: src/assets/models/boss4/ 에 파일이 있으면 자동으로 쓰고, 없으면 임시(기존 보스 동작 · 색 · 체형)로.
+ * - anims.glb : 보스 뼈대로 옮긴 새 동작 (scripts/convert-boss4-anims.mjs 로 만듦). 동작 이름은 BOSS4_CLIPS, 타격 시각은 파일 안 hits
+ * - brute.glb · reaper.glb · plague.glb : 유형별 모델 (Mixamo 뼈 이름 스킨 메시). 기존 보스 동작을 이 뼈대로 옮겨 씀
+ */
+const BOSS4 = import.meta.glob('../assets/models/boss4/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+const boss4Url = (name: string): string | undefined => Object.entries(BOSS4).find(([k]) => k.endsWith(`/${name}.glb`))?.[1];
+/** 새 동작 이름 (anims.glb 안) — 있으면 임시 동작 대신 씀 */
+export const BOSS4_CLIPS = ['BossSlam', 'BossChargePrep', 'BossChargeRecover', 'BossRoar', 'ReaperSlash1', 'ReaperSlash2', 'ReaperSlash3', 'ReaperLeapPrep', 'ReaperLeap', 'ReaperLand', 'PlagueSpit', 'PlaguePool'] as const;
 /**
  * 보스 할퀴기(근접 패턴)에 새 동작(Mixamo 'Mutant Swiping', 왼팔 크게 할퀴기)을 쓸지. 시험 단계.
  * 주소 뒤에 ?bossswipe=old 를 붙이면 예전 동작. 일반 좀비 10종은 언제나 예전 동작 그대로
@@ -114,6 +123,11 @@ export class ZombieModels {
   enabled = true;
   private zombie: Template | null = null;
   private bossTpl: Template | null = null;
+  /** 유형별 보스 모델 (boss4/<유형>.glb 가 있을 때만) */
+  private bossTypeTpl: Partial<Record<BossType, Template>> = {};
+  private bossTypePool: Partial<Record<BossType, Inst[]>> = {};
+  /** 불러온 4차 보스 에셋 (테스트 · 디버그) */
+  boss4Loaded: { clips: string[]; models: BossType[] } = { clips: [], models: [] };
   /** Polyart 좀비 10종 · 각 뼈대의 걸음 폭 비 */
   private polyTpls: Template[] = [];
   private polyK: number[] = [];
@@ -127,7 +141,7 @@ export class ZombieModels {
   playerClips: THREE.AnimationClip[] = [];
   private readonly material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9, metalness: 0 });
   private readonly sphere = new THREE.SphereGeometry(1, 12, 9);
-  private readonly live = new Map<number, Inst>();
+  readonly live = new Map<number, Inst>();
   private readonly pool: { zombie: Inst[]; men: Inst[][]; boss: Inst[]; poly: Inst[][] } = { zombie: [], men: [[], [], []], boss: [], poly: [] };
   private readonly frustum = new THREE.Frustum();
   private readonly projScreen = new THREE.Matrix4();
@@ -195,10 +209,42 @@ export class ZombieModels {
           console.warn('보스 새 할퀴기 동작을 불러오지 못해 예전 동작을 씁니다:', err);
         }
       }
+      if (this.bossTpl) await this.loadBoss4(loader, readBinary);
       this.ready = true;
     } catch (err) {
       console.warn('좀비 모델을 불러오지 못해 기본 모델로 표시합니다:', err);
       this.failed = true;
+    }
+  }
+
+  /** 4차 보스 에셋 (있을 때만). 하나가 실패해도 나머지 · 임시 구현은 그대로 */
+  private async loadBoss4(loader: GLTFLoader, read: (u: string) => Promise<ArrayBuffer>): Promise<void> {
+    const tpl = this.bossTpl!;
+    const au = boss4Url('anims');
+    if (au) {
+      try {
+        const g = await loader.parseAsync(await read(au), '');
+        const hits = (g.scene.userData?.hits ?? {}) as Record<string, number>;
+        for (const c of g.animations) {
+          if (!(BOSS4_CLIPS as readonly string[]).includes(c.name)) continue;
+          tpl.clips.set(c.name, c);
+          if (typeof hits[c.name] === 'number') BOSS_HIT[c.name] = hits[c.name];
+          this.boss4Loaded.clips.push(c.name);
+        }
+      } catch (err) { console.warn('4차 보스 동작을 불러오지 못해 임시 동작을 씁니다:', err); }
+    }
+    for (const type of ['brute', 'reaper', 'plague'] as BossType[]) {
+      const u = boss4Url(type);
+      if (!u) continue;
+      try {
+        const g = await loader.parseAsync(await read(u), '');
+        const t = buildBossTemplate(g, []);
+        const r = retargetClips(cloneSkinned(tpl.root), [...tpl.clips.values()], t.root);
+        t.clips = new Map(r.clips.map((c) => [c.name, c]));
+        this.bossTypeTpl[type] = t;
+        this.bossTypePool[type] = [];
+        this.boss4Loaded.models.push(type);
+      } catch (err) { console.warn(`4차 보스 모델(${type})을 불러오지 못해 임시 모델을 씁니다:`, err); }
     }
   }
 
@@ -244,7 +290,7 @@ export class ZombieModels {
   dispose(): void {
     for (const inst of this.live.values()) this.release(inst);
     this.live.clear();
-    for (const list of [this.pool.zombie, ...this.pool.men, this.pool.boss]) for (const i of list) disposeInst(this.scene, i);
+    for (const list of [this.pool.zombie, ...this.pool.men, this.pool.boss, ...Object.values(this.bossTypePool)]) for (const i of list ?? []) disposeInst(this.scene, i);
     this.material.dispose();
     this.sphere.dispose();
   }
@@ -257,8 +303,10 @@ export class ZombieModels {
     const men = !poly && z.stats.kind === 'runner';
     const outfit = Math.floor(z.variant * 97) % 3;
     const pi = Math.floor(z.variant * 997) % Math.max(1, this.polyTpls.length);
-    const list = boss ? this.pool.boss : poly ? this.pool.poly[pi] : men ? this.pool.men[outfit] : this.pool.zombie;
-    const inst = list.pop() ?? (boss ? this.createBoss(this.bossTpl!) : poly ? this.createTextured(this.polyTpls[pi], false, this.polyK[pi]) : this.create(men ? this.men[outfit] : this.zombie!, men));
+    const btype = boss ? z.stats.boss?.type : undefined;
+    const bTpl = (btype && this.bossTypeTpl[btype]) || this.bossTpl!;
+    const list = boss ? (btype && this.bossTypePool[btype]) || this.pool.boss : poly ? this.pool.poly[pi] : men ? this.pool.men[outfit] : this.pool.zombie;
+    const inst = list.pop() ?? (boss ? this.createBoss(bTpl) : poly ? this.createTextured(this.polyTpls[pi], false, this.polyK[pi]) : this.create(men ? this.men[outfit] : this.zombie!, men));
     inst.onceT = -1;
     inst.zid = z.id;
     inst.holder.visible = true;
@@ -286,7 +334,7 @@ export class ZombieModels {
     if (z.stats.elite) inst.shirt.lerp(this.gold, 0.45);
     inst.tint.set(1, 1, 1);
     // 보스 유형 구분 (임시: 같은 보스 모델에 색만 다르게 — BRUTE 원색 · REAPER 보랏빛 · PLAGUE 녹색)
-    if (boss && z.stats.boss) inst.tint.set(BOSS_TYPES[z.stats.boss.type].tint);
+    if (boss && z.stats.boss && inst.tpl === this.bossTpl) inst.tint.set(BOSS_TYPES[z.stats.boss.type].tint);
     if (z.stats.elite) inst.tint.lerp(this.gold, 0.4);
     this.setupExtras(inst, z);
     this.scene.add(inst.holder);
@@ -298,7 +346,8 @@ export class ZombieModels {
     this.scene.remove(inst.holder);
     for (const e of inst.extras) this.scene.remove(e);
     inst.extras.length = 0;
-    const list = inst.boss ? this.pool.boss : inst.poly ? this.pool.poly[this.polyTpls.indexOf(inst.tpl)] : inst.men ? this.pool.men[this.men.indexOf(inst.tpl)] : this.pool.zombie;
+    const bt = inst.boss ? (Object.keys(this.bossTypeTpl) as BossType[]).find((k) => this.bossTypeTpl[k] === inst.tpl) : undefined;
+    const list = inst.boss ? (bt ? this.bossTypePool[bt]! : this.pool.boss) : inst.poly ? this.pool.poly[this.polyTpls.indexOf(inst.tpl)] : inst.men ? this.pool.men[this.men.indexOf(inst.tpl)] : this.pool.zombie;
     list.push(inst);
   }
 
@@ -413,7 +462,7 @@ export class ZombieModels {
     inst.holder.rotation.set(0, yaw, 0);
     const wide = s.kind === 'tank' ? 1.3 : s.kind === 'exploder' ? 1.12 : s.kind === 'runner' ? 0.94 : 1;
     // 보스 유형 체형 (임시 구분: REAPER 마르고 큼 · PLAGUE 넓고 낮음)
-    const shape = inst.boss && s.boss ? BOSS_TYPES[s.boss.type].shape : null;
+    const shape = inst.boss && s.boss && inst.tpl === this.bossTpl ? BOSS_TYPES[s.boss.type].shape : null;
     if (shape) inst.holder.scale.set(H * shape[0], H * shape[1], H * shape[0]);
     else inst.holder.scale.set(H * wide, H, H * wide);
 
@@ -508,27 +557,31 @@ export class ZombieModels {
   private bossClip(inst: Inst, z: Zombie, H: number, moving: boolean, speed: number): [string, number, number] {
     const b = z.stats.boss;
     // 한 번 동작은 타격 순간이 공격 판정 시각(준비 시간, 2페이즈 단축 포함)에 맞게 배속
-    const hitAt = (clip: keyof typeof BOSS_HIT, windup: number): number => clamp(BOSS_HIT[clip] / Math.max(0.2, windup), 0.5, 2.5);
+    const hitAt = (clip: string, windup: number): number => clamp((BOSS_HIT[clip] ?? 1) / Math.max(0.2, windup), 0.5, 2.5);
+    // 새 동작(4차 에셋)이 있으면 그것, 없으면 임시 동작
+    const has = (n: string) => inst.actions.has(n);
+    const once = (n: string, tmp: string, w: number, fade: number): [string, number, number] => has(n) ? [n, hitAt(n, w), fade] : [tmp, hitAt(tmp, w), fade];
     if (z.state === ZombieState.Spawn) return ['BossScream', clamp(2.8 / Math.max(0.5, z.stats.spawnTime), 0.8, 2), 0.2];
     if (z.state === ZombieState.Special && b) {
       const w = bossHitTime(z);
       const hf = inst.actions.has('BossSwipeHF');
       switch (z.special) {
         case 'melee': return hf ? ['BossSwipeHF', hitAt('BossSwipeHF', w), 0.15] : ['BossSwipe', hitAt('BossSwipe', w), 0.15];
-        case 'slam': return ['BossScream', hitAt('BossScream', w), 0.15];
-        case 'chargePrep': return ['BossGrab', hitAt('BossGrab', w), 0.2];
-        case 'roar': return ['BossScream', clamp(2.8 / b.phase2.roarTime, 1, 2.2), 0.15];
+        case 'slam': return once('BossSlam', 'BossScream', w, 0.15);
+        case 'chargePrep': return once('BossChargePrep', 'BossGrab', w, 0.2);
+        case 'roar': return has('BossRoar') ? ['BossRoar', clamp((this.clipLen(inst, 'BossRoar') || 2.8) / b.phase2.roarTime, 0.6, 2.2), 0.15] : ['BossScream', clamp(2.8 / b.phase2.roarTime, 1, 2.2), 0.15];
         case 'charge': return ['BossRun', clamp(b.chargeSpeed / (NATURAL.BossRun * H), 0.5, 2.8), 0.12];
         // REAPER: 왼쪽 할퀴기 → 반대쪽 할퀴기 → 앞으로 덮치는 강타 (임시: 기존 보스 동작 재사용)
-        case 'slash1': return ['BossSwipe', hitAt('BossSwipe', w), 0.12];
-        case 'slash2': return hf ? ['BossSwipeHF', hitAt('BossSwipeHF', w), 0.12] : ['BossSwipe', hitAt('BossSwipe', w), 0.12];
-        case 'slash3': return ['BossGrab', hitAt('BossGrab', w), 0.12];
-        case 'leapPrep': return ['BossGrab', clamp(0.55 / Math.max(0.3, w), 0.4, 1.2), 0.2];
-        case 'leap': return ['BossRun', 1.6, 0.1];
+        case 'slash1': return once('ReaperSlash1', 'BossSwipe', w, 0.12);
+        case 'slash2': return has('ReaperSlash2') ? once('ReaperSlash2', 'BossSwipe', w, 0.12) : hf ? ['BossSwipeHF', hitAt('BossSwipeHF', w), 0.12] : ['BossSwipe', hitAt('BossSwipe', w), 0.12];
+        case 'slash3': return once('ReaperSlash3', 'BossGrab', w, 0.12);
+        case 'leapPrep': return has('ReaperLeapPrep') ? once('ReaperLeapPrep', 'BossGrab', w, 0.2) : ['BossGrab', clamp(0.55 / Math.max(0.3, w), 0.4, 1.2), 0.2];
+        case 'leap': return has('ReaperLeap') ? ['ReaperLeap', clamp((this.clipLen(inst, 'ReaperLeap') || 0.75) / Math.max(0.3, b.reaper?.leapAir ?? 0.75), 0.5, 2.5), 0.1] : ['BossRun', 1.6, 0.1];
         // PLAGUE: 독 뱉기 · 장판 = 포효 동작 (임시)
-        case 'spitPrep': return ['BossScream', hitAt('BossScream', w), 0.15];
-        case 'poolPrep': return ['BossScream', hitAt('BossScream', w), 0.15];
-        case 'recover': case 'land': return ['BossIdle', 0.6, 0.3];
+        case 'spitPrep': return once('PlagueSpit', 'BossScream', w, 0.15);
+        case 'poolPrep': return once('PlaguePool', 'BossScream', w, 0.15);
+        case 'land': return has('ReaperLand') ? ['ReaperLand', 1, 0.1] : ['BossIdle', 0.6, 0.3];
+        case 'recover': return z.special === 'recover' && b.type === 'brute' && has('BossChargeRecover') ? ['BossChargeRecover', 1, 0.2] : ['BossIdle', 0.6, 0.3];
       }
     }
     if (z.state === ZombieState.Attack) return ['BossSwipe', hitAt('BossSwipe', z.stats.attackWindup), 0.15];
@@ -539,6 +592,10 @@ export class ZombieModels {
     }
     void inst;
     return ['BossIdle', 1, 0.3];
+  }
+
+  private clipLen(inst: Inst, name: string): number {
+    return inst.actions.get(name)?.getClip().duration ?? 0;
   }
 
   /** Polyart 좀비 동작 고르기 (보스 동작을 옮긴 것) → [동작, 배속, 섞는 시간] */

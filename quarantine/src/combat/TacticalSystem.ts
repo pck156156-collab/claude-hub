@@ -34,7 +34,9 @@ const FLIGHT_TIME = 0.45;
 export class TacticalSystem {
   readonly kit = new TacticalKit();
   private readonly flights: Flight[] = [];
-  private readonly flightMeshes: THREE.Mesh[] = [];
+  /** 날아가는 물건 (슬롯마다 EMP · 소이탄 · 유인 장치 모델 중 하나만 보임) */
+  private readonly flightMeshes: THREE.Group[] = [];
+  private readonly kitRes: { geos: THREE.BufferGeometry[]; mats: THREE.Material[] } = { geos: [], mats: [] };
   private readonly beacon: THREE.Group;
   private readonly beaconLight: THREE.Mesh;
   private readonly ray: RayHit = { t: 0, x: 0, z: 0, nx: 0, nz: 0, collider: null as never };
@@ -49,20 +51,48 @@ export class TacticalSystem {
   onLanded: ((id: TacticalId, x: number, z: number) => void) | null = null;
 
   constructor(private readonly scene: THREE.Scene, private readonly collision: CollisionWorld, private readonly hazards: GroundHazards, private readonly fx: TacticalFx) {
-    const geo = new THREE.IcosahedronGeometry(0.14, 1);
+    // 직접 만든 저폴리 모델 (기본 도형 조합, 텍스처 없음). 형상 · 재질은 모든 슬롯이 함께 씀
+    const G = this.kitRes.geos, M = this.kitRes.mats;
+    const g = <T extends THREE.BufferGeometry>(x: T): T => { G.push(x); return x; };
+    const m = <T extends THREE.Material>(x: T): T => { M.push(x); return x; };
+    const metal = m(new THREE.MeshStandardMaterial({ color: 0x3b4046, roughness: 0.45, metalness: 0.6 }));
+    const dark = m(new THREE.MeshStandardMaterial({ color: 0x1c1f22, roughness: 0.7 }));
+    const glow = (c: number) => m(new THREE.MeshBasicMaterial({ color: c, toneMapped: false }));
+    const empGlow = glow(0x6cc8ff), fireGlow = glow(0xff8a3a), decoyGlow = glow(0xffd166);
+    const red = m(new THREE.MeshStandardMaterial({ color: 0x8e2a1c, roughness: 0.55, metalness: 0.2 }));
+    const cyl = (rt: number, rb: number, h: number, y: number, seg = 10) => g(new THREE.CylinderGeometry(rt, rb, h, seg).translate(0, y, 0));
+    const empBody = cyl(0.075, 0.075, 0.17, 0), empBand = cyl(0.079, 0.079, 0.035, 0.02), empCap = cyl(0.035, 0.045, 0.05, 0.11, 8);
+    const empPin = g(new THREE.TorusGeometry(0.028, 0.008, 6, 12).translate(0.05, 0.13, 0));
+    const fireBody = cyl(0.06, 0.07, 0.2, -0.01), fireNeck = cyl(0.03, 0.05, 0.06, 0.12, 8), fireTip = g(new THREE.SphereGeometry(0.035, 8, 6).translate(0, 0.17, 0));
+    const dcBody = g(new THREE.BoxGeometry(0.16, 0.08, 0.12)), dcLens = g(new THREE.SphereGeometry(0.045, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.04, 0));
+    const build = (parts: [THREE.BufferGeometry, THREE.Material][]): THREE.Group => {
+      const grp = new THREE.Group();
+      for (const [geo, mat] of parts) { const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; grp.add(mesh); }
+      return grp;
+    };
     for (let i = 0; i < 4; i++) {
       this.flights.push({ active: false, id: 'emp', x0: 0, z0: 0, x1: 0, z1: 0, t: 0 });
-      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
-      m.visible = false;
-      m.frustumCulled = false;
-      scene.add(m);
-      this.flightMeshes.push(m);
+      const slot = new THREE.Group();
+      const emp = build([[empBody, metal], [empBand, empGlow], [empCap, dark], [empPin, metal]]);
+      const fire = build([[fireBody, red], [fireNeck, dark], [fireTip, fireGlow]]);
+      const dec = build([[dcBody, dark], [dcLens, decoyGlow]]);
+      emp.name = 'emp'; fire.name = 'incendiary'; dec.name = 'decoy';
+      slot.add(emp, fire, dec);
+      slot.scale.setScalar(1.6);
+      slot.visible = false;
+      scene.add(slot);
+      this.flightMeshes.push(slot);
     }
-    // 유인 장치: 작은 기둥 + 깜빡이는 머리 (임시 모델: 기본 도형)
+    // 유인 장치 (설치): 받침 + 기둥 + 안테나 + 깜빡이는 등
     this.beacon = new THREE.Group();
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.7, 8).translate(0, 0.35, 0), new THREE.MeshStandardMaterial({ color: 0x3a3a40, roughness: 0.6 }));
-    this.beaconLight = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 8).translate(0, 0.78, 0), new THREE.MeshBasicMaterial({ color: 0xffd166, toneMapped: false }));
-    this.beacon.add(pole, this.beaconLight);
+    const base = new THREE.Mesh(g(new THREE.CylinderGeometry(0.22, 0.26, 0.08, 12).translate(0, 0.04, 0)), dark);
+    const pole = new THREE.Mesh(cyl(0.05, 0.07, 0.55, 0.35, 8), metal);
+    const box = new THREE.Mesh(g(new THREE.BoxGeometry(0.2, 0.14, 0.14).translate(0, 0.66, 0)), dark);
+    const ant = new THREE.Mesh(cyl(0.008, 0.012, 0.35, 0.9, 5), metal);
+    this.beaconLight = new THREE.Mesh(g(new THREE.SphereGeometry(0.075, 12, 8).translate(0, 0.78, 0)), decoyGlow);
+    const tip = new THREE.Mesh(g(new THREE.SphereGeometry(0.025, 6, 4).translate(0, 1.08, 0)), decoyGlow);
+    this.beacon.add(base, pole, box, ant, this.beaconLight, tip);
+    this.beacon.traverse((o) => { o.frustumCulled = false; });
     this.beacon.visible = false;
     scene.add(this.beacon);
   }
@@ -164,7 +194,9 @@ export class TacticalSystem {
       if (!f.active) continue;
       const k = Math.min(1, f.t / FLIGHT_TIME);
       m.position.set(f.x0 + (f.x1 - f.x0) * k, 1.2 + Math.sin(Math.PI * k) * 1.6 - k * 1.1, f.z0 + (f.z1 - f.z0) * k);
-      (m.material as THREE.MeshBasicMaterial).color.set(TACTICAL[f.id].color);
+      for (const c of m.children) c.visible = c.name === f.id;
+      // 던진 물건이 빙글빙글 돌며 날아감
+      m.rotation.set(f.t * 14, Math.atan2(f.x1 - f.x0, f.z1 - f.z0), 0);
     }
     const d = this.decoy;
     this.beacon.visible = d.active;
@@ -175,9 +207,9 @@ export class TacticalSystem {
   }
 
   dispose(): void {
-    for (const m of this.flightMeshes) { this.scene.remove(m); (m.material as THREE.Material).dispose(); }
-    this.flightMeshes[0]?.geometry.dispose();
+    for (const m of this.flightMeshes) this.scene.remove(m);
     this.scene.remove(this.beacon);
-    this.beacon.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
+    for (const x of this.kitRes.geos) x.dispose();
+    for (const x of this.kitRes.mats) x.dispose();
   }
 }

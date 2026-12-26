@@ -6,6 +6,7 @@
  */
 import { TACTICAL, type TacticalId } from '../meta/Tactical';
 import { L, onLangChange } from './i18n';
+import { tacticalIcon } from './Icons';
 
 export class TacticalHUD {
   onUse: ((slot: 0 | 1) => void) | null = null;
@@ -18,12 +19,12 @@ export class TacticalHUD {
     this.pc = document.createElement('div');
     this.pc.className = 'tac-hud';
     this.pc.id = 'tac-hud';
-    this.pc.innerHTML = [0, 1].map((i) => `<button type="button" class="tac-slot" data-slot="${i}"><kbd>${i ? 'E' : 'Q'}</kbd><span class="n"></span><b class="c"></b></button>`).join('') + '<span class="tac-shield" hidden></span>';
+    this.pc.innerHTML = [0, 1].map((i) => `<button type="button" class="tac-slot" data-slot="${i}"><kbd>${i ? 'E' : 'Q'}</kbd><span class="ic"></span><span class="n"></span><b class="c"></b></button>`).join('') + '<span class="tac-shield" hidden></span>';
     hudParent.appendChild(this.pc);
     this.shield = this.pc.querySelector('.tac-shield') as HTMLElement;
     this.touch = document.createElement('div');
     this.touch.className = 'tc-tac';
-    this.touch.innerHTML = [0, 1].map((i) => `<button type="button" class="tc-btn tc-tac-btn" data-slot="${i}"><span class="n"></span><b class="c"></b></button>`).join('');
+    this.touch.innerHTML = [0, 1].map((i) => `<button type="button" class="tc-btn tc-tac-btn" data-slot="${i}"><span class="ic"></span><span class="n"></span><b class="c"></b></button>`).join('');
     (touchParent ?? hudParent).appendChild(this.touch);
     for (const b of [...this.pc.querySelectorAll<HTMLButtonElement>('.tac-slot'), ...this.touch.querySelectorAll<HTMLButtonElement>('.tc-tac-btn')]) {
       const slot = Number(b.dataset.slot) as 0 | 1;
@@ -48,6 +49,7 @@ export class TacticalHUD {
       (b.querySelector('.c') as HTMLElement).textContent = `×${counts[id]}`;
       b.style.setProperty('--tac', d.color);
       b.classList.toggle('empty', counts[id] <= 0);
+      if (b.dataset.id !== id) (b.querySelector('.ic') as HTMLElement).innerHTML = tacticalIcon(id);
       b.dataset.id = id;
       b.title = `${L(d.name, d.nameEn)} — ${L(d.desc, d.descEn)}`;
     });

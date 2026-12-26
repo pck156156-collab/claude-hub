@@ -7,6 +7,7 @@ import { ACHIEVEMENTS } from '../meta/Achievements';
 import { TACTICAL, TACTICAL_DROP, TACTICAL_IDS, type TacticalId } from '../meta/Tactical';
 import type { Profile } from '../meta/Profile';
 import { L, onLangChange } from './i18n';
+import { medalIcon, tacticalIcon } from './Icons';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const fmt = (n: number) => Math.floor(n).toLocaleString('en-US');
@@ -31,7 +32,7 @@ export class AchievementUI {
       const pct = Math.round((Math.min(cur, goal) / goal) * 100);
       const rw = a.reward.kind === 'credits' ? `+${fmt(a.reward.amount)} CR` : '';
       return `<div class="ach-card${st ? ' got' : ''}" data-id="${a.id}">
-        <span class="ach-medal" aria-hidden="true">${st ? a.medal : '🔒'}</span>
+        <span class="ach-medal" aria-hidden="true">${medalIcon(a.id, !!st)}</span>
         <span class="ach-name">${a.name}</span>
         <span class="ach-cond">${L(a.cond, a.condEn)}</span>
         <span class="ach-prog"><i style="width:${st ? 100 : pct}%"></i></span>
@@ -51,7 +52,7 @@ export class AchievementUI {
       const t = TACTICAL[id];
       const i = sel.indexOf(id);
       return `<button type="button" class="tac-card${i >= 0 ? ' on' : ''}" data-id="${id}" aria-pressed="${i >= 0}" style="--tac:${t.color}">
-        <span class="tac-n">${L(t.name, t.nameEn)}</span>${i >= 0 ? `<i class="tac-k">${i ? 'E' : 'Q'}</i>` : ''}
+        <span class="tac-n">${tacticalIcon(id)}${L(t.name, t.nameEn)}</span>${i >= 0 ? `<i class="tac-k">${i ? 'E' : 'Q'}</i>` : ''}
         <span class="tac-d">${L(t.desc, t.descEn)}</span><span class="tac-m">${L('최대', 'Max')} ${t.max}</span></button>`;
     }).join('');
     for (const b of $('tac-pick').querySelectorAll<HTMLButtonElement>('.tac-card')) {

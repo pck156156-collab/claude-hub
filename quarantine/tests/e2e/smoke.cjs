@@ -1426,7 +1426,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   // ══ S30. 업적 · 저장 v4: v3 저장으로 시작(크레딧 · 장비 · 조각 유지) → 실제 보스 처치 사건으로 업적 달성 · 크레딧 1회 · 새로고침 유지 · 업적 탭 훈장 표시 · 전술 선택 저장
   {
     const v3 = { v: 3, credits: 4321, owned: ['jacket_riot'], equipped: { body: 'jacket_riot' }, fragments: 6, collected: ['jacket_riot'], stats: { bosses: 3, plays: 5 } };
-    const init = `try { if (!sessionStorage.getItem('__s30')) { localStorage.setItem('quarantine.profile.v1', ${JSON.stringify(JSON.stringify(v3))}); sessionStorage.setItem('__s30', '1'); } } catch (e) {}`;
+    const init = `try { if (!localStorage.getItem('__s30')) { localStorage.setItem('quarantine.profile.v1', ${JSON.stringify(JSON.stringify(v3))}); localStorage.setItem('__s30', '1'); } } catch (e) {}`;
     const { ctx, p, errs } = await open(b, fileUrl, {}, init);
     await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
     const r = await p.evaluate(() => {
@@ -1448,17 +1448,21 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       g.zombies.notifyDamaged(boss);
       d1.creditsAgain = g.profile.credits;
       g.profile.setTactical(['shield', 'decoy']);
+      const st = JSON.parse(localStorage.getItem('quarantine.profile.v1'));
+      d1.stored = { credits: st.credits, ach: Object.keys(st.achievements || {}).length, tac: st.tactical, flag: localStorage.getItem('__s30') };
       return { d0, d1 };
     });
+    // Chromium 은 localStorage 쓰기를 조금 뒤에 디스크로 옮김 → 저장 직후 곧바로 새로고침하면 마지막 쓰기가 빠질 수 있어 잠깐 기다림
+    await wait(1500);
     await p.reload({ waitUntil: 'domcontentloaded' });
     await p.waitForFunction(() => window.__game, null, { timeout: 120000 });
     await p.waitForTimeout(300);
     await p.evaluate(() => { const t = document.getElementById('title-view'); if (t && !t.hidden) t.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); });
     await p.click('.nav-item[data-tab="achievements"]');
-    const ui = await p.evaluate(() => ({
+    const ui = await p.evaluate(() => ({ flag: localStorage.getItem('__s30'),
       v: window.__game.profile.data.v, credits: window.__game.profile.credits, ach: Object.keys(window.__game.profile.data.achievements).length,
       got: document.querySelectorAll('.ach-card.got').length, cards: document.querySelectorAll('.ach-card').length,
-      medal: document.querySelector('.ach-card.got .ach-medal')?.textContent, tac: [...window.__game.profile.data.tactical], frag: window.__game.profile.fragments,
+      medal: !!document.querySelector('.ach-card.got .ach-medal svg.medal-ico:not(.locked)') && document.querySelectorAll('.ach-card:not(.got) .ach-medal svg.locked').length === 2, tac: [...window.__game.profile.data.tactical], frag: window.__game.profile.fragments,
       tabVisible: !document.querySelector('.menu-tab[data-panel="achievements"]').hidden,
     }));
     await p.click('.nav-item[data-tab="contracts"]');
@@ -1467,7 +1471,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const ok = r.d0.v === 4 && r.d0.credits === 4321 && r.d0.frag === 6 && r.d0.owned && r.d0.eq === 'jacket_riot' &&
       r.d1.p2 === 2 && r.d1.kills === 1 && r.d1.ach.join() === ['first_blood', 'phase_breaker', 'speed_killer', 'untouchable'].sort().join() && gained >= 1500 + 2500 + 4000 + 5000 &&
       r.d1.creditsAgain === r.d1.credits && r.d1.runAch.length === 4 &&
-      ui.v === 4 && ui.credits === r.d1.credits && ui.ach === 4 && ui.got === 4 && ui.cards === 6 && ui.medal && ui.medal !== '🔒' && ui.tac.join() === 'shield,decoy' && ui.frag >= 6 && ui.tabVisible &&
+      ui.v === 4 && ui.credits === r.d1.credits && ui.ach === 4 && ui.got === 4 && ui.cards === 6 && ui.medal === true && ui.tac.join() === 'shield,decoy' && ui.frag >= 6 && ui.tabVisible &&
       pick.sort().join() === 'decoy,shield' && errs.length === 0;
     rec('S30', '업적 · 저장 v4: v3 저장 그대로 읽기(크레딧 · 장비 · 조각 유지) · 실제 보스 처치로 FIRST BLOOD · UNTOUCHABLE · SPEED KILLER · PHASE BREAKER 달성 · 보상 1회 · 새로고침 유지 · 업적 탭 훈장 4/6 · 전술 선택 저장',
       ok, `${JSON.stringify(r)} · 화면 ${JSON.stringify(ui)} · 선택 ${pick} · 오류 ${errs.length}`);
