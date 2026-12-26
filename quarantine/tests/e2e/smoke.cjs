@@ -213,6 +213,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const warmAll = () => p.evaluate(() => {
       const g = window.__game; const P = g.player.position; const T = P.constructor;
       ['walker', 'runner', 'spitter', 'exploder', 'tank'].forEach((k, i) => { for (const elite of [false, true]) { const z = g.zombies.spawnKind(k, P.x - 6 + i * 3, P.z - 7 - (elite ? 3 : 0), { elite }); z.state = 'chase'; z.stateTime = 9; } });
+      // 좀비 외형(모델 종류)은 무작위라 워밍업에서 빠진 외형이 뒤 구간에서 처음 그려지며 텍스처가 늘어 보일 수 있음 → 모든 외형을 한 번씩 그려 둠
+      const rnd = Math.random;
+      for (let j = 0; j < 12; j++) { Math.random = () => (j + 0.5) / 997; try { const z = g.zombies.spawnKind('walker', P.x - 7 + j * 1.2, P.z - 13); z.state = 'chase'; z.stateTime = 9; } finally { Math.random = rnd; } }
       g.zombies.spawnBoss(0, g.gameCamera.camera); window.__play(4);
       for (const z of g.zombies.zombies) z.takeDamage({ damage: 1e7, point: z.position.clone(), direction: new T(0, 0, -1), sourceId: 'warm', attackId: 4242 });
       window.__play(3);
@@ -438,6 +441,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       window.__run(31 * 60);
       return { mid, done: g.contractRun.done, t: Math.round(g.waves.time), at: Math.round(g.contractRun.doneAt) };
     });
+    // 4차: 보스 처치로 달성한 업적의 크레딧 보상(1회)이 보유 크레딧에 더해짐
+    r.achCr = await p.evaluate(() => { const R = { first_blood: 1500, boss_hunter: 6000, untouchable: 5000, speed_killer: 4000, hardcore_slayer: 5000, phase_breaker: 2500 }; return Object.keys(window.__game.profile.data.achievements).reduce((a, k) => a + (R[k] || 0), 0); });
     await p.evaluate(() => window.__game.goToMenu());
     // 조각 상자: 크레딧 차감 없음 · 조각 −10 · 천장 +1 (같은 천장) · 함께 저장
     await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('quarantine.profile.v1')); d.fragments = 10; d.pity = 3; localStorage.setItem('quarantine.profile.v1', JSON.stringify(d)); window.__game.profile.data = d; });
@@ -450,7 +455,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       r.cards === 10 && r.sel.c === 'sweep_first' && r.sel.on === 'true' && /첫 번째 소탕/.test(r.sel.play) &&
       r.kill.kills === 60 && r.kill.done && r.kill.toasts === 1 && r.kill.shown && r.kill.hud[0] === '10 / 50' && r.kill.hud[3] === '40 / 50' && r.kill.hud[4] === '완료' &&
       r.boss.a !== null && r.boss.c !== null && r.boss.d1 === 1 && r.boss.d2 === 2 && r.boss.bosses === 2 && r.boss.runFr === 3 && r.boss.saved === 3 &&
-      r.result.contract === 300 && r.result.total === r.result.base + 300 && r.result.fr === 3 && r.result.cr === r.result.total && r.result.times === 1 && r.result.rows === 8 && /계약 완료/.test(r.result.ctext) && /3 \/ 10/.test(r.result.prog) &&
+      r.result.contract === 300 && r.result.total === r.result.base + 300 && r.result.fr === 3 && r.result.cr === r.result.total + r.achCr && r.result.times === 1 && r.result.rows === 8 && /계약 완료/.test(r.result.ctext) && /3 \/ 10/.test(r.result.prog) &&
       r.again.cr === r.result.cr && r.again.plays === 1 &&
       !r.nohit.mid && r.nohit.done && r.nohit.at >= 239 && r.nohit.at <= 242 &&
       r.fcrate.frag === 0 && r.fcrate.pity === 4 || false,
@@ -1105,12 +1110,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       for (let i = 0; i < 90; i++) { g.player.position.x += 0.05; g.advance(1 / 60, false); g.renderFrame(1 / 60, 1, false); if (i % 30 === 0) hp.push(head.getWorldPosition(new V()).toArray().map((v) => +v.toFixed(3))); }
       return { parts, head: g.model.looks.head?.kind, back: g.model.looks.back?.kind, moved: hp.length === 3 && hp[0][0] !== hp[2][0] };
     });
-    const ok = r.load.v === 3 && r.load.cr === 60000 && r.load.fr === 3 && r.load.plays === 4 && r.load.col.includes('helmet_hazmat') && r.load.col.includes('pack_radio') && r.load.locked > 0 && r.load.locked < r.load.cards &&
+    const ok = r.load.v === 4 && r.load.cr === 60000 && r.load.fr === 3 && r.load.plays === 4 && r.load.col.includes('helmet_hazmat') && r.load.col.includes('pack_radio') && r.load.locked > 0 && r.load.locked < r.load.cards &&
       r.preview.look1 === 'helmet' && r.preview.parts1 > 0 && r.preview.geoRepeat === 0 && r.preview.same && r.preview.yawBack === 3.14 && r.preview.lockedLook && r.preview.lockedTxt && r.preview.temp &&
       r.restore.sel === null && r.restore.head !== 'helmet' &&
       r.disc.afterBuy === 1 && r.disc.shown && /NEW EQUIPMENT DISCOVERED/.test(r.disc.txt) && r.disc.col &&
       r.crate.first === 1 && r.crate.firstCol === 1 && r.crate.second === 0 && r.crate.secondCol === 0 &&
-      r.reload.col && r.reload.cr && r.reload.v === 3 &&
+      r.reload.col && r.reload.cr && r.reload.v === 4 &&
       r.anim.parts > 0 && r.anim.head === 'helmet' && r.anim.moved;
     rec('S25', '장비 도감: 수집 인정 · 수집률 · 잠금 · 3D 임시 착용(실제 착용 불변) · 복원 · 모델 중복 없음 · 신규 알림 1회 · 재실행 유지 · 착용 애니메이션',
       ok && errs.length === 0, `${JSON.stringify(r).slice(0, 1800)} · 오류 ${errs.length}`);
@@ -1226,7 +1231,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
         return p.evaluate((s) => document.querySelector(s).scrollTop, sel);
       };
       const r = { minH: await p.evaluate(() => Math.min(...[...document.querySelectorAll('.nav-item')].map((e) => e.getBoundingClientRect().height))) };
-      if (n[0] === 'L') r.navScroll = await swipe('.menu-nav');
+      // 탭이 많으면(4차: 10개) 손가락으로 여러 번 밀어 맨 아래까지 (더 이상 안 내려갈 때까지, 최대 4번)
+      if (n[0] === 'L') { let last = -1; for (let k = 0; k < 4; k++) { r.navScroll = await swipe('.menu-nav'); if (r.navScroll === last) break; last = r.navScroll; } }
       const c = await p.evaluate(() => { const e = document.querySelector('.nav-item[data-tab=credits]').getBoundingClientRect(); return [e.x + e.width / 2, e.y + e.height / 2, e.top >= 0 && e.bottom <= innerHeight && e.right <= innerWidth]; });
       r.creditsVisible = c[2]; await p.touchscreen.tap(c[0], c[1]); await wait(300); r.tab = await p.evaluate(() => window.__game.ui.currentTab);
       await p.evaluate(() => window.__game.ui.showTab('settings')); await wait(400);
