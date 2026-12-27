@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { EFFECTS_CONFIG } from '../config/GameConfig';
 import { ParticlePool } from './ParticlePool';
+import { GroundDecals } from './GroundDecals';
 
 const tmpColor = new THREE.Color();
 
@@ -13,6 +14,8 @@ export class Effects {
   readonly debris: ParticlePool;
   readonly casings: ParticlePool;
   readonly smoke: ParticlePool;
+  /** 바닥 핏자국 · 피 웅덩이 · 그을음 */
+  readonly decals = new GroundDecals();
   private readonly flash: THREE.Group;
   private readonly flashLight: THREE.PointLight;
   private flashTimer = 0;
@@ -21,6 +24,7 @@ export class Effects {
   /** 그래픽 품질: 파티클 양 배율 */
   setDensity(d: number): void {
     for (const p of [this.sparks, this.debris, this.casings, this.smoke]) p.density = d;
+    this.decals.density = Math.min(1, d * 1.3);
   }
   private readonly scene: THREE.Scene;
 
@@ -44,6 +48,7 @@ export class Effects {
     );
     this.smoke = new ParticlePool(160, new THREE.PlaneGeometry(1, 1), smokeMaterial(), { billboard: true });
     for (const p of [this.debris, this.casings, this.smoke, this.sparks]) scene.add(p.mesh);
+    scene.add(this.decals.mesh);
     this.smoke.mesh.renderOrder = 4;
     this.sparks.mesh.renderOrder = 6;
 
@@ -143,13 +148,29 @@ export class Effects {
         vy: 0.8 + Math.random() * 2.2,
         vz: direction.z * (1.5 + Math.random() * 2.5) + (Math.random() - 0.5) * 2.2,
         life: 0.7, size: 0.04 + Math.random() * 0.04, endScale: 0.4, gravity: 14, bounce: 0.1, spin: 8,
-        color: tmpColor.setRGB(0.32, 0.05, 0.04),
+        color: tmpColor.setRGB(0.12, 0.012, 0.01),
+      });
+    }
+    // 뒤로 뿜어지는 가는 피 줄기 (진행 방향으로 늘어남)
+    for (let i = 0; i < Math.max(1, Math.round(4 * scale)); i++) {
+      this.debris.spawn({
+        x: point.x, y: point.y, z: point.z,
+        vx: direction.x * (3 + Math.random() * 3) + (Math.random() - 0.5) * 1.5,
+        vy: 0.5 + Math.random() * 1.8,
+        vz: direction.z * (3 + Math.random() * 3) + (Math.random() - 0.5) * 1.5,
+        life: 0.4, size: 1, endScale: 0.4, gravity: 12, bounce: 0, stretch: 0.01, shape: [0.035, 0.035, 0.04],
+        color: tmpColor.setRGB(0.07, 0.004, 0.004),
       });
     }
     this.smoke.spawn({
-      x: point.x, y: point.y, z: point.z, vx: direction.x * 0.8, vy: 0.2, vz: direction.z * 0.8,
-      life: 0.35, size: 0.25, endScale: 2.2, drag: 3, spin: 1, color: tmpColor.setRGB(0.45, 0.16, 0.13),
+      x: point.x, y: point.y, z: point.z, vx: direction.x * 1.1, vy: 0.15, vz: direction.z * 1.1,
+      life: 0.45, size: 0.32, endScale: 2.6, drag: 3, spin: 1, color: tmpColor.setRGB(0.42, 0.06, 0.05),
     });
+    // 바닥에 튄 피 (맞은 자리 뒤쪽)
+    if (Math.random() < 0.35 + 0.35 * Math.min(1, scale)) {
+      const d = 0.3 + Math.random() * 0.8;
+      this.decals.add(Math.random() < 0.3 ? 'drip' : 'splat', point.x + direction.x * d, point.z + direction.z * d, (0.35 + Math.random() * 0.4) * Math.max(0.6, Math.min(1.3, scale)));
+    }
     for (let i = 0; i < 3; i++) {
       const v = randomHemisphere(direction.clone().negate(), 0.8);
       this.sparks.spawn({
@@ -187,7 +208,10 @@ export class Effects {
   }
 
   /** 좀비 사망: 쓰러지는 자리 먼지 */
-  zombieDeath(center: THREE.Vector3): void {
+  zombieDeath(center: THREE.Vector3, scale = 1): void {
+    // 쓰러진 자리에 천천히 번지는 피 웅덩이 + 주변 튄 피
+    this.decals.add('pool', center.x + (Math.random() - 0.5) * 0.3, center.z + (Math.random() - 0.5) * 0.3, (1.1 + Math.random() * 0.5) * scale, 32, 2.4);
+    this.decals.add('splat', center.x + (Math.random() - 0.5) * 0.9, center.z + (Math.random() - 0.5) * 0.9, (0.6 + Math.random() * 0.4) * scale, 30);
     for (let i = 0; i < 6; i++) {
       const a = Math.random() * Math.PI * 2;
       this.smoke.spawn({
@@ -312,6 +336,15 @@ export class Effects {
       });
     }
     this.shockwave(center.x, center.z, radius, 0xff8a30, 0.4);
+    this.decals.add('scorch', center.x, center.z, radius * 0.9, 40, 0.15, true);
+    // 피어오르는 검은 연기 기둥 (천천히)
+    for (let i = 0; i < 8; i++) {
+      this.smoke.spawn({
+        x: center.x + (Math.random() - 0.5) * 0.8, y: 0.8 + i * 0.25, z: center.z + (Math.random() - 0.5) * 0.8,
+        vx: (Math.random() - 0.5) * 0.4, vy: 1.2 + Math.random() * 0.8, vz: (Math.random() - 0.5) * 0.4,
+        life: 2.2 + Math.random() * 0.8, size: 0.8, endScale: 3.6, drag: 0.8, spin: 0.3, color: tmpColor.setRGB(0.12, 0.11, 0.1),
+      });
+    }
     this.burstLight(center.x, 1.4, center.z, 0xff9040, 40, 0.25);
   }
 
@@ -423,6 +456,15 @@ export class Effects {
   }
 
   /** 보스가 땅에서 올라올 때 · 돌진이 벽에 부딪힐 때 먼지 */
+  /** 달릴 때 발밑 흙먼지 (작고 낮게) */
+  footDust(x: number, z: number, vx: number, vz: number): void {
+    this.smoke.spawn({
+      x: x + (Math.random() - 0.5) * 0.2, y: 0.08, z: z + (Math.random() - 0.5) * 0.2,
+      vx: -vx * 0.12 + (Math.random() - 0.5) * 0.3, vy: 0.25 + Math.random() * 0.2, vz: -vz * 0.12 + (Math.random() - 0.5) * 0.3,
+      life: 0.55 + Math.random() * 0.25, size: 0.22, endScale: 3, drag: 2.5, spin: 0.6, color: tmpColor.setRGB(0.48, 0.45, 0.4),
+    });
+  }
+
   dustBurst(center: THREE.Vector3, radius: number): void {
     for (let i = 0; i < 10; i++) {
       const a = Math.random() * Math.PI * 2;
@@ -488,6 +530,7 @@ export class Effects {
     this.debris.update(dt, camera);
     this.casings.update(dt, camera);
     this.smoke.update(dt, camera);
+    this.decals.update(dt);
   }
 
   clear(): void {
@@ -496,6 +539,7 @@ export class Effects {
     this.lightTimer = 0;
     this.flashLight.color.setHex(0xffb45c);
     for (const p of [this.sparks, this.debris, this.casings, this.smoke]) p.clear();
+    this.decals.clear();
     this.flash.visible = false;
     this.flashLight.intensity = 0;
     this.flashTimer = 0;
@@ -507,6 +551,7 @@ export class Effects {
     this.waveGeometry?.dispose();
     for (const g of this.arcGeometries.values()) g.dispose();
     for (const p of [this.sparks, this.debris, this.casings, this.smoke]) p.dispose();
+    this.scene.remove(this.decals.mesh); this.decals.mesh.geometry.dispose(); (this.decals.mesh.material as THREE.ShaderMaterial).uniforms.map.value.dispose(); (this.decals.mesh.material as THREE.Material).dispose();
     this.flash.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); }

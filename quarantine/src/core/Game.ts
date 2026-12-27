@@ -107,6 +107,7 @@ export class Game {
   /** 맵을 새로 불러온 횟수 (테스트 · 디버그) */
   mapLoads = 0;
   private retiredTextures: THREE.Texture[] = [];
+  private dustTimer = 0;
   private retiredFrames = 0;
   private readonly envZones: DangerZone[] = [];
   readonly gameCamera: GameCamera;
@@ -1090,7 +1091,7 @@ export class Game {
     // 좀비 처치 · 플레이어 피격 · 사망
     this.zombies.onKilled = (z) => {
       this.dropXp(z);
-      this.effects.zombieDeath(z.position);
+      this.effects.zombieDeath(z.position, z.stats.appearance.scale);
       this.effects.killPop(z.position, z.stats.appearance.scale, z.stats.elite);
       this.audio.bodyFall();
       this.ui.flashHit(true);
@@ -2023,6 +2024,15 @@ export class Game {
     this.updateObjective(boss !== null);
     if (this.state === 'playing') this.threats.update(this.zombies.zombies, this.gameCamera.camera, window.innerWidth, window.innerHeight);
     else this.threats.clear();
+    // 달릴 때 발밑 흙먼지
+    if (this.state === 'playing') {
+      const v = this.player.velocity, sp = Math.hypot(v.x, v.z);
+      this.dustTimer -= dt * Math.min(1.4, sp / 4);
+      if (sp > 2.5 && this.dustTimer <= 0) {
+        this.dustTimer = 0.24;
+        this.effects.footDust(this.player.position.x, this.player.position.z, v.x, v.z);
+      }
+    }
     this.effects.update(dt, this.gameCamera.camera);
 
     this.ui.setWaveStatus(this.waves.wave, this.waves.time, this.zombies.aliveCount);
