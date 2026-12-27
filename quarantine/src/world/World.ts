@@ -9,7 +9,9 @@ import { buildFactory } from './maps/Factory';
 import { buildHospital } from './maps/Hospital';
 import { SPECIAL_EVENTS } from './SpecialEvents';
 import { StaticBatch, worldUV } from './StaticBatch';
-import { decalTexture, facadeTexture, setTextureSink } from './textures';
+import { contactShadowTexture, decalTexture, facadeTexture, setTextureSink, shutterTexture } from './textures';
+
+interface FacadeMats { trim: THREE.MeshStandardMaterial; plinth: THREE.MeshStandardMaterial; metal: THREE.MeshStandardMaterial; ac: THREE.MeshStandardMaterial; shutter: THREE.MeshStandardMaterial; dark: THREE.MeshStandardMaterial }
 import { pbrMaterial, setPbrDetail } from './pbrTextures';
 
 /** 카메라 시야를 가릴 수 있는 건물. GameCamera 가 투명도를 조절한다. */
@@ -485,6 +487,16 @@ export class World {
     const roofMat = new THREE.MeshStandardMaterial({ color: 0x55524c, roughness: 1 });
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1c1b1a, roughness: 1 });
     const batch = new StaticBatch();
+    // 벽 디테일 재질 (건물마다 따로: 카메라를 가릴 때 이 건물만 반투명)
+    const trimCol = new THREE.Color(colors[1]);
+    const D: FacadeMats = {
+      trim: new THREE.MeshStandardMaterial({ color: trimCol.clone().multiplyScalar(1.6), roughness: 0.9 }),
+      plinth: new THREE.MeshStandardMaterial({ color: trimCol.clone().multiplyScalar(0.7), roughness: 0.95 }),
+      metal: new THREE.MeshStandardMaterial({ color: 0x4a4d4f, roughness: 0.6, metalness: 0.5 }),
+      ac: new THREE.MeshStandardMaterial({ color: 0x9a9b96, roughness: 0.7, metalness: 0.2 }),
+      shutter: new THREE.MeshStandardMaterial({ map: shutterTexture(seed), roughness: 0.7, metalness: 0.4 }),
+      dark: darkMat,
+    };
     const tile = 12; // 텍스처 한 장 = 가로 4칸 · 세로 4층 = 12단위
 
     const alongX = w >= d;
@@ -511,6 +523,22 @@ export class World {
       // 지붕 마감 / 부서진 단면
       const broken = ch < h - 0.5;
       batch.add(new THREE.BoxGeometry(1, 1, 1), broken ? darkMat : roofMat, cx, ch + 0.12, cz, 0, 0, 0, cw + (broken ? 0 : 0.3), 0.25, cd + (broken ? 0 : 0.3));
+      // 바깥 벽면 디테일: 긴 면 두 개 + 양 끝 기둥의 옆면
+      const faces: [number, number, number, number, number][] = alongX
+        ? [[cx, z + d / 2, 0, 1, cw], [cx, z - d / 2, 0, -1, cw]]
+        : [[x + w / 2, cz, 1, 0, cd], [x - w / 2, cz, -1, 0, cd]];
+      if (i === 0) faces.push(alongX ? [x - span / 2, z, -1, 0, d] : [x, z - span / 2, 0, -1, w]);
+      if (i === cols - 1) faces.push(alongX ? [x + span / 2, z, 1, 0, d] : [x, z + span / 2, 0, 1, w]);
+      for (const [fx, fz, nx, nz, L] of faces) this.facadeDetail(batch, D, fx, fz, nx, nz, L, ch, rng, i === Math.floor(cols / 2));
+      // 모서리 기둥 (양 끝 기둥의 바깥 모서리 두 개)
+      if (i === 0 || i === cols - 1) {
+        const e = i === 0 ? -1 : 1;
+        for (const sd of [1, -1]) {
+          const px = alongX ? x + e * span / 2 : x + sd * w / 2;
+          const pz = alongX ? z + sd * d / 2 : z + e * span / 2;
+          batch.add(this.detailBox, D.plinth, px, ch / 2, pz, 0, 0, 0, 0.42, ch + 0.05, 0.42, { cast: false });
+        }
+      }
       if (broken) {
         // 철근
         for (let k = 0; k < 3; k++) {
@@ -535,10 +563,76 @@ export class World {
     this.collision.addBox(x, z, w, d, 0, maxH);
     this.occluders.push({
       box: new THREE.Box3(new THREE.Vector3(x - w / 2, 0, z - d / 2), new THREE.Vector3(x + w / 2, maxH + 0.4, z + d / 2)),
-      materials: [facadeMat, roofMat, darkMat],
+      materials: [facadeMat, roofMat, darkMat, D.trim, D.plinth, D.metal, D.ac, D.shutter],
       opacity: 1,
     });
   }
+
+  /**
+   * 벽 한 면의 입체 디테일 (외벽 텍스처의 창 배치에 맞춤: 창은 3 m 간격 · 층 높이 3 m, 창 가운데 = 3k + 1.5):
+   * 바닥 띠(기단) · 층 띠 · 창턱 · 창 위 인방 · 에어컨 실외기 · 빗물 홈통 · (가운데 기둥) 1층 문 · 셔터 · 벽 밑 그늘
+   * (fx, fz) 면의 가운데, (nx, nz) 바깥 방향, L 면 길이, H 높이
+   */
+  private facadeDetail(B: StaticBatch, M: FacadeMats, fx: number, fz: number, nx: number, nz: number, L: number, H: number, rng: Random, entrance: boolean): void {
+    const box = this.detailBox;
+    const ax = nz !== 0; // 면이 X 방향으로 뻗음
+    const ry = ax ? 0 : Math.PI / 2;
+    // 면 위 좌표 u(면 방향 월드 좌표) · 바깥으로 o 만큼 나온 자리
+    const at = (u: number, o: number): [number, number] => (ax ? [u, fz + nz * o] : [fx + nx * o, u]);
+    const u0 = (ax ? fx : fz) - L / 2, u1 = u0 + L;
+    const add = (mat: THREE.Material, u: number, y: number, o: number, len: number, h: number, dep: number, cast = false) => {
+      const [px, pz] = at(u, o);
+      B.add(box, mat, px, y, pz, 0, ry, 0, len, h, dep, { cast });
+    };
+    // 기단 (바닥 띠) · 층 띠
+    add(M.plinth, (u0 + u1) / 2, 0.35, 0.06, L + 0.02, 0.7, 0.14);
+    for (let y = 3; y < H - 0.4; y += 3) add(M.trim, (u0 + u1) / 2, y, 0.06, L + 0.02, 0.2, 0.14);
+    // 옥상 난간 띠
+    add(M.trim, (u0 + u1) / 2, H - 0.15, 0.08, L + 0.16, 0.3, 0.2);
+    // 창 (텍스처와 같은 자리): 창턱 · 인방 · 가끔 실외기
+    const k0 = Math.ceil((u0 + 0.4 - 1.5) / 3), k1 = Math.floor((u1 - 0.4 - 1.5) / 3);
+    const doorK = entrance ? Math.round((((u0 + u1) / 2) - 1.5) / 3) : -9999;
+    for (let k = k0; k <= k1; k++) {
+      const u = 3 * k + 1.5;
+      for (let f = 0; 3 * f + 2.6 < H; f++) {
+        const base = 3 * f;
+        if (f === 0 && k === doorK) continue;
+        add(M.trim, u, base + 0.68, 0.14, 2.2, 0.14, 0.3);
+        add(M.trim, u, base + 2.5, 0.08, 2.15, 0.16, 0.18);
+        if (f > 0 && rng.chance(0.08)) {
+          add(M.ac, u + rng.range(-0.4, 0.4), base + 0.38, 0.27, 0.78, 0.52, 0.5, true);
+          add(M.dark, u, base + 0.38, 0.53, 0.5, 0.36, 0.02);
+        }
+      }
+    }
+    // 1층 출입구: 문(어두운 틀 안) 또는 녹슨 셔터
+    if (entrance && doorK >= k0 - 1 && doorK <= k1 + 1) {
+      const u = 3 * doorK + 1.5;
+      if (rng.chance(0.5)) {
+        add(M.plinth, u, 1.25, 0.08, 1.7, 2.5, 0.16);
+        add(M.dark, u, 1.15, 0.17, 1.3, 2.25, 0.02);
+        add(M.trim, u, 2.62, 0.25, 2.2, 0.12, 0.5, true);
+      } else {
+        add(M.shutter, u, 1.3, 0.05, 2.6, 2.6, 0.08);
+        add(M.metal, u, 2.68, 0.12, 2.8, 0.24, 0.24, true);
+      }
+    }
+    // 빗물 홈통 (면 끝 가까이, 위에서 바닥까지)
+    if (L > 4 && rng.chance(0.6)) {
+      const u = rng.chance(0.5) ? u0 + 0.3 : u1 - 0.3;
+      const [px, pz] = at(u, 0.12);
+      B.add(this.pipeGeo, M.metal, px, H / 2, pz, 0, 0, 0, 1, H, 1, { cast: false });
+      for (let y = 1.5; y < H; y += 3) add(M.metal, u, y, 0.06, 0.1, 0.06, 0.14);
+    }
+    // 벽 밑 그늘 (땅에 닿는 곳이 어두워 건물이 바닥에 붙어 보이게)
+    const [gx, gz] = at((u0 + u1) / 2, 0.7);
+    B.add(this.contactGeo, this.contactMat, gx, 0.008, gz, 0, ax ? (nz > 0 ? 0 : Math.PI) : (nx > 0 ? Math.PI / 2 : -Math.PI / 2), 0, L + 1.2, 1, 1.4, { cast: false });
+  }
+
+  private readonly detailBox = new THREE.BoxGeometry(1, 1, 1);
+  private readonly pipeGeo = new THREE.CylinderGeometry(0.06, 0.06, 1, 6);
+  private readonly contactGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  private readonly contactMat = new THREE.MeshBasicMaterial({ map: contactShadowTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
 
   /** 무너진 건물 터: 높이가 제각각인 벽 조각 + 잔해 */
   ruin(x: number, z: number, w: number, d: number): void {

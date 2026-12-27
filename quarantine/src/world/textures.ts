@@ -305,3 +305,41 @@ export function hazardTexture(): THREE.CanvasTexture {
 export function setTextureSinkPush(t: THREE.Texture): void {
   textureSink?.push(t);
 }
+
+/** 녹슨 철제 셔터 (가로 골) */
+export function shutterTexture(seed: number): THREE.CanvasTexture {
+  const S = 128;
+  const [c, ctx] = canvas(S, S);
+  const rng = new Random(seed + 7);
+  ctx.fillStyle = '#6b6e6c';
+  ctx.fillRect(0, 0, S, S);
+  for (let y = 0; y < S; y += 6) {
+    ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(0, y, S, 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(0, y + 4, S, 2);
+  }
+  blotches(ctx, S, S, rng, 10, 'rgba(110,55,20,0.4)', 4, 16);
+  // 낙서 줄
+  ctx.strokeStyle = rng.chance(0.5) ? 'rgba(180,40,40,0.55)' : 'rgba(40,90,160,0.55)';
+  ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(20, 70); ctx.bezierCurveTo(40, 30, 70, 100, 105, 55); ctx.stroke();
+  speckle(ctx, S, S, rng, 300, 'rgba(255,255,255,0.06)', 'rgba(0,0,0,0.12)');
+  return toTexture(c);
+}
+
+/** 벽 밑 그늘: 위쪽(벽 쪽)이 어둡고 바깥으로 옅어짐, 좌우 끝도 부드럽게 */
+export function contactShadowTexture(): THREE.CanvasTexture {
+  const W = 64, H = 64;
+  const [c, ctx] = canvas(W, H);
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, 'rgba(0,0,0,0.55)');
+  g.addColorStop(0.35, 'rgba(0,0,0,0.25)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = 'destination-in';
+  const e = ctx.createLinearGradient(0, 0, W, 0);
+  e.addColorStop(0, 'rgba(0,0,0,0)'); e.addColorStop(0.08, 'rgba(0,0,0,1)'); e.addColorStop(0.92, 'rgba(0,0,0,1)'); e.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = e;
+  ctx.fillRect(0, 0, W, H);
+  return toTexture(c);
+}
