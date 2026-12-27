@@ -57,7 +57,7 @@ export async function loadGearModels(loader: GLTFLoader, read: (url: string) => 
       const geo = m.geometry.clone().applyMatrix4(m.matrixWorld);
       for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
       const src = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial;
-      const material = new THREE.MeshStandardMaterial({ map: src.map ?? null, color: src.map ? 0xffffff : src.color, roughness: 0.82, metalness: 0.08 });
+      const material = new THREE.MeshStandardMaterial({ map: src.map ?? null, color: src.map ? 0xffffff : src.color, roughness: 0.82, metalness: 0.08, side: THREE.DoubleSide });
       if (material.map) material.map.colorSpace = THREE.SRGBColorSpace;
       // 헬멧: 얼굴을 가로지르는 턱끈(아래쪽 30%)은 잘라냄
       models.set(name, { geometry: name === 'helmet_qrf' ? cutBelow(geo, 0.3) : geo, material });

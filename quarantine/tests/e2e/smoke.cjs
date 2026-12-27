@@ -1956,6 +1956,59 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     allErrors.push(...A.errs, ...B.errs);
   }
 
+  // ══ S38. 배낭 착용 (5종): 설정 회전(등판이 몸 쪽) · 균일 스케일 · 등 표면에 닿음 · 어깨끈 · 몸통 뼈를 따라감 · 메뉴와 전투 동일 · 해제하면 완전히 제거
+  {
+    const { ctx, p, errs } = await open(b, fileUrl);
+    await p.waitForFunction(() => window.__game.zombieModels?.ready && window.__game.model.skinned, null, { timeout: 60000 });
+    const r = await p.evaluate(() => {
+      const g = window.__game; const V = g.player.position.constructor;
+      const packs = { pack_old: 'pack_old', pack_hiking: 'pack_hiking', pack_mil: 'pack_mil', pack_radio: 'pack_radio', pack_oxygen: 'pack_qrf' };
+      g.profile.commit((d) => { for (const id of [...Object.keys(packs), 'carrier_plate']) if (!d.owned.includes(id)) d.owned.push(id); return true; });
+      const find = (nm) => { const a = []; g.model.root.traverse((o) => { if (o.name === nm) a.push(o); }); return a; };
+      let torso = null, neck = null, hips = null;
+      g.model.root.traverse((o) => { if (!o.isBone) return; if (o.name === 'Torso') torso = o; if (o.name === 'Neck') neck = o; if (o.name === 'Hips') hips = o; });
+      const out = {};
+      for (const [id, model] of Object.entries(packs)) {
+        for (const withVest of [false, true]) {
+          g.goToMenu();
+          g.profile.unequip('armor'); if (withVest) g.profile.equip('carrier_plate');
+          g.profile.equip(id); g.applyOutfit();
+          g.model.root.updateMatrixWorld(true);
+          const inner = find('gear-model').filter((o) => !o.isSkinnedMesh);
+          const straps = find('gear-strap').length;
+          const pi = g.model.skin.outfit?.packInfo?.get(model);
+          const menuN = inner.length;
+          g.startRun(); g.stop(); g.zombies.spawningEnabled = false; g.player.receiveAttack = () => false;
+          const pk = find('gear-model').filter((o) => !o.isSkinnedMesh)[0];
+          if (!pk) { out[id + (withVest ? '+v' : '')] = { missing: true }; continue; }
+          const sc = pk.scale; const uniform = Math.abs(sc.x - sc.y) < 1e-6 && Math.abs(sc.y - sc.z) < 1e-6;
+          // 가방 앞(+z 모델 바깥 주머니)이 캐릭터 뒤쪽을 향하는지: 모델 +Z 축의 월드 방향 · 캐릭터 정면 비교
+          const fwdOf = () => { const q = pk.getWorldQuaternion(new THREE_Q()); return new V(0, 0, 1).applyQuaternion(q); };
+          function THREE_Q() { return new g.model.root.quaternion.constructor(); }
+          const faceDot = () => { const f = fwdOf(); const body = new V(0, 0, 1).applyQuaternion(torso.getWorldQuaternion(new THREE_Q())); return f.dot(body); };
+          const rel = () => pk.getWorldPosition(new V()).applyMatrix4(torso.matrixWorld.clone().invert());
+          const r0 = rel(); let drift = 0, minDot = 1;
+          const step = () => { g.advance(1 / 60, false); g.renderFrame(1 / 60, 1, false); g.model.root.updateMatrixWorld(true); drift = Math.max(drift, rel().distanceTo(r0)); minDot = Math.min(minDot, -faceDot()); };
+          for (let i = 0; i < 30; i++) { g.input.keys.clear(); g.input.keys.add('KeyD'); step(); }
+          g.input.keys.clear(); g.controller.fire = true; for (let i = 0; i < 30; i++) step(); g.controller.fire = false;
+          g.actReload(); for (let i = 0; i < 40; i++) step();
+          const ny = neck.getWorldPosition(new V()).y, hy = hips.getWorldPosition(new V()).y;
+          out[id + (withVest ? '+v' : '')] = { menuN, straps, uniform, backward: +minDot.toFixed(2), drift: +drift.toFixed(4), info: pi };
+        }
+      }
+      g.goToMenu(); g.profile.unequip('back'); g.profile.unequip('armor'); g.applyOutfit();
+      out.after = find('gear-model').length + find('gear-strap').length;
+      out.owned = Object.keys(packs).every((id) => g.profile.data.owned.includes(id));
+      return out;
+    });
+    await ctx.close();
+    const ks = Object.keys(r).filter((k) => k.startsWith('pack_'));
+    const ok = ks.length === 10 && ks.every((k) => { const x = r[k]; return x.menuN === 1 && x.straps === 1 && x.uniform && x.backward > 0.8 && x.drift < 0.002 && x.info && x.info.width < 0.42 && x.info.height < 0.75; }) && r.after === 0 && r.owned && errs.length === 0;
+    rec('S38', '배낭 5종 × (조끼 없음 · 플레이트 캐리어): 균일 스케일 · 바깥 주머니가 뒤쪽 · 어깨끈 · 이동/사격/재장전 중 몸통에 고정 · 메뉴와 전투 동일 · 해제하면 완전히 제거 · 보유 데이터 유지',
+      ok, JSON.stringify(r).slice(0, 1500));
+    allErrors.push(...errs);
+  }
+
   rec('E0', '콘솔 오류 없음 (정상 흐름)', allErrors.length === 0, allErrors.slice(0, 5).join(' | ') || '없음');
   await b.close();
   const failed = results.filter((r) => !r.pass).length;

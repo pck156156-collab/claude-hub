@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Look, SlotId } from '../meta/Equipment';
 import { gearModel, type GearModel } from './GearModels';
+import { BACKPACK_FITS, type BackpackFit } from './BackpackFit';
 
 export type OutfitLooks = Partial<Record<SlotId, Look>>;
 
@@ -112,7 +113,8 @@ export class OutfitRenderer {
       this.attached.delete(slot);
       const look = looks[slot];
       if (!look) continue;
-      const objs = this.partsFor(look);
+      // 배낭은 조끼 두께에 따라 등 표면이 달라짐 → 조끼 외형을 함께 넘김 (캐시 키에도 포함)
+      const objs = slot === 'back' ? this.partsFor(look, looks.armor) : this.partsFor(look);
       for (const o of objs) (o.userData.bone as THREE.Object3D ?? this.mesh.parent!).add(o);
       this.attached.set(slot, objs);
     }
@@ -144,6 +146,8 @@ export class OutfitRenderer {
     const feet = looks.feet?.slot === 'feet' ? looks.feet : null;
     const hardHead = looks.head?.slot === 'head' && (looks.head.kind === 'helmet' || looks.head.kind === 'hardhat');
     const hairCut = this.headMinY + this.headH * 0.64;
+    // 모델 조끼 아래 몸통: 조끼 안쪽 면보다 바깥에 있는 셔츠 정점(어깨뼈 · 등)을 조끼 안으로 넣음 → 셔츠가 조끼 밖으로 비치지 않음
+    const vestCap = looks.armor?.slot === 'armor' && gearModel(looks.armor.model) ? this.vestCap(looks.armor) : null;
     const shirt = new THREE.Color(body?.color ?? this.colors.shirt), shirt2 = new THREE.Color(body?.color2 ?? body?.color ?? this.colors.shirt);
     const pants = new THREE.Color(legs?.color ?? this.colors.pants), pants2 = new THREE.Color(legs?.color2 ?? legs?.color ?? this.colors.pants);
     const skin = new THREE.Color(this.colors.skin);
@@ -182,12 +186,58 @@ export class OutfitRenderer {
           set(i, y < footMinY + 0.012 ? c2.set(feet.sole ?? feet.color) : c1.set(feet.color));
           bulk = feet.bulk ?? 1;
         }
+        if (vestCap && bulk === 1 && /^(Body|Hips|Abdomen|Torso|Neck|Shoulder[LR])$/.test(nm)) {
+          const o = vestCap(B[i * 3], B[i * 3 + 1], B[i * 3 + 2]);
+          if (o) { const q = o.applyMatrix4(this.fromBody); P[i * 3] = q.x; P[i * 3 + 1] = q.y; P[i * 3 + 2] = q.z; continue; }
+        }
         if (bulk !== 1) { const o = this.inflate(i, bulk).applyMatrix4(this.fromBody); P[i * 3] = o.x; P[i * 3 + 1] = o.y; P[i * 3 + 2] = o.z; }
       }
     }
     this.pos.needsUpdate = true;
     this.col.needsUpdate = true;
     this.mesh.geometry.computeBoundingBox();
+  }
+
+  /**
+   * 조끼 안쪽 한계: 몸통 축(몸 공간 cx, cz) 둘레를 높이 2.5cm × 각도 32칸으로 나눠, 칸마다 조끼 정점 반지름의 최댓값 - 두께.
+   * 반환 함수는 그 한계보다 바깥인 몸 정점을 한계 - 여유 로 당긴 위치(몸 공간)를, 아니면 null 을 준다. 조끼가 없는 칸(팔 구멍 · 목)은 그대로.
+   */
+  private vestCap(armor: Look): ((x: number, y: number, z: number) => THREE.Vector3 | null) | null {
+    const vest = this.partsFor(armor).find((o) => (o as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh | undefined;
+    if (!vest) return null;
+    const T = this.torsoBox, cx = (T.min.x + T.max.x) / 2, cz = (T.min.z + T.max.z) / 2;
+    const pa = vest.geometry.getAttribute('position');
+    const v = new THREE.Vector3();
+    let y0 = Infinity, y1 = -Infinity;
+    const pts: number[] = [];
+    for (let i = 0; i < pa.count; i++) {
+      v.fromBufferAttribute(pa, i).applyMatrix4(this.toBody);
+      pts.push(v.x, v.y, v.z); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
+    }
+    const DY = 0.025, NA = 32, NY = Math.max(1, Math.ceil((y1 - y0) / DY));
+    const hi = new Float32Array(NY * NA), lo = new Float32Array(NY * NA).fill(Infinity);
+    const bin = (x: number, y: number, z: number): number => {
+      const iy = Math.min(NY - 1, Math.max(0, Math.floor((y - y0) / DY)));
+      const ia = Math.floor(((Math.atan2(z - cz, x - cx) + Math.PI) / (Math.PI * 2)) * NA) % NA;
+      return iy * NA + ia;
+    };
+    for (let k = 0; k < pts.length; k += 3) {
+      const b = bin(pts[k], pts[k + 1], pts[k + 2]), r = Math.hypot(pts[k] - cx, pts[k + 2] - cz);
+      if (r > hi[b]) hi[b] = r;
+      if (r < lo[b]) lo[b] = r;
+    }
+    const out = new THREE.Vector3();
+    return (x, y, z) => {
+      if (y < y0 + DY * 0.5 || y > y1 - DY * 0.5) return null;
+      const b = bin(x, y, z);
+      if (hi[b] <= 0) return null;
+      // 조끼 두께의 절반 안쪽까지 (얇은 조끼도 최소 1.2cm 안)
+      const cap = hi[b] - Math.max(0.012, (hi[b] - lo[b]) * 0.5) - 0.006;
+      const r = Math.hypot(x - cx, z - cz);
+      if (r <= cap || r < 1e-4) return null;
+      const k = cap / r;
+      return out.set(cx + (x - cx) * k, y, cz + (z - cz) * k);
+    };
   }
 
   /** 정점 i 를 주 뼈 축(또는 머리 중심)에서 바깥으로 k 배 한 위치 (공유 벡터) */
@@ -292,11 +342,11 @@ export class OutfitRenderer {
   }
 
   /** 장비 외형 → 붙일 오브젝트 (캐시) */
-  private partsFor(look: Look): THREE.Object3D[] {
-    const key = JSON.stringify(look);
+  private partsFor(look: Look, armor?: Look): THREE.Object3D[] {
+    const key = JSON.stringify(armor && look.slot === 'back' ? [look, armor] : look);
     let list = this.cache.get(key);
     if (!list) {
-      list = this.build(look);
+      list = look.slot === 'back' ? this.buildPack(look, armor) : this.build(look);
       for (const o of list) o.traverse((x) => { const mm = x as THREE.Mesh; if (mm.isMesh) { mm.castShadow = true; mm.receiveShadow = true; mm.frustumCulled = false; } });
       this.cache.set(key, list);
     }
@@ -370,7 +420,7 @@ export class OutfitRenderer {
       case 'armor': {
         // 5차: Higgsfield 조끼 모델이 있으면 몸에 맞춰 입힌 스킨 메시 하나로
         const gm = gearModel(look.model);
-        if (gm) return [this.fitVest(gm, look.kind)];
+        if (gm) return [this.fitVest(gm, look.kind, look.model)];
         const k = look.kind === 'soft' ? 1.1 : 1.15;
         const top = this.neckY - (this.neckY - this.waistY) * 0.12;
         const bottom = this.waistY - (this.neckY - this.waistY) * 0.12;
@@ -429,18 +479,17 @@ export class OutfitRenderer {
     }
   }
 
-  private buildPack(look: Extract<Look, { slot: 'back' }>): THREE.Object3D[] {
+  private buildPack(look: Extract<Look, { slot: 'back' }>, armor?: Look): THREE.Object3D[] {
     const T = this.torsoBox, W = T.max.x - T.min.x, cx = (T.min.x + T.max.x) / 2;
     const torso = this.bone('Torso');
     if (!torso) return [];
     // 5차: Higgsfield 배낭 모델 (등판이 등에 붙게, 어깨 아래 → 허리 위)
     const gm = gearModel(look.model);
-    if (gm) {
-      const span = this.neckY - this.waistY, D = T.max.z - T.min.z;
-      // 크기: 배낭 종류별 (몸통 높이 · 너비 대비)
-      const [kh, kw, kd] = ({ daypack: [0.72, 0.78, 0.6], hiking: [1.2, 0.86, 0.85], military: [0.92, 0.9, 0.8], radio: [0.85, 0.8, 0.75], tanks: [1.12, 0.95, 0.95] } as const)[look.kind];
-      const h = span * kh, d = D * kd, w = W * kw;
-      return [this.fitRigid(gm, torso, new THREE.Vector3(cx, this.waistY + span * 0.02 + h / 2, T.min.z - d / 2 + D * 0.08), new THREE.Vector3(w, h, d), 0)];
+    const fit = look.model ? BACKPACK_FITS[look.model] : undefined;
+    if (gm && fit) {
+      const out: THREE.Object3D[] = [this.fitPack(gm, fit, torso, armor)];
+      if (fit.strap) out.push(this.packStraps(fit.strap));
+      return out;
     }
     // 등에 살짝 파묻히게 (자세가 바뀌어도 틈이 보이지 않도록)
     const backZ = T.min.z + W * 0.06;
@@ -503,7 +552,7 @@ export class OutfitRenderer {
    * 2) 뚫림 방지: 같은 높이의 몸 표면(가장 가까운 몸 정점의 축 거리)보다 안쪽이면 바깥으로 밀어냄
    * 3) 가중치: 가장 가까운 몸통 · 어깨 정점의 뼈 가중치를 그대로 → 허리를 굽히거나 돌려도 같이 움직임 (스킨 메시)
    */
-  private fitVest(model: GearModel, kind: Extract<Look, { slot: 'armor' }>['kind'] = 'heavy'): THREE.SkinnedMesh {
+  private fitVest(model: GearModel, kind: Extract<Look, { slot: 'armor' }>['kind'] = 'heavy', id?: string): THREE.SkinnedMesh {
     const T = this.torsoBox, W = T.max.x - T.min.x, D = T.max.z - T.min.z;
     const cx = (T.min.x + T.max.x) / 2, cz = (T.min.z + T.max.z) / 2;
     const span = this.neckY - this.waistY;
@@ -513,13 +562,14 @@ export class OutfitRenderer {
     const bb = g.boundingBox!, c = new THREE.Vector3();
     bb.getCenter(c);
     // 얇은 조끼는 몸에 더 붙게, 무거운 장갑은 두껍게
-    const [kx, kz] = ({ soft: [1.04, 1.16], plate: [1.08, 1.24], heavy: [1.1, 1.28] } as const)[kind];
+    // 중장갑(vest_heavy)은 모델 너비에 어깨 보호대가 포함돼 몸통 부분이 좁아짐 → 더 넓혀 등 · 어깨뼈를 덮게
+    const [kx, kz] = id === 'vest_heavy' ? [1.42, 1.34] : ({ soft: [1.04, 1.16], plate: [1.08, 1.24], heavy: [1.1, 1.28] } as const)[kind];
     const s = new THREE.Vector3(W * kx / (bb.max.x - bb.min.x), (top - bottom) / (bb.max.y - bb.min.y), D * kz / (bb.max.z - bb.min.z));
     const pos = g.getAttribute('position') as THREE.BufferAttribute, nor = g.getAttribute('normal') as THREE.BufferAttribute | undefined;
     const n = pos.count;
-    // 몸 쪽 후보 정점: 몸통 · 목 · 어깨
+    // 몸 쪽 후보 정점: 몸통 · 목 (어깨뼈는 제외 — 팔을 앞으로 내밀면 어깨뼈가 앞으로 돌아 조끼 등판 위쪽이 몸 안으로 끌려 들어가 셔츠가 비쳐 보였음)
     const cand: number[] = [];
-    for (let i = 0; i < this.n; i++) if (/^(Body|Hips|Abdomen|Torso|Neck|Shoulder[LR])$/.test(this.boneNames[this.dom[i]])) cand.push(i);
+    for (let i = 0; i < this.n; i++) if (/^(Body|Hips|Abdomen|Torso|Neck)$/.test(this.boneNames[this.dom[i]])) cand.push(i);
     const src = this.mesh.geometry;
     const si = src.getAttribute('skinIndex') as THREE.BufferAttribute, sw = src.getAttribute('skinWeight') as THREE.BufferAttribute;
     const SI = new Uint16Array(n * 4), SW = new Float32Array(n * 4);
@@ -551,6 +601,158 @@ export class OutfitRenderer {
     m.name = 'gear-model';
     m.bind(this.mesh.skeleton, this.mesh.bindMatrix);
     return m;
+  }
+
+  /** 배낭 착용 결과 (테스트 · 보고용): 모델별 균일 스케일 · 위치 */
+  readonly packInfo = new Map<string, { scale: number; height: number; width: number; depth: number; top: number; backZ: number; panelZ: number }>();
+
+  /**
+   * 배낭을 등에 메운다 (BackpackFit 설정값 기준).
+   * 1) 모델을 설정 회전으로 돌림 (등판이 몸 쪽 +Z)
+   * 2) 균일 스케일: 높이 기준, 어깨 너비를 넘으면 줄임 → 디자인 비율 그대로
+   * 3) 등판 접촉면(몸 쪽 정점 85% 지점, 고리 · 끈 끝 같은 튀어나온 점 제외)을 몸 · 조끼 등 표면에 맞춤
+   * 4) 몸통 뼈에 붙임 → 걷기 · 달리기 · 사격 · 재장전 · 사망 래그돌을 그대로 따라감
+   */
+  private fitPack(model: GearModel, fit: BackpackFit, torso: THREE.Object3D, armor?: Look): THREE.Object3D {
+    const T = this.torsoBox, W = T.max.x - T.min.x, cx = (T.min.x + T.max.x) / 2;
+    const R = new THREE.Quaternion().setFromEuler(new THREE.Euler(...fit.rotation));
+    const pos = model.geometry.getAttribute('position');
+    const v = new THREE.Vector3();
+    const bb = new THREE.Box3();
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyQuaternion(R); bb.expandByPoint(v); pts.push(v.clone()); }
+    const size = bb.getSize(new THREE.Vector3());
+    let s = fit.height / size.y;
+    if (size.x * s > W * fit.maxWidth) s = (W * fit.maxWidth) / size.x;
+    // 등판 접촉면: 가방 높이 가운데 60% 구간 정점들의 z 상위 15% 지점 (몸 쪽)
+    const mid = pts.filter((p) => p.y > bb.min.y + size.y * 0.2 && p.y < bb.max.y - size.y * 0.2).map((p) => p.z).sort((a, b) => a - b);
+    const panelZ = mid.length ? mid[Math.floor(mid.length * 0.85)] : bb.max.z;
+    const topY = this.neckY + fit.top;
+    const botY = topY - size.y * s;
+    const backZ = this.backSurfaceZ(botY, topY, W * 0.28, armor);
+    // 몸 공간 위치: 윗면 = topY, 좌우 가운데 = 몸통 가운데, 등판 접촉면 = 등 표면 - backContact
+    const p = new THREE.Vector3(
+      cx - ((bb.min.x + bb.max.x) / 2) * s + fit.offset[0],
+      topY - bb.max.y * s + fit.offset[1],
+      backZ - fit.backContact - panelZ * s + fit.offset[2],
+    );
+    const inner = new THREE.Mesh(model.geometry, model.material);
+    inner.name = 'gear-model';
+    inner.quaternion.copy(R);
+    inner.scale.setScalar(s);
+    const holder = new THREE.Group();
+    holder.add(inner);
+    this.packInfo.set(fit.modelId, { scale: +s.toFixed(4), height: +(size.y * s).toFixed(3), width: +(size.x * s).toFixed(3), depth: +(size.z * s).toFixed(3), top: +topY.toFixed(3), backZ: +backZ.toFixed(3), panelZ: +(panelZ * s).toFixed(3) });
+    return this.onBone(holder, torso, p);
+  }
+
+  /**
+   * 어깨끈: 몸 표면을 따라가는 매끈한 띠 (좌우 각 1개).
+   * x = 몸통 가운데 ± W*0.21 단면에서 몸 정점의 (y,z) 윤곽을 잡고, 어깨 위 중심에서 각도별로 가장 바깥 점을 찾아
+   * 등(가방 윗부분 아래) → 어깨 위 → 가슴(목 - frontDrop)까지 길을 만든다. 정점마다 가장 가까운 몸 정점의 뼈 가중치를 복사 →
+   * 팔 · 몸통 · 숨쉬기 움직임을 몸과 똑같이 따라가 뚫거나 뜨지 않음.
+   */
+  private packStraps(st: { color: number; width: number; frontDrop: number }): THREE.Object3D {
+    const T = this.torsoBox, W = T.max.x - T.min.x, cx = (T.min.x + T.max.x) / 2, cz = (T.min.z + T.max.z) / 2;
+    const B = this.base, span = this.neckY - this.waistY;
+    const src = this.mesh.geometry;
+    const si = src.getAttribute('skinIndex') as THREE.BufferAttribute, sw = src.getAttribute('skinWeight') as THREE.BufferAttribute;
+    const P: number[] = [], SI: number[] = [], SW: number[] = [], IDX: number[] = [];
+    const cy = this.neckY - span * 0.12; // 어깨 단면의 중심 (각도 기준)
+    const N = 40, lift = 0.008;
+    for (const side of [-1, 1]) {
+      const sx = cx + side * W * 0.21;
+      // 단면 윤곽: 몸통 · 어깨 · 목 정점 중 x 가 sx 근처
+      const prof: number[] = [];
+      for (let i = 0; i < this.n; i++) {
+        if (Math.abs(B[i * 3] - sx) > 0.018) continue;
+        if (!/^(Torso|Abdomen|Neck|Shoulder[LR]|UpperArm[LR])$/.test(this.boneNames[this.dom[i]])) continue;
+        prof.push(i);
+      }
+      // 각도: 0 = 위, -π/2 = 뒤(-z), +π/2 = 앞(+z). 뒤 아래 → 앞 아래
+      // 각도별 가장 바깥 점(반지름) → 비어 있으면 이웃으로 채우고, 오목한 곳에서 띠가 들쭉날쭉하지 않게 펴기
+      const angs: number[] = [], rad: number[] = [], idx: number[] = [];
+      for (let k = 0; k <= N; k++) {
+        const ang = -2.3 + (k / N) * 4.4;
+        const dy = Math.cos(ang), dz = Math.sin(ang);
+        let best = -1, bd = 0;
+        for (const i of prof) {
+          const y = B[i * 3 + 1] - cy, z = B[i * 3 + 2] - cz;
+          const along = y * dy + z * dz, perp = Math.abs(-y * dz + z * dy);
+          if (along <= 0 || perp > 0.025) continue;
+          if (along > bd) { bd = along; best = i; }
+        }
+        angs.push(ang); rad.push(best < 0 ? NaN : bd); idx.push(best);
+      }
+      for (let k = 0; k <= N; k++) if (Number.isNaN(rad[k])) { let j = 1; while (j <= N) { const a2 = rad[k - j], b2 = rad[k + j]; if (a2 === a2 && a2 !== undefined) { rad[k] = a2; idx[k] = idx[k - j]; break; } if (b2 === b2 && b2 !== undefined) { rad[k] = b2; idx[k] = idx[k + j]; break; } j++; } }
+      const dil = rad.map((_, k) => Math.max(rad[Math.max(0, k - 1)], rad[k], rad[Math.min(N, k + 1)]));
+      const sm = dil.map((_, k) => (dil[Math.max(0, k - 1)] + dil[k] * 2 + dil[Math.min(N, k + 1)]) / 4);
+      const ring: { i: number; y: number; z: number }[] = [];
+      for (let k = 0; k <= N; k++) {
+        if (idx[k] < 0) continue;
+        const dy = Math.cos(angs[k]), dz = Math.sin(angs[k]);
+        const y = cy + dy * (sm[k] + lift), z = cz + dz * (sm[k] + lift);
+        // 등 쪽은 가방 위쪽 안까지만, 앞쪽은 가슴까지만
+        if (dz < 0 && y < this.neckY - span * 0.34) continue;
+        if (dz > 0 && y < this.neckY - st.frontDrop) continue;
+        ring.push({ i: idx[k], y, z });
+      }
+      const base = P.length / 3;
+      for (const r of ring) {
+        for (const ox of [-st.width / 2, st.width / 2]) {
+          const v = new THREE.Vector3(sx + ox, r.y, r.z).applyMatrix4(this.fromBody);
+          P.push(v.x, v.y, v.z);
+          for (let c = 0; c < 4; c++) { SI.push(si.getComponent(r.i, c)); SW.push(sw.getComponent(r.i, c)); }
+        }
+      }
+      for (let k = 0; k + 1 < ring.length; k++) {
+        const a = base + k * 2;
+        IDX.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    const g = this.geo(new THREE.BufferGeometry());
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(SI, 4));
+    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(SW, 4));
+    g.setIndex(IDX);
+    g.computeVertexNormals();
+    const mat = this.mat(st.color).clone(); mat.side = THREE.DoubleSide;
+    const m = new THREE.SkinnedMesh(g, mat);
+    m.name = 'gear-strap';
+    m.bind(this.mesh.skeleton, this.mesh.bindMatrix);
+    return m;
+  }
+
+  /**
+   * 몸 공간에서 높이 y0~y1, 몸통 가운데 ±halfW 안의 등 표면 z (가장 뒤쪽 = 최솟값).
+   * 조끼를 입었으면 조끼(스킨 메시: 모델 조끼 · 껍질 조끼)의 등 표면까지 포함.
+   */
+  private backSurfaceZ(y0: number, y1: number, halfW: number, armor?: Look): number {
+    const T = this.torsoBox, cx = (T.min.x + T.max.x) / 2, B = this.base;
+    const ya = Math.max(y0, this.waistY - 0.05), yb = Math.min(y1, this.neckY);
+    const zs: number[] = [];
+    for (let i = 0; i < this.n; i++) {
+      const y = B[i * 3 + 1];
+      if (y < ya || y > yb || Math.abs(B[i * 3] - cx) > halfW || !TORSO_BONES.test(this.boneNames[this.dom[i]])) continue;
+      zs.push(B[i * 3 + 2]);
+    }
+    if (armor) {
+      const v = new THREE.Vector3();
+      for (const o of this.partsFor(armor)) {
+        const m = o as THREE.SkinnedMesh;
+        if (!m.isSkinnedMesh) continue;
+        const pa = m.geometry.getAttribute('position');
+        for (let i = 0; i < pa.count; i++) {
+          v.fromBufferAttribute(pa, i).applyMatrix4(this.toBody);
+          if (v.y < ya || v.y > yb || Math.abs(v.x - cx) > halfW) continue;
+          zs.push(v.z);
+        }
+      }
+    }
+    if (!zs.length) return T.min.z;
+    zs.sort((a, b) => a - b);
+    // 맨 뒤 5% 는 튀어나온 점(주름 · 고리)일 수 있어 제외
+    return zs[Math.floor(zs.length * 0.05)];
   }
 
   /** 5차: 장비 모델을 상자(몸 공간 중심 · 크기)에 맞춰 뼈에 붙인다 (헬멧 · 배낭: 관절 변형이 필요 없는 단단한 장비) */
