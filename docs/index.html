@@ -13,8 +13,8 @@
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <title>QUARANTINE</title>
-    <script type="module" crossorigin src="./assets/index-DFomUb34.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-C1bVh2Nm.css">
+    <script type="module" crossorigin src="./assets/index-Bb4jnrse.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-RxJYCv-s.css">
   </head>
   <body>
     <div id="app">
@@ -137,6 +137,7 @@
             <div class="nav-logo"><b>QUARANTINE</b><small data-version></small></div>
             <nav class="nav-list" aria-label="메인 메뉴" data-en-aria="Main menu">
               <button type="button" class="nav-item" data-tab="play" aria-pressed="true"><b data-en="Play">게임 시작</b><small data-en="Choose a zone and deploy">지역을 골라 출격</small></button>
+              <button type="button" class="nav-item" data-tab="armory" aria-pressed="false"><b data-en="Armory">무기고</b><small data-en="Buy · equip · upgrade weapons">무기 구매 · 장착 · 강화</small></button>
               <button type="button" class="nav-item" data-tab="contracts" aria-pressed="false"><b data-en="Contracts">출격 계약</b><small data-en="Bonus goal · tactical items">특별 목표 · 전술 보급품</small></button>
               <button type="button" class="nav-item" data-tab="shop" aria-pressed="false"><b data-en="Gear Shop">장비 상점</b><small data-en="Buy gear with credits">크레딧으로 장비 구매</small></button>
               <button type="button" class="nav-item" data-tab="gear" aria-pressed="false"><b data-en="Equipment">장비 관리</b><small data-en="Equip and check defense">착용 · 방어력 확인</small></button>
@@ -198,6 +199,15 @@
               <div class="eq-chips" id="codex-filter" role="group" aria-label="부위" data-en-aria="Slot"></div>
               <div class="eq-list" id="codex-list"></div>
               <div class="eq-detail" id="codex-detail"></div>
+            </div>
+
+            <div class="menu-tab" data-panel="armory" hidden>
+              <h2 class="tab-h"><span data-en="Armory">무기고</span></h2>
+              <p class="ct-intro" id="arm-intro"></p>
+              <h3 class="menu-h" data-en="Guns (2 slots)">총기 (2정)</h3>
+              <div class="arm-list" id="arm-guns"></div>
+              <h3 class="menu-h" data-en="Melee (1 slot)">근접 무기 (1개)</h3>
+              <div class="arm-list" id="arm-melee"></div>
             </div>
 
             <div class="menu-tab" data-panel="contracts" hidden>

@@ -1526,9 +1526,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       out.after = { active: d.active, visible: !!g.scene.children.find((o) => o.visible && o.children.length > 10 && Math.abs(o.position.y - d.y) < 0.01), max: g.tactical.kit.counts.drone, again: g.tactical.use(1, g.player).reason };
       // 움직이는 좀비(마비 없이 걸어옴)도 실제로 맞힘: 탄은 쏜 높이에서 수평으로 날아가므로 드론 높이에서 쏘면 머리 위로 지나갔음
       g.zombies.reset(); g.tactical.drone.targetId = -1;
+      // 걷는 속도 · 드론 퍼짐이 무작위라 결과가 흔들림 → 이 구간만 고정 난수
+      const rnd0 = Math.random; let seed = 12345; Math.random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
       const movers = [0, 1, 2, 3].map((i) => g.zombies.spawnKind('walker', g.player.position.x + Math.cos(i * 1.6) * 11, g.player.position.z + Math.sin(i * 1.6) * 11));
       const mhp = movers.map((z) => z.health);
-      for (let i = 0; i < 180; i++) g.advance(1 / 60, false);
+      try { for (let i = 0; i < 180; i++) g.advance(1 / 60, false); } finally { Math.random = rnd0; }
       out.moving = { dealt: Math.round(movers.reduce((a, z, i) => a + mhp[i] - Math.max(0, z.health), 0)), hitAny: movers.filter((z, i) => z.health < mhp[i] || !z.alive).length };
       // 새 판에서는 다시 꺼진 상태로 시작
       g.goToMenu(); g.startRun(); g.stop();
