@@ -26,11 +26,14 @@ import heroHfUrl from '../assets/models/hero-hf.glb?url';
 /** 주인공 모델: Higgsfield 새 모델 (기존 뼈대로 옮김). ?hero=old 면 예전 모델 */
 const heroUrl = /[?&]hero=old\b/.test(typeof location === 'undefined' ? '' : location.search) ? heroOldUrl : heroHfUrl;
 import heroAnimsUrl from '../assets/models/hero-anims.glb?url';
-// Higgsfield 리깅 동작을 주인공 뼈대로 옮긴 것 (scripts/convert-hero-anim-hf.mjs). ?anim=hf 일 때 같은 이름 동작을 대신함
+// Higgsfield 리깅 동작을 주인공 뼈대로 옮긴 것 (scripts/convert-hero-anim-hf.mjs). 기본으로 같은 이름 동작의 다리를 대신함 (?anim=old 면 예전 동작)
 import heroAnimsHfUrl from '../assets/models/hero-anims-hf.glb?url';
 /** Higgsfield 동작별 원본 이동 속도 (m/s, 변환 보고값) */
-const HF_CLIP_SPEED: Record<string, number> = { run2: 6.08 };
-const HF_ANIM = typeof location !== 'undefined' && new URLSearchParams(location.search).get('anim') === 'hf';
+// 제자리 동작(fl/fr/bl/br)은 디딘 발 속도 추정값 × 1.25 (루트 이동이 있는 달리기에서 맞춘 보정)
+const HF_CLIP_SPEED: Record<string, number> = {
+  run2: 6.08, runFire: 6.08, b: 6.08, bRun: 6.08, walkFire2: 1.05, walkBack: 1.21, fl: 6.3, fr: 6.3, bl: 2.95, br: 2.95,
+};
+const HF_ANIM = typeof location === 'undefined' || new URLSearchParams(location.search).get('anim') !== 'old';
 import bossAnimsUrl from '../assets/models/boss-anims.glb?url';
 import bossSwipeHfUrl from '../assets/models/boss-swipe-hf.glb?url';
 import polyUrl from '../assets/models/polyart-zombies.glb?url';
@@ -194,8 +197,15 @@ export class ZombieModels {
           try {
             const hf = await loader.parseAsync(await readBinary(heroAnimsHfUrl), '');
             for (const c of hf.animations) (c as THREE.AnimationClip & { speed?: number }).speed = HF_CLIP_SPEED[c.name];
-            const names = new Set(hf.animations.map((c) => c.name));
-            this.heroClips = [...this.heroClips.filter((c) => !names.has(c.name)), ...hf.animations];
+            // 같은 이름 동작: Higgsfield 동작이 가진 뼈(다리 · 골반)만 바꾸고 나머지(상체)는 기존 동작 그대로
+            const hfBones = new Map(hf.animations.map((c) => [c.name, new Set(c.tracks.map((t) => t.name.slice(0, t.name.lastIndexOf('.'))))]));
+            const strip = (c: THREE.AnimationClip): THREE.AnimationClip | null => {
+              const bones = hfBones.get(c.name);
+              if (!bones) return c;
+              const rest = c.tracks.filter((t) => !bones.has(t.name.slice(0, t.name.lastIndexOf('.'))));
+              return rest.length ? new THREE.AnimationClip(c.name, c.duration, rest) : null;
+            };
+            this.heroClips = [...this.heroClips.map(strip).filter((c): c is THREE.AnimationClip => !!c), ...hf.animations];
           } catch (err) { console.warn('Higgsfield 동작을 불러오지 못해 기존 동작을 씁니다:', err); }
         }
       } catch (err) {
