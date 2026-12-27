@@ -538,6 +538,8 @@ export class PlayerSkin {
         const tracks = c.tracks.filter((t) => this.rig.legBones.has(t.name.slice(0, t.name.lastIndexOf('.'))) === leg);
         const sub = new THREE.AnimationClip(`${c.name}:${leg ? 'L' : 'U'}`, c.duration, tracks);
         if (!tracks.length) continue;
+        // Higgsfield 동작: 원본 이동 속도를 함께 (걸음 주기 맞춤)
+        (sub as THREE.AnimationClip & { speed?: number }).speed = (c as THREE.AnimationClip & { speed?: number }).speed;
         const a = this.mixer.clipAction(sub);
         if (ONCE.test(c.name)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
         a.setEffectiveWeight(0);
@@ -741,7 +743,7 @@ export class PlayerSkin {
       legT.set(dirs[i], (legT.get(dirs[i]) ?? 0) + 1 - t);
       legT.set(dirs[i + 1], (legT.get(dirs[i + 1]) ?? 0) + t);
       let stride = 0;
-      for (const [n, w] of legT) stride += w * (CLIP_SPEED[n] ?? 4) * (this.acts.get(`${n}:L`)?.getClip().duration ?? 0.5);
+      for (const [n, w] of legT) { const c = this.acts.get(`${n}:L`)?.getClip(); stride += w * ((c as (THREE.AnimationClip & { speed?: number }) | undefined)?.speed ?? CLIP_SPEED[n] ?? 4) * (c?.duration ?? 0.5); }
       this.phase = (this.phase + (a.dt * a.speed) / Math.max(0.3, stride)) % 1;
       this.lastMove.set(a.forward / a.speed, Math.max(a.speed, this.lastMove.y - a.dt * 8));
       this.movedT = 0.35;

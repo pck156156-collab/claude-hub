@@ -26,6 +26,11 @@ import heroHfUrl from '../assets/models/hero-hf.glb?url';
 /** 주인공 모델: Higgsfield 새 모델 (기존 뼈대로 옮김). ?hero=old 면 예전 모델 */
 const heroUrl = /[?&]hero=old\b/.test(typeof location === 'undefined' ? '' : location.search) ? heroOldUrl : heroHfUrl;
 import heroAnimsUrl from '../assets/models/hero-anims.glb?url';
+// Higgsfield 리깅 동작을 주인공 뼈대로 옮긴 것 (scripts/convert-hero-anim-hf.mjs). ?anim=hf 일 때 같은 이름 동작을 대신함
+import heroAnimsHfUrl from '../assets/models/hero-anims-hf.glb?url';
+/** Higgsfield 동작별 원본 이동 속도 (m/s, 변환 보고값) */
+const HF_CLIP_SPEED: Record<string, number> = { run2: 6.08 };
+const HF_ANIM = typeof location !== 'undefined' && new URLSearchParams(location.search).get('anim') === 'hf';
 import bossAnimsUrl from '../assets/models/boss-anims.glb?url';
 import bossSwipeHfUrl from '../assets/models/boss-swipe-hf.glb?url';
 import polyUrl from '../assets/models/polyart-zombies.glb?url';
@@ -185,6 +190,14 @@ export class ZombieModels {
         const [hg, ha] = await Promise.all([heroUrl, heroAnimsUrl].map(async (u) => loader.parseAsync(await readBinary(u), '')));
         this.heroTpl = mergeTemplate(hg.scene, new Map());
         this.heroClips = ha.animations;
+        if (HF_ANIM) {
+          try {
+            const hf = await loader.parseAsync(await readBinary(heroAnimsHfUrl), '');
+            for (const c of hf.animations) (c as THREE.AnimationClip & { speed?: number }).speed = HF_CLIP_SPEED[c.name];
+            const names = new Set(hf.animations.map((c) => c.name));
+            this.heroClips = [...this.heroClips.filter((c) => !names.has(c.name)), ...hf.animations];
+          } catch (err) { console.warn('Higgsfield 동작을 불러오지 못해 기존 동작을 씁니다:', err); }
+        }
       } catch (err) {
         console.warn('주인공 모델을 불러오지 못해 예전 모델로 표시합니다:', err);
       }
