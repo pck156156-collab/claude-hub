@@ -408,16 +408,16 @@ export const NAV_CONFIG = {
 };
 
 export const CAMERA_CONFIG = {
-  // 그래픽 개편: 더 가깝고 조금 더 비스듬히 (캐릭터 · 좀비 디테일이 보이도록). 예전 값 fov 42 · pitch 50 · distance 17.5 · 세로 최대 28
+  // 그래픽 개편: 더 가깝고 조금 더 비스듬히 (캐릭터 · 좀비 디테일이 보이도록). 예전 값 fov 42 · pitch 50 · distance 17.5 · 세로 최대 28 (12.5 는 너무 가까워 15)
   fov: 40,
   /** 지면 기준 내려다보는 각도 (도) */
   pitchDeg: 46,
   /** 월드 기준 고정 방위각 (도). 45 = 대각선 쿼터뷰 */
   yawDeg: 45,
-  distance: 12.5,
+  distance: 15,
   /** 세로 화면(모바일): 최대 세로 FOV · 최대 거리 · 짧은 변에 보이는 길이 배율 (1 = 가로 화면과 같음) */
   portraitMaxFov: 58,
-  portraitMaxDistance: 20,
+  portraitMaxDistance: 24,
   portraitShortSideScale: 0.92,
   /** 캐릭터 추적 부드러움 (클수록 즉각적) */
   followSharpness: 9,

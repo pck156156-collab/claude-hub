@@ -17,7 +17,8 @@ async function open(b, url, opts = {}, init, keepTitle = false) {
   const errs = [];
   p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   p.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
-  await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 });
+  // 사진 재질로 한 파일이 7 MB 넘게 커져, 긴 전체 실행 뒤쪽(S27~)에서 읽기가 120초를 넘는 일이 있어 240초
+  await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 240000 });
   await p.waitForFunction(() => window.__game || !document.getElementById('screen-error').hidden, null, { timeout: 120000 });
   await p.waitForTimeout(300);
   // 타이틀 화면(아무 키)을 넘겨 메인 메뉴에서 시작
@@ -1453,7 +1454,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       return { d0, d1 };
     });
     // Chromium 은 localStorage 쓰기를 조금 뒤에 디스크로 옮김 → 저장 직후 곧바로 새로고침하면 마지막 쓰기가 빠질 수 있어 잠깐 기다림
-    await wait(1500);
+    await wait(3000);
     await p.reload({ waitUntil: 'domcontentloaded' });
     await p.waitForFunction(() => window.__game, null, { timeout: 120000 });
     await p.waitForTimeout(300);

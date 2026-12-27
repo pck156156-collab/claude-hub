@@ -7,6 +7,7 @@
  */
 import { OutfitRenderer, type OutfitLooks } from './OutfitRenderer';
 import * as THREE from 'three';
+import { applyCharacterDetail } from '../render/CharacterDetail';
 import { J, MEN_RAG, Ragdoll, RagSpec, ZOMBIE_RAG } from '../enemies/Ragdoll';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
@@ -419,6 +420,10 @@ export class PlayerSkin {
     mesh.geometry = g;
     this.material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0 });
     mesh.material = this.material;
+    // 그래픽 개편: 옷감 결 · 옅은 때 · 발 쪽 그늘 · 가장자리 빛 (모델 모양 · 각진 음영은 그대로)
+    if (!g.boundingBox) g.computeBoundingBox();
+    const bb = g.boundingBox!;
+    applyCharacterDetail(this.material, { minY: bb.min.y, maxY: bb.max.y, unit: 1 / Math.max(1e-4, bb.max.y - bb.min.y), grime: 0.18, cloth: 0.14, feet: 0.3, rim: 0.14, seed: 0.3 });
     // 장비 외형: 이 몸 메시(정점 색 · 굵기) + 같은 뼈대 껍질 · 뼈 부품
     if (rig.gear) this.outfit = new OutfitRenderer(mesh, tpl.regions, colors);
     }

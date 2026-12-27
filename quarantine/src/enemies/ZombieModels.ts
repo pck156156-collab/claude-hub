@@ -10,6 +10,7 @@
  * 모델 파일은 scripts/convert-models.mjs 로 원본 FBX 에서 줄인 GLB.
  */
 import * as THREE from 'three';
+import { applyCharacterDetail, smoothNormals, type DetailOptions } from '../render/CharacterDetail';
 import { bossHitTime } from './EnemyBehaviors';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -71,6 +72,8 @@ interface Template {
   fixed: Float32Array;
   /** 모델 원래 옷 색 (피부 · 상의 · 바지, sRGB hex) */
   colors?: { skin: number; shirt: number; pants: number };
+  /** 셰이더 디테일 (때 · 피 · 가장자리 빛, 그래픽 개편) */
+  detail?: DetailOptions;
 }
 
 interface Inst {
@@ -123,6 +126,8 @@ export class ZombieModels {
   enabled = true;
   private zombie: Template | null = null;
   private bossTpl: Template | null = null;
+  /** 셰이더 디테일 (때 · 피 · 가장자리 빛). 끄면 이후 새로 만드는 개체부터 적용 */
+  detailOn = true;
   /** 유형별 보스 모델 (boss4/<유형>.glb 가 있을 때만) */
   private bossTypeTpl: Partial<Record<BossType, Template>> = {};
   private bossTypePool: Partial<Record<BossType, Inst[]>> = {};
@@ -402,6 +407,7 @@ export class ZombieModels {
     root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(o as THREE.SkinnedMesh); });
     const mesh = meshes[0];
     const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
+    if (tpl.detail && this.detailOn) applyCharacterDetail(mat, { ...tpl.detail, seed: Math.random() });
     for (const m of meshes) {
       m.material = mat;
       m.castShadow = true;
@@ -843,7 +849,7 @@ function buildBossTemplate(g: { scene: THREE.Object3D }, anims: THREE.AnimationC
   const mat = (mesh as THREE.SkinnedMesh).material as THREE.MeshStandardMaterial;
   mat.side = THREE.FrontSide;
   mat.emissive = new THREE.Color(0, 0, 0);
-  return { root, clips: new Map(anims.map((a) => [a.name, a])), regions: new Uint8Array(0), fixed: new Float32Array(0) };
+  return { root, clips: new Map(anims.map((a) => [a.name, a])), regions: new Uint8Array(0), fixed: new Float32Array(0), detail: detailFor(mesh, { grime: 0.25, blood: 0.35, feet: 0.35, rim: 0.2, rimColor: 0xd0b8a8 }) };
 }
 
 /** Polyart 좀비 10종: 뼈대마다 하나씩 떼어 키 1 · 발바닥 원점으로 */
@@ -872,17 +878,29 @@ function buildPolyTemplates(g: { scene: THREE.Object3D }): Template[] {
     rig.position.set(-c.x * k, -box.min.y * k, -c.z * k);
     root.updateMatrixWorld(true);
     const mat = (mesh as THREE.SkinnedMesh).material as THREE.MeshStandardMaterial;
-    mat.flatShading = true;
+    // 그래픽 개편: 각진 면 음영 → 매끈한 음영 (같은 위치 정점끼리 법선 평균, 색 팔레트 UV 는 그대로)
+    for (const sm of [mesh as THREE.SkinnedMesh]) smoothNormals(sm.geometry);
+    rig.traverse((o) => { const s = o as THREE.SkinnedMesh; if (s.isSkinnedMesh && s !== mesh && !s.geometry.getAttribute('normal')) smoothNormals(s.geometry); });
+    mat.flatShading = false;
     mat.side = THREE.FrontSide;
     mat.emissive = new THREE.Color(0, 0, 0);
     if (mat.map) { mat.map.magFilter = THREE.NearestFilter; mat.map.colorSpace = THREE.SRGBColorSpace; }
-    out.push({ root, clips: new Map(), regions: new Uint8Array(0), fixed: new Float32Array(0) });
+    out.push({ root, clips: new Map(), regions: new Uint8Array(0), fixed: new Float32Array(0), detail: detailFor(mesh, { grime: 0.55, blood: 0.6, cloth: 0.12, feet: 0.45, rim: 0.16 }) });
   }
   if (!out.length) throw new Error('새 좀비 모델이 비어 있음');
   return out;
 }
 
 const WHITE = new THREE.Color(1, 1, 1);
+
+/** 메시 기준 자세의 키 범위로 디테일 설정을 만든다 */
+function detailFor(mesh: THREE.SkinnedMesh, o: Omit<DetailOptions, 'minY' | 'maxY' | 'unit'>): DetailOptions {
+  const g = mesh.geometry;
+  if (!g.boundingBox) g.computeBoundingBox();
+  const b = g.boundingBox!;
+  const h = Math.max(1e-4, b.max.y - b.min.y);
+  return { minY: b.min.y, maxY: b.max.y, unit: 1 / h, ...o };
+}
 
 function disposeInst(scene: THREE.Scene, i: Inst): void {
   scene.remove(i.holder);
