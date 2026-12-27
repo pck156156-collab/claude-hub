@@ -1,5 +1,5 @@
 /* QUARANTINE 서비스 워커 (빌드 때 vite.config.ts 가 버전 · 파일 목록을 채워 dist/sw.js 로 만든다) */
-const VERSION = '1.0.0-0328065e10';
+const VERSION = '1.0.0-64d8adc2f0';
 const CACHE = `quarantine-${VERSION}`;
 const PRECACHE = [
   "./",
@@ -17,13 +17,13 @@ const PRECACHE = [
   "./assets/guns-BCyjHEx9.glb",
   "./assets/hero-B9n_nGvq.glb",
   "./assets/hero-anims-BFC4H6Uw.glb",
-  "./assets/index-1B_DlDlE.js",
+  "./assets/index-9ZgNGByY.js",
   "./assets/index-B4xVOlKW.css",
   "./assets/men-DmBWcH7h.glb",
   "./assets/player-anims-Cmu30bmc.glb",
   "./assets/polyart-zombies-DZJQr1in.glb",
-  "./assets/web-CQABBBN0.js",
-  "./assets/web-CUNNvdHp.js",
+  "./assets/web-BBBzLxsC.js",
+  "./assets/web-d6L_9-7D.js",
   "./assets/zombie-DuwIH2DJ.glb",
   "./icons/apple-touch-icon.png",
   "./icons/icon-192.png",
