@@ -441,6 +441,10 @@ export class Game {
     this.contractUI.onOpen = () => this.ui.showTab('contracts');
     this.ui.onTab = (t) => this.equipUI.setTab(t);
     this.ui.onRetrySave = () => this.retrySettlement();
+    // 메뉴 음악: 메뉴 화면에서 처음 누르거나 키를 칠 때 오디오를 켬 (브라우저는 사용자 입력 전에는 소리를 못 냄)
+    const wakeAudio = () => { if (this.state === 'start' && !this.audio.running) this.audio.unlock(); };
+    window.addEventListener('pointerdown', wakeAudio, true);
+    window.addEventListener('keydown', wakeAudio, true);
     this.ui.onShop = (tab = 'shop') => { this.goToMenu(); this.ui.showMenuView(); this.ui.showTab(tab); };
     this.applyOutfit();
     this.profile.onChange(() => this.applyOutfit());
@@ -603,6 +607,7 @@ export class Game {
 
   beginPlay(): void {
     this.audio.unlock();
+    this.audio.setScene('game');
     if (this.contextLost) {
       // 그래픽 장치 복구 전에는 진행하지 않음 (복구되면 '계속' 버튼이 다시 켜짐)
       this.setState('paused', L('그래픽 장치를 복구하는 중입니다...', 'Restoring the graphics device...'));
@@ -1559,6 +1564,7 @@ export class Game {
 
   /** 메뉴의 시작 버튼: 고른 맵을 불러오고 새 판 시작 */
   startRun(): void {
+    this.audio.setScene('game');
     this.loadMap(this.settings.map);
     this.restart();
   }
@@ -1592,6 +1598,7 @@ export class Game {
     this.gameOverDelay = 0;
     this.runStarted = false;
     this.audio.setMood('calm');
+    this.audio.setScene('menu');
     this.setState('start');
     this.refreshMenu();
     this.renderFrame(0, 1);

@@ -1,4 +1,5 @@
 import { AUDIO_CONFIG } from '../config/GameConfig';
+import { MusicTracks, type TrackId } from './MusicTracks';
 
 /** 사용자가 바꾸는 소리 설정 (브라우저에 저장) */
 export interface AudioSettings {
@@ -46,6 +47,12 @@ export class AudioManager {
   private padFilter: BiquadFilterNode | null = null;
   private padOscs: OscillatorNode[] = [];
   private bossGain: GainNode | null = null;
+  /** 합성 배경음 층 묶음 (음악 파일이 나오는 동안 0) */
+  private procBus: GainNode | null = null;
+  /** 음악 파일 (src/assets/audio) */
+  tracks: MusicTracks | null = null;
+  /** 메뉴 화면인지 (메뉴 곡) */
+  private scene: 'menu' | 'game' = 'menu';
   private musicStarted = false;
   mood: MusicMood = 'calm';
   /** 전투 긴장도 0~1 (살아 있는 적 수 등) */
@@ -91,6 +98,8 @@ export class AudioManager {
     if (this.ctx) {
       // iOS 는 전화 · 다른 앱 소리로 'interrupted' 상태가 될 수 있음 → 사용자 입력 시 다시 켬
       if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') this.ctx.resume().catch(() => { /* 다음 입력에서 재시도 */ });
+      this.tracks?.prime();
+      this.tracks?.resume();
       return;
     }
     const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -109,6 +118,9 @@ export class AudioManager {
       const data = this.noise.getChannelData(0);
       for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
       this.startMusic();
+      this.tracks = new MusicTracks(this.ctx, this.musicBus);
+      this.tracks.prime();
+      this.refreshTrack();
     } catch (err) {
       // 오디오 장치를 쓸 수 없어도 게임은 소리 없이 계속한다
       console.warn('오디오를 사용할 수 없습니다:', err);
@@ -126,6 +138,7 @@ export class AudioManager {
 
   suspend(): void {
     if (this.ctx && this.ctx.state === 'running') this.ctx.suspend().catch(() => { /* 무시 */ });
+    this.tracks?.pause();
   }
 
   private applyVolumes(): void {
@@ -516,7 +529,9 @@ export class AudioManager {
     const c = this.ctx!;
     if (this.musicStarted) return;
     this.musicStarted = true;
-    const bus = this.musicBus!;
+    this.procBus = c.createGain();
+    this.procBus.connect(this.musicBus!);
+    const bus = this.procBus;
     // 바람: 반복 잡음 → 밴드패스 (주파수 · 볼륨이 천천히 변함)
     const wind = c.createBufferSource();
     wind.buffer = this.noise;
@@ -570,6 +585,23 @@ export class AudioManager {
     this.bossGain!.gain.setTargetAtTime(boss, t, mood === 'boss' ? 0.8 : 1.5);
     this.windGain!.gain.setTargetAtTime(wind, t, 2);
     this.padFilter!.frequency.setTargetAtTime(mood === 'boss' ? 520 : 320, t, 1.5);
+    this.refreshTrack();
+  }
+
+  /** 메뉴 / 판 진행 (메뉴 곡 ↔ 전투 곡) */
+  setScene(scene: 'menu' | 'game'): void {
+    if (this.scene === scene) return;
+    this.scene = scene;
+    this.refreshTrack();
+  }
+
+  /** 지금 상황에 맞는 음악 파일 (없으면 합성 배경음) */
+  private refreshTrack(): void {
+    if (!this.tracks || !this.procBus || !this.ctx) return;
+    const want: TrackId = this.scene === 'menu' ? 'menu' : this.mood === 'boss' ? 'boss' : this.mood === 'gameover' ? 'gameover' : 'battle';
+    const id = MusicTracks.has(want) ? want : null;
+    this.tracks.play(id);
+    this.procBus.gain.setTargetAtTime(id ? 0 : 1, this.ctx.currentTime, 0.5);
   }
 
   /**
@@ -621,7 +653,7 @@ export class AudioManager {
   private distantSound(): void {
     const c = this.ctx!;
     const t = c.currentTime;
-    const bus = this.musicBus!;
+    const bus = this.procBus!;
     const k = Math.floor(Math.random() * 3);
     if (k === 0) {
       this.noiseBurst(t, 1.6, 180, 0.35, 'lowpass', 0.5, bus);
