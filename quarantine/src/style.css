@@ -1275,3 +1275,9 @@ body.touch .tc-tac { display: block; }
 .tc-tac-btn .n { font-size: 9px; }
 .tac-n { display: flex; align-items: center; gap: 7px; }
 .tac-n .ico { width: 22px; height: 22px; }
+
+/* 5차: Higgsfield 컬러 전술 아이콘 (그림이라 조금 크게 · 그림자) */
+.tac-img { object-fit: contain; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.7)); pointer-events: none; }
+.tac-slot .tac-img { width: 28px; height: 28px; }
+.tc-tac-btn .tac-img { width: 32px; height: 32px; }
+.tac-n .tac-img { width: 28px; height: 28px; }

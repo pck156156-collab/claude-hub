@@ -258,6 +258,8 @@ interface SkinTemplate {
   regions: Uint8Array;
   fixed: Float32Array;
   colors?: { skin: number; shirt: number; pants: number };
+  /** 정점별 명암 (새 주인공 모델: 텍스처 음영을 피부 · 옷 색에 곱함) */
+  shade?: Float32Array;
 }
 
 
@@ -428,22 +430,23 @@ export class PlayerSkin {
     const pal = [colors.skin, colors.shirt, colors.pants].map((c) => new THREE.Color(c));
     for (let i = 0; i < n; i++) {
       const r = tpl.regions[i];
-      if (r < 3) { col[i * 3] = pal[r].r; col[i * 3 + 1] = pal[r].g; col[i * 3 + 2] = pal[r].b; }
+      if (r < 3) { const s = tpl.shade ? tpl.shade[i] : 1; col[i * 3] = pal[r].r * s; col[i * 3 + 1] = pal[r].g * s; col[i * 3 + 2] = pal[r].b * s; }
       else { col[i * 3] = tpl.fixed[i * 3]; col[i * 3 + 1] = tpl.fixed[i * 3 + 1]; col[i * 3 + 2] = tpl.fixed[i * 3 + 2]; }
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    if (B.bulk) bulkBody(g, mesh, B, B.bulk);
+    // 새 주인공 모델은 체형이 이미 좀비와 맞음 → 굵기 조정 안 함
+    if (B.bulk && !tpl.shade) bulkBody(g, mesh, B, B.bulk);
     g.boundingSphere = src.boundingSphere?.clone() ?? null;
     this.geometries.push(g);
     mesh.geometry = g;
-    this.material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0 });
+    this.material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: !tpl.shade, roughness: 0.85, metalness: 0 });
     mesh.material = this.material;
     // 그래픽 개편: 옷감 결 · 옅은 때 · 발 쪽 그늘 · 가장자리 빛 (모델 모양 · 각진 음영은 그대로)
     if (!g.boundingBox) g.computeBoundingBox();
     const bb = g.boundingBox!;
     applyCharacterDetail(this.material, { minY: bb.min.y, maxY: bb.max.y, unit: 1 / Math.max(1e-4, bb.max.y - bb.min.y), grime: 0.18, cloth: 0.14, feet: 0.3, rim: 0.14, seed: 0.3 });
     // 장비 외형: 이 몸 메시(정점 색 · 굵기) + 같은 뼈대 껍질 · 뼈 부품
-    if (rig.gear) this.outfit = new OutfitRenderer(mesh, tpl.regions, colors);
+    if (rig.gear) this.outfit = new OutfitRenderer(mesh, tpl.regions, colors, tpl.shade);
     }
     mesh.castShadow = true;
     mesh.receiveShadow = true;

@@ -39,9 +39,16 @@ const TAC: Record<TacticalId, string> = {
   incendiary: '<path d="M24 5c2 7 11 11 11 22a11 11 0 0 1-22 0c0-6 3-9 5-12 1 4 3 5 4 5 0-6-1-10 2-15z"/><path d="M24 43a5 5 0 0 1-5-5c0-4 5-7 5-11 1 3 5 6 5 11a5 5 0 0 1-5 5z" fill="currentColor" stroke-width="2"/>',
 };
 
-/** 전술 보급품 아이콘 (currentColor) */
+/** 5차: Higgsfield 로 만든 컬러 아이콘 (src/assets/icons/tac_<id>.webp). 없으면 아래 SVG */
+const TAC_IMG = Object.fromEntries(Object.entries(import.meta.glob('../assets/icons/tac_*.webp', { query: '?url', import: 'default', eager: true }) as Record<string, string>)
+  .map(([k, v]) => [k.replace(/^.*tac_|\.webp$/g, ''), v])) as Partial<Record<TacticalId, string>>;
+/** ?icons=old 면 예전 선 아이콘 */
+const OLD_ICONS = typeof location !== 'undefined' && /[?&]icons=old\b/.test(location.search);
+
+/** 전술 보급품 아이콘 (컬러 그림, 없으면 currentColor SVG) */
 export function tacticalIcon(id: TacticalId): string {
-  return svg(TAC[id], 'ico tac-ico');
+  const u = OLD_ICONS ? undefined : TAC_IMG[id];
+  return u ? `<img class="ico tac-ico tac-img" src="${u}" alt="" draggable="false">` : svg(TAC[id], 'ico tac-ico');
 }
 
 /** 훈장 안쪽 그림 (어두운 색) */

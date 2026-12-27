@@ -1,3 +1,4 @@
+import { gearModelsDone, propModel } from '../player/GearModels';
 import * as THREE from 'three';
 import { RENDER_CONFIG, WORLD_CONFIG } from '../config/GameConfig';
 import { Random } from '../core/random';
@@ -96,6 +97,7 @@ export class World {
       buildHospital(this);
     }
 
+    this.placeHfProps();
     this.batch.build(this.root, 'props');
     for (const [key, c] of this.decorCells) { c.group.name = `decor-${key}`; c.batch.build(c.group, 'decor'); this.root.add(c.group); }
     this.skyline.name = 'skyline';
@@ -224,6 +226,8 @@ export class World {
       // 메시 · 점(재) · 선 모두: 지오메트리 · 재질 · 텍스처 정리
       const m = o as THREE.Mesh;
       if (m.isMesh || (o as THREE.Points).isPoints || (o as THREE.Line).isLine) {
+        // 5차 소품 모델: 지오메트리 · 재질은 맵끼리 공유 → 해제하지 않음
+        if (o.userData.shared) return;
         m.geometry.dispose();
         const mats = Array.isArray(m.material) ? m.material : [m.material];
         for (const mat of mats) {
@@ -241,6 +245,74 @@ export class World {
     this.occluders.length = 0;
     this.eventSites.length = 0;
   }
+
+  /** 5차: Higgsfield 환경 소품 자리 (충돌은 맵을 만들 때 바로, 모양은 모델을 불러온 뒤 attachHfProps) */
+  private readonly hfSlots: { name: string; x: number; z: number; ry: number; len: number; w: number; h: number; mesh: THREE.Object3D | null }[] = [];
+
+  /** 맵별 소품 1종을 빈 자리 몇 곳에 (기존 배치의 난수를 쓰지 않아 다른 소품 위치는 그대로) */
+  private placeHfProps(): void {
+    const spec = ({
+      city: { name: 'prop_dumpster', len: 1.9, w: 1.1, h: 1.35, n: 4 },
+      factory: { name: 'prop_generator', len: 2.1, w: 1.1, h: 1.35, n: 4 },
+      hospital: { name: 'prop_gurney', len: 2.0, w: 0.75, h: 1.0, n: 4 },
+    } as const)[this.def.id];
+    if (!spec) return;
+    const rng = new Random(0x5eed + this.def.id.length * 977);
+    const half = this.def.size / 2 - 6, sp = this.spawnPoint;
+    const placed: [number, number][] = [];
+    for (let tries = 0; tries < 400 && placed.length < spec.n; tries++) {
+      const x = rng.range(-half, half), z = rng.range(-half, half);
+      if (Math.hypot(x - sp.x, z - sp.z) < 12) continue;
+      if (this.reserved.some(([rx, rz, rr]) => Math.hypot(x - rx, z - rz) < rr + 2)) continue;
+      if (placed.some(([px, pz]) => Math.hypot(x - px, z - pz) < 18)) continue;
+      if (this.collision.overlapsCircle(x, z, spec.len * 0.5 + 1.4)) continue;
+      const ry = rng.range(0, Math.PI * 2);
+      placed.push([x, z]);
+      this.collision.addBox(x, z, spec.len, spec.w, ry, spec.h);
+      this.hfSlots.push({ name: spec.name, x, z, ry, len: spec.len, w: spec.w, h: spec.h, mesh: null });
+    }
+    this.attachHfProps();
+  }
+
+  /** 소품 모델을 자리에 붙인다 (모델이 아직이면 다음에, 못 읽었으면 단순한 상자) */
+  attachHfProps(): void {
+    if (!gearModelsDone()) return;
+    for (const s of this.hfSlots) {
+      if (s.mesh) continue;
+      const gm = propModel(s.name);
+      let obj: THREE.Object3D;
+      if (gm) {
+        const g = gm.geometry;
+        if (!g.boundingBox) g.computeBoundingBox();
+        const bb = g.boundingBox!, sz = new THREE.Vector3(), c = new THREE.Vector3();
+        bb.getSize(sz); bb.getCenter(c);
+        // 가장 긴 수평 축을 길이에 맞춤 (비율 유지), 바닥을 땅에
+        const longX = sz.x >= sz.z, k = s.len / (longX ? sz.x : sz.z);
+        const m = new THREE.Mesh(g, gm.material);
+        m.userData.shared = true;
+        m.castShadow = true; m.receiveShadow = true;
+        m.position.set(-c.x * k, -bb.min.y * k, -c.z * k);
+        m.scale.setScalar(k);
+        obj = new THREE.Group();
+        if (!longX) m.rotation.y = Math.PI / 2, m.position.set(-c.z * k, -bb.min.y * k, c.x * k);
+        obj.add(m);
+      } else {
+        obj = new THREE.Mesh(new THREE.BoxGeometry(s.len, s.h, s.w), new THREE.MeshStandardMaterial({ color: 0x3a3d3a, roughness: 0.9 }));
+        obj.position.y = s.h / 2;
+        (obj as THREE.Mesh).castShadow = true;
+      }
+      const holder = new THREE.Group();
+      holder.name = 'hf-prop';
+      holder.position.set(s.x, 0, s.z);
+      holder.rotation.y = s.ry;
+      holder.add(obj);
+      this.root.add(holder);
+      s.mesh = holder;
+    }
+  }
+
+  /** 5차 소품 개수 (테스트) */
+  get hfPropCount(): number { return this.hfSlots.filter((s) => s.mesh).length; }
 
   /** 해 질 녘: 낮게 깔린 해 (그림자가 길어지되, 화면을 덮을 만큼 길지는 않게) */
   private get sunDirection(): THREE.Vector3 {

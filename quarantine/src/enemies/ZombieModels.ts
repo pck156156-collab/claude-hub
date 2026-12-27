@@ -20,7 +20,11 @@ import menUrl from '../assets/models/men.glb?url';
 import gunsUrl from '../assets/models/guns.glb?url';
 import playerAnimsUrl from '../assets/models/player-anims.glb?url';
 import bossUrl from '../assets/models/boss.glb?url';
-import heroUrl from '../assets/models/hero.glb?url';
+import { loadGearModels } from '../player/GearModels';
+import heroOldUrl from '../assets/models/hero.glb?url';
+import heroHfUrl from '../assets/models/hero-hf.glb?url';
+/** 주인공 모델: Higgsfield 새 모델 (기존 뼈대로 옮김). ?hero=old 면 예전 모델 */
+const heroUrl = /[?&]hero=old\b/.test(typeof location === 'undefined' ? '' : location.search) ? heroOldUrl : heroHfUrl;
 import heroAnimsUrl from '../assets/models/hero-anims.glb?url';
 import bossAnimsUrl from '../assets/models/boss-anims.glb?url';
 import bossSwipeHfUrl from '../assets/models/boss-swipe-hf.glb?url';
@@ -74,6 +78,8 @@ interface Template {
   colors?: { skin: number; shirt: number; pants: number };
   /** 셰이더 디테일 (때 · 피 · 가장자리 빛, 그래픽 개편) */
   detail?: DetailOptions;
+  /** 정점별 명암 (텍스처에서 구운 정점 색 ÷ 영역 평균, 피부 · 옷 · 바지 색에 곱함). 있으면 매끈한 음영 · 굵기 조정 안 함 */
+  shade?: Float32Array;
 }
 
 interface Inst {
@@ -172,6 +178,8 @@ export class ZombieModels {
       this.playerClips = pa.animations;
       this.zombie = buildZombieTemplate(zg);
       this.men = buildMenTemplates(mg);
+      // 5차 장비 3D 모델 (없거나 실패하면 예전 부품)
+      await loadGearModels(loader, readBinary);
       // 주인공 모델: 못 읽으면 예전 주인공(Animated Men)으로
       try {
         const [hg, ha] = await Promise.all([heroUrl, heroAnimsUrl].map(async (u) => loader.parseAsync(await readBinary(u), '')));
@@ -814,19 +822,34 @@ function mergeTemplate(root: THREE.Object3D, clips: Map<string, THREE.AnimationC
     const geos: THREE.BufferGeometry[] = [];
     const regionList: number[] = [];
     const fixedList: number[] = [];
+    const shadeList: number[] = [];
+    let hasShade = false;
     const c = new THREE.Color();
     const colors: Partial<Record<'skin' | 'shirt' | 'pants', number>> = {};
     for (const p of parts) {
       const geo = p.geometry.clone();
-      for (const k of Object.keys(geo.attributes)) if (!['position', 'skinIndex', 'skinWeight'].includes(k)) geo.deleteAttribute(k);
+      const keep = ['position', 'skinIndex', 'skinWeight', ...(geo.getAttribute('color') ? ['color', 'normal'] : [])];
+      for (const k of Object.keys(geo.attributes)) if (!keep.includes(k)) geo.deleteAttribute(k);
       const g2 = geo.index ? geo.toNonIndexed() : geo;
+      const vc = g2.getAttribute('color');
       const mat = (Array.isArray(p.material) ? p.material[0] : p.material) as THREE.MeshStandardMaterial;
       const name = mat.name;
       const r = name === 'Skin' ? R.Skin : name === 'Shirt' ? R.Shirt : name === 'Pants' ? R.Pants : name === 'Tee' ? R.Inner : R.Fixed;
       c.copy(mat.color ?? WHITE);
       if (name === 'TieTexture') c.setRGB(0.35, 0.05, 0.06);
       if (r === R.Skin) colors.skin = c.getHex(); else if (r === R.Shirt) colors.shirt = c.getHex(); else if (r === R.Pants) colors.pants = c.getHex();
-      for (let i = 0; i < g2.attributes.position.count; i++) { regionList.push(r); fixedList.push(c.r, c.g, c.b); }
+      // 명암 기준: 텍스처 영역 평균 (새 주인공 모델은 재질 색 = 기존 주인공 색, 평균은 userData.mean)
+      const mean = (mat.userData?.mean as number[] | undefined) ?? [c.r, c.g, c.b];
+      const lm = Math.max(1e-4, 0.2126 * mean[0] + 0.7152 * mean[1] + 0.0722 * mean[2]);
+      for (let i = 0; i < g2.attributes.position.count; i++) {
+        regionList.push(r);
+        if (vc) {
+          const vr = vc.getX(i), vg = vc.getY(i), vb = vc.getZ(i);
+          fixedList.push(vr, vg, vb);
+          shadeList.push(Math.min(1.6, Math.max(0.35, (0.2126 * vr + 0.7152 * vg + 0.0722 * vb) / lm)));
+        } else { fixedList.push(c.r, c.g, c.b); shadeList.push(1); }
+      }
+      if (vc) { hasShade = true; g2.deleteAttribute('color'); }
       geos.push(g2);
     }
     const merged = mergeGeometries(geos, false);
@@ -838,7 +861,7 @@ function mergeTemplate(root: THREE.Object3D, clips: Map<string, THREE.AnimationC
     mesh.bind(first.skeleton, first.bindMatrix);
     for (const p of parts) p.removeFromParent();
     const full = colors.skin !== undefined && colors.shirt !== undefined && colors.pants !== undefined;
-    return { root, clips, regions: Uint8Array.from(regionList), fixed: Float32Array.from(fixedList), colors: full ? colors as Template['colors'] : undefined };
+    return { root, clips, regions: Uint8Array.from(regionList), fixed: Float32Array.from(fixedList), colors: full ? colors as Template['colors'] : undefined, shade: hasShade ? Float32Array.from(shadeList) : undefined };
 }
 
 /** 보스: Blender 로 뼈대를 넣은 BlindHunter. 키 1 로 맞춰 다른 모델과 같은 크기 체계로 */

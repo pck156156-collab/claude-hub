@@ -36,13 +36,13 @@ export type HeadKind = 'cap' | 'beanie' | 'hardhat' | 'helmet';
 export type ArmorKind = 'soft' | 'plate' | 'heavy';
 export type PackKind = 'daypack' | 'hiking' | 'military' | 'radio' | 'tanks';
 export type Look =
-  | { slot: 'head'; kind: HeadKind; color: number; accent?: number; extra?: 'nvg' | 'visor' | 'goggles' }
+  | { slot: 'head'; kind: HeadKind; color: number; accent?: number; extra?: 'nvg' | 'visor' | 'goggles'; model?: string }
   | { slot: 'body'; color: number; color2?: number; pattern?: Pattern; bulk: number }
-  | { slot: 'armor'; kind: ArmorKind; color: number; accent?: number }
+  | { slot: 'armor'; kind: ArmorKind; color: number; accent?: number; model?: string }
   | { slot: 'hands'; color: number; fingerless?: boolean; cuff?: number }
   | { slot: 'legs'; color: number; color2?: number; pattern?: Pattern; bulk: number; kneepads?: number }
   | { slot: 'feet'; color: number; sole?: number; boot: number; bulk?: number }
-  | { slot: 'back'; kind: PackKind; color: number; accent?: number };
+  | { slot: 'back'; kind: PackKind; color: number; accent?: number; model?: string };
 
 /**
  * art: 외형을 만든 방식 (보고 · 상점 표시)
@@ -76,10 +76,10 @@ export const ITEMS: ItemDef[] = [
   // HEAD
   I('cap_old', 'head', 'common', '낡은 야구모자', 'Worn Ball Cap', 1, 0, 'shell', { slot: 'head', kind: 'cap', color: 0x7a2a1f }, true),
   I('beanie', 'head', 'common', '니트 비니', 'Knit Beanie', 2, 400, 'shell', { slot: 'head', kind: 'beanie', color: 0x3b4a5a }),
-  I('hardhat', 'head', 'uncommon', '작업용 안전모', 'Hard Hat', 5, 1200, 'shell', { slot: 'head', kind: 'hardhat', color: 0xd9a521 }),
-  I('helmet_tac', 'head', 'rare', '전술 헬멧', 'Tactical Helmet', 9, 3600, 'shell', { slot: 'head', kind: 'helmet', color: 0x4f5540, extra: 'goggles', accent: 0x1c1c1c }),
-  I('helmet_nvg', 'head', 'epic', '야간투시 헬멧', 'Night-Vision Helmet', 14, 0, 'shell', { slot: 'head', kind: 'helmet', color: 0x2b2e2f, extra: 'nvg', accent: 0x55ff99 }),
-  I('helmet_hazmat', 'head', 'legendary', '격리부대 방호 헬멧', 'Containment Helmet', 20, 0, 'shell', { slot: 'head', kind: 'helmet', color: 0xd8d6cc, extra: 'visor', accent: 0xff8a1f }),
+  I('hardhat', 'head', 'uncommon', '작업용 안전모', 'Hard Hat', 5, 1200, 'shell', { slot: 'head', kind: 'hardhat', color: 0xd9a521, model: 'helmet_hard' }),
+  I('helmet_tac', 'head', 'rare', '전술 헬멧', 'Tactical Helmet', 9, 3600, 'shell', { slot: 'head', kind: 'helmet', color: 0x4f5540, extra: 'goggles', accent: 0x1c1c1c, model: 'helmet_tac' }),
+  I('helmet_nvg', 'head', 'epic', '야간투시 헬멧', 'Night-Vision Helmet', 14, 0, 'shell', { slot: 'head', kind: 'helmet', color: 0x2b2e2f, extra: 'nvg', accent: 0x55ff99, model: 'helmet_nvg' }),
+  I('helmet_hazmat', 'head', 'legendary', '격리부대 방호 헬멧', 'Containment Helmet', 20, 0, 'shell', { slot: 'head', kind: 'helmet', color: 0xd8d6cc, extra: 'visor', accent: 0xff8a1f, model: 'helmet_qrf' }),
   // BODY
   I('jacket_denim', 'body', 'common', '데님 재킷', 'Denim Jacket', 2, 500, 'mesh', { slot: 'body', color: 0x3c5a85, bulk: 1.04 }),
   I('jacket_flannel', 'body', 'uncommon', '사냥꾼 플란넬 셔츠', "Hunter's Flannel", 4, 1500, 'mesh', { slot: 'body', color: 0x8c2a22, color2: 0x1d1a1a, pattern: 'check', bulk: 1.03 }),
@@ -87,11 +87,11 @@ export const ITEMS: ItemDef[] = [
   I('fatigue_camo', 'body', 'epic', '위장 전투복', 'Camo Fatigues', 11, 0, 'mesh', { slot: 'body', color: 0x4a5235, color2: 0x2e3324, pattern: 'camo', bulk: 1.07 }),
   I('suit_hazmat', 'body', 'legendary', '격리 방호복 상의', 'Hazmat Suit Top', 16, 0, 'mesh', { slot: 'body', color: 0xd8b21c, color2: 0x8a6f10, pattern: 'stripe', bulk: 1.12 }),
   // ARMOR
-  I('vest_light', 'armor', 'common', '경량 보호조끼', 'Light Vest', 4, 600, 'shell', { slot: 'armor', kind: 'soft', color: 0x2a2d2e }),
-  I('vest_police', 'armor', 'uncommon', '경찰 방탄조끼', 'Police Vest', 8, 1800, 'shell', { slot: 'armor', kind: 'soft', color: 0x1b2433, accent: 0xd9d9d9 }),
-  I('carrier_plate', 'armor', 'rare', '플레이트 캐리어', 'Plate Carrier', 13, 5200, 'temp', { slot: 'armor', kind: 'plate', color: 0x545a40, accent: 0x3a3f2c }),
-  I('carrier_heavy', 'armor', 'epic', '중장갑 캐리어', 'Heavy Carrier', 18, 0, 'temp', { slot: 'armor', kind: 'heavy', color: 0x232526, accent: 0x3a3d3f }),
-  I('armor_qrf', 'armor', 'legendary', '격리부대 강화 장갑', 'QRF Exo Armor', 26, 0, 'temp', { slot: 'armor', kind: 'heavy', color: 0x2e3133, accent: 0xff8a1f }),
+  I('vest_light', 'armor', 'common', '경량 보호조끼', 'Light Vest', 4, 600, 'shell', { slot: 'armor', kind: 'soft', color: 0x2a2d2e, model: 'vest_light' }),
+  I('vest_police', 'armor', 'uncommon', '경찰 방탄조끼', 'Police Vest', 8, 1800, 'shell', { slot: 'armor', kind: 'soft', color: 0x1b2433, accent: 0xd9d9d9, model: 'vest_police' }),
+  I('carrier_plate', 'armor', 'rare', '플레이트 캐리어', 'Plate Carrier', 13, 5200, 'temp', { slot: 'armor', kind: 'plate', color: 0x545a40, accent: 0x3a3f2c, model: 'vest_plate' }),
+  I('carrier_heavy', 'armor', 'epic', '중장갑 캐리어', 'Heavy Carrier', 18, 0, 'temp', { slot: 'armor', kind: 'heavy', color: 0x232526, accent: 0x3a3d3f, model: 'vest_heavy' }),
+  I('armor_qrf', 'armor', 'legendary', '격리부대 강화 장갑', 'QRF Exo Armor', 26, 0, 'temp', { slot: 'armor', kind: 'heavy', color: 0x2e3133, accent: 0xff8a1f, model: 'vest_qrf' }),
   // HANDS
   I('gloves_work', 'hands', 'common', '작업 장갑', 'Work Gloves', 1, 300, 'mesh', { slot: 'hands', color: 0xb08a55 }),
   I('gloves_fingerless', 'hands', 'uncommon', '핑거리스 장갑', 'Fingerless Gloves', 2, 900, 'mesh', { slot: 'hands', color: 0x1e1e1e, fingerless: true }),
@@ -111,11 +111,11 @@ export const ITEMS: ItemDef[] = [
   I('boots_jungle', 'feet', 'epic', '정글 부츠', 'Jungle Boots', 8, 0, 'mesh', { slot: 'feet', color: 0x4a5235, sole: 0x151515, boot: 0.45, bulk: 1.14 }),
   I('boots_hazmat', 'feet', 'legendary', '격리 방호 장화', 'Hazmat Boots', 12, 0, 'mesh', { slot: 'feet', color: 0x161616, sole: 0xd8b21c, boot: 0.55, bulk: 1.2 }),
   // BACK
-  I('pack_old', 'back', 'common', '낡은 배낭', 'Worn Backpack', 1, 0, 'temp', { slot: 'back', kind: 'daypack', color: 0x6d5c3c, accent: 0x1b1c1c }, true),
-  I('pack_hiking', 'back', 'uncommon', '등산 배낭', 'Hiking Pack', 2, 1200, 'temp', { slot: 'back', kind: 'hiking', color: 0x2f5a7a, accent: 0x7a3f22 }),
-  I('pack_mil', 'back', 'rare', '군용 배낭', 'Military Rucksack', 4, 3200, 'temp', { slot: 'back', kind: 'military', color: 0x4f5540, accent: 0x353a2a }),
-  I('pack_radio', 'back', 'epic', '무전 배낭', 'Radio Pack', 6, 0, 'temp', { slot: 'back', kind: 'radio', color: 0x2b2e2f, accent: 0x6fd8ff }),
-  I('pack_oxygen', 'back', 'legendary', '산소 공급 장치', 'Air Supply Pack', 9, 0, 'temp', { slot: 'back', kind: 'tanks', color: 0xd8d6cc, accent: 0xff8a1f }),
+  I('pack_old', 'back', 'common', '낡은 배낭', 'Worn Backpack', 1, 0, 'temp', { slot: 'back', kind: 'daypack', color: 0x6d5c3c, accent: 0x1b1c1c, model: 'pack_old' }, true),
+  I('pack_hiking', 'back', 'uncommon', '등산 배낭', 'Hiking Pack', 2, 1200, 'temp', { slot: 'back', kind: 'hiking', color: 0x2f5a7a, accent: 0x7a3f22, model: 'pack_hiking' }),
+  I('pack_mil', 'back', 'rare', '군용 배낭', 'Military Rucksack', 4, 3200, 'temp', { slot: 'back', kind: 'military', color: 0x4f5540, accent: 0x353a2a, model: 'pack_mil' }),
+  I('pack_radio', 'back', 'epic', '무전 배낭', 'Radio Pack', 6, 0, 'temp', { slot: 'back', kind: 'radio', color: 0x2b2e2f, accent: 0x6fd8ff, model: 'pack_radio' }),
+  I('pack_oxygen', 'back', 'legendary', '산소 공급 장치', 'Air Supply Pack', 9, 0, 'temp', { slot: 'back', kind: 'tanks', color: 0xd8d6cc, accent: 0xff8a1f, model: 'pack_qrf' }),
 ];
 
 // ── 장비 고유 능력 (2차)

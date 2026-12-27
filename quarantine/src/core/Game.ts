@@ -314,6 +314,8 @@ export class Game {
     this.model.ragCollide = this.zombieModels.collide;
     // 모델 파일을 불러오면 주인공도 3D 모델(긴소매 옷)로
     void this.zombieModels.load().then(() => {
+      // 5차 환경 소품 모델 (맵은 모델보다 먼저 만들어짐)
+      this.world.attachHfProps();
       const hero = this.zombieModels.heroTpl;
       const tpl = hero ?? this.zombieModels.menTemplate(1);
       if (!tpl) return;

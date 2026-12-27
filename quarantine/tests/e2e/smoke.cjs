@@ -1906,6 +1906,56 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await ctx.close();
   }
 
+  // ══ S37. 5차 Higgsfield 그래픽: 주인공 새 모델(기존 뼈대) · 전설 조끼(스킨 메시) · 헬멧 · 배낭(뼈에 부착) · 컬러 전술 아이콘
+  //        걷기 · 사격 · 재장전 중 장비가 몸을 따라감 · 해제하면 원래대로 · ?gear=old · ?hero=old 는 예전 모습
+  {
+    const probe = async (url) => {
+      const { ctx, p, errs } = await open(b, url);
+      await p.waitForFunction(() => window.__game.zombieModels?.ready && window.__game.model.skinned, null, { timeout: 60000 });
+      const r = await p.evaluate(() => {
+        const g = window.__game; const V = g.player.position.constructor;
+        const ids = ['armor_qrf', 'helmet_hazmat', 'pack_oxygen'];
+        g.profile.commit((d) => { for (const id of ids) if (!d.owned.includes(id)) d.owned.push(id); return true; });
+        for (const id of ids) g.profile.equip(id);
+        g.applyOutfit();
+        const models = () => { const a = []; g.model.root.traverse((o) => { if (o.name === 'gear-model') a.push(o); }); return a; };
+        const out = { hero: !!g.zombieModels.heroTpl?.shade, models: models().length, skinned: models().filter((o) => o.isSkinnedMesh).length };
+        g.startRun(); g.stop(); g.zombies.spawningEnabled = false; g.player.receiveAttack = () => false;
+        let torso = null, head = null; g.model.root.traverse((o) => { if (o.isBone && o.name === 'Torso') torso = o; if (o.isBone && o.name === 'Head') head = o; });
+        const ms = models();
+        out.inRun = ms.length; if (ms.length < 2) return out;
+        const vest = ms.find((o) => o.isSkinnedMesh), helm = ms.find((o) => !o.isSkinnedMesh);
+        // 조끼: 스킨된 정점 몇 개의 실제 위치 (몸통 뼈 기준 거리 변화)
+        const sample = (m) => { const out2 = []; const n = m.geometry.attributes.position.count; for (let i = 0; i < n; i += Math.floor(n / 12)) { const v = new V(); m.getVertexPosition(i, v); v.applyMatrix4(m.matrixWorld); out2.push(v); } return out2; };
+        const rel = (pts, bone) => { const bp = bone.getWorldPosition(new V()); return pts.map((v) => v.distanceTo(bp)); };
+        let d0 = null, dv = 0, h0 = null, dh = 0;
+        const step = (i) => {
+          g.advance(1 / 60, false); g.renderFrame(1 / 60, 1, false); g.model.root.updateMatrixWorld(true);
+          const rv = rel(sample(vest), torso); if (!d0) d0 = rv; else dv = Math.max(dv, ...rv.map((x, k) => Math.abs(x - d0[k])));
+          const hp = helm.getWorldPosition(new V()).distanceTo(head.getWorldPosition(new V())); if (h0 === null) h0 = hp; else dh = Math.max(dh, Math.abs(hp - h0));
+        };
+        for (let i = 0; i < 40; i++) { g.player.position.x += 0.05; step(i); }
+        g.controller.fire = true; for (let i = 0; i < 40; i++) step(i); g.controller.fire = false;
+        g.actReload(); for (let i = 0; i < 60; i++) step(i);
+        out.vestDrift = +dv.toFixed(3); out.helmDrift = +dh.toFixed(4);
+        g.goToMenu();
+        g.profile.unequip('armor'); g.profile.unequip('head'); g.profile.unequip('back'); g.applyOutfit();
+        out.after = models().length;
+        out.icons = document.querySelectorAll('img.tac-img').length;
+        return out;
+      });
+      await ctx.close();
+      return { r, errs };
+    };
+    const A = await probe(fileUrl);
+    const B = await probe(fileUrl + '?gear=old&hero=old');
+    rec('S37', '5차 Higgsfield 그래픽: 주인공 새 모델 · 전설 조끼(스킨 메시) · 헬멧 · 배낭 · 걷기/사격/재장전 중 몸을 따라감 · 해제하면 원래대로 · 컬러 전술 아이콘 · ?gear=old&hero=old 는 예전 모습',
+      A.r.hero && A.r.models === 3 && A.r.skinned === 1 && A.r.vestDrift < 0.08 && A.r.helmDrift < 0.002 && A.r.after === 0 &&
+      !B.r.hero && B.r.models === 0 && A.errs.length === 0 && B.errs.length === 0,
+      `새 ${JSON.stringify(A.r)} · 예전 ${JSON.stringify(B.r)} · 오류 ${A.errs.length + B.errs.length}`);
+    allErrors.push(...A.errs, ...B.errs);
+  }
+
   rec('E0', '콘솔 오류 없음 (정상 흐름)', allErrors.length === 0, allErrors.slice(0, 5).join(' | ') || '없음');
   await b.close();
   const failed = results.filter((r) => !r.pass).length;
