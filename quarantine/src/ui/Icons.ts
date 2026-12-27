@@ -9,6 +9,10 @@ const svg = (body: string, cls: string): string =>
   `<svg class="${cls}" viewBox="0 0 48 48" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 
 const TAC: Record<TacticalId, string> = {
+  // 삼각대 위 포탑 (몸통 + 총열 + 방패판)
+  sentry: '<path d="M14 21h16v9H14z"/><path d="M30 25h12" stroke-width="3.4"/><path d="M12 18v15"/><path d="M22 30v4M22 34l-9 9M22 34l9 9M22 34v9"/>',
+  // 비스듬한 로켓 + 날개 + 불꽃
+  rpg: '<path d="M33 9l6 0 0 6-15 15-6-6z"/><path d="M18 24l-4 1-3 4 5 1M24 30l-1 4-4 3-1-5"/><path d="M13 35l-6 6" stroke-width="3.6"/><circle cx="34" cy="14" r="1.6" fill="currentColor"/>',
   // 수류탄 몸통 + 안전핀 + 번개
   emp: '<path d="M18 13h12v5H18z"/><path d="M30 15c4 0 6 2 6 5"/><circle cx="37" cy="22" r="2.5"/><path d="M14 22a10 10 0 0 1 20 0v12a8 8 0 0 1-8 8h-4a8 8 0 0 1-8-8z"/><path d="M26 24l-5 8h6l-5 8" stroke-width="2.6"/>',
   // 구급 상자 + 십자

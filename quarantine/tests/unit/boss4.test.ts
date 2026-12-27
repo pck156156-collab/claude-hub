@@ -174,3 +174,16 @@ describe('업적 · 저장 v4', () => {
     expect(got.filter((x) => x === 'first_blood').length).toBe(1);
   });
 });
+
+describe('유료 전술 보급품', () => {
+  it('사지 않은 유료 종류는 슬롯에서 빠짐', () => {
+    expect(normalizeLoadout(['drone', 'rpg'])).toEqual(['medkit', 'emp']);
+    expect(normalizeLoadout(['drone', 'rpg'], ['drone'])).toEqual(['drone', 'medkit']);
+    expect(normalizeLoadout(['sentry', 'rpg'], ['sentry', 'rpg'])).toEqual(['sentry', 'rpg']);
+  });
+  it('가격은 드론 > 센트리 > RPG, 기본 5종은 무료', () => {
+    expect((TACTICAL.drone.price ?? 0) > (TACTICAL.sentry.price ?? 0)).toBe(true);
+    expect((TACTICAL.sentry.price ?? 0) > (TACTICAL.rpg.price ?? 0)).toBe(true);
+    for (const id of ['emp', 'medkit', 'shield', 'decoy', 'incendiary'] as const) expect(TACTICAL[id].price ?? 0).toBe(0);
+  });
+});

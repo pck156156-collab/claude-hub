@@ -1494,7 +1494,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const r = await p.evaluate(async () => {
       const g = window.__game;
       const step = (n) => { for (let i = 0; i < n; i++) g.advance(1 / 60, false); };
-      g.goToMenu(); g.profile.setTactical(['medkit', 'drone']); g.startRun(); g.stop(); g.zombies.spawningEnabled = false;
+      const setCr = (n) => { const k = 'quarantine.profile.v1'; const raw = localStorage.getItem(k); if (raw) { const d = JSON.parse(raw); d.credits = n; localStorage.setItem(k, JSON.stringify(d)); } g.profile.data.credits = n; };
+      g.goToMenu(); setCr(g.profile.credits + 9000); g.profile.buyTactical('drone'); g.profile.setTactical(['medkit', 'drone']); g.startRun(); g.stop(); g.zombies.spawningEnabled = false;
       g.player.receiveAttack = () => false;
       const out = { slots: [...g.tactical.kit.slots], count: g.tactical.kit.counts.drone };
       const P = g.player.position;
@@ -1540,8 +1541,82 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     // 1.5초(약 15발) 동안: 한 발 15, 치명타 없음 → 피해는 15의 배수 근처 · 초당 8~11발
     const ok = r.slots.join() === 'medkit,drone' && r.count === 1 && r.fire.use && r.fire.again === 'active' && r.fire.active &&
       r.fire.shots >= 12 && r.fire.shots <= 22 && r.fire.dealt >= 120 && r.fire.farDealt === 0 && r.fire.target && r.fire.follow < 2.5 && r.fire.h > 1.8 &&
-      r.visible && r.follow2 < 2.5 && r.mastery && r.after.active && r.after.visible && r.after.again === 'active' && r.moving.dealt >= 150 && r.moving.hitAny >= 2 && !r.newRun.active && r.newRun.count === 1 && r.cards === 6 && r.droneCard && errs.length === 0;
-    rec('S31', '전투 드론: 시작 1개 · 띄우면 따라감(높이 약 2.3 m) · 14m 안 적만 자동 사격(초당 약 10발 · 한 발 15) · 걸어오는 좀비 실제 명중 · 작동 중 재사용 불가 · 판 끝까지 유지(새 판은 꺼짐) · 숙련도 영향 없음 · 업적 탭 카드 6종',
+      r.visible && r.follow2 < 2.5 && r.mastery && r.after.active && r.after.visible && r.after.again === 'active' && r.moving.dealt >= 150 && r.moving.hitAny >= 2 && !r.newRun.active && r.newRun.count === 1 && r.cards === 8 && r.droneCard && errs.length === 0;
+    rec('S31', '전투 드론: 시작 1개 · 띄우면 따라감(높이 약 2.3 m) · 14m 안 적만 자동 사격(초당 약 10발 · 한 발 15) · 걸어오는 좀비 실제 명중 · 작동 중 재사용 불가 · 판 끝까지 유지(새 판은 꺼짐) · 숙련도 영향 없음 · 업적 탭 카드 8종',
+      ok, `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
+  // ══ S32. 유료 전술 보급품: 사기 전에는 고를 수 없음 · 크레딧 부족 · 구매(한 번) · 카드 두 번 눌러 구매 → 바로 칸에 들어감 ·
+  //        센트리건(설치 · 12m 안 자동 사격 · 밖 무시 · 작동 중 재사용 불가 · 25초 뒤 철수) · RPG(로켓 → 처음 닿는 적에서 폭발 · 범위 피해 · 플레이어 무피해)
+  {
+    const { ctx, p, errs } = await open(b, fileUrl);
+    await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    const r = await p.evaluate(async () => {
+      const g = window.__game;
+      const out = {};
+      const setCr = (n) => { const k = 'quarantine.profile.v1'; const raw = localStorage.getItem(k); if (raw) { const d = JSON.parse(raw); d.credits = n; localStorage.setItem(k, JSON.stringify(d)); } g.profile.data.credits = n; };
+      g.goToMenu();
+      setCr(0);
+      out.pickLocked = g.profile.setTactical(['medkit', 'rpg']);
+      out.noCredits = g.profile.buyTactical('rpg').reason;
+      setCr(7000);
+      out.buy = g.profile.buyTactical('rpg').ok;
+      out.credits1 = g.profile.data.credits;
+      out.again = g.profile.buyTactical('rpg').reason;
+      out.pickOk = g.profile.setTactical(['medkit', 'rpg']);
+      // 카드: 아직 안 산 것(센트리 · 드론)은 잠김. 센트리 카드를 두 번 누르면 구매 → 두 번째 칸
+      g.ui.showTab('achievements');
+      out.locked = [...document.querySelectorAll('.tac-card.locked')].map((e) => e.dataset.id).sort().join();
+      const card = () => document.querySelector('.tac-card[data-id="sentry"]');
+      card().click(); await new Promise((res) => setTimeout(res, 200));
+      out.armed = card().classList.contains('armed') && !g.profile.ownsTactical('sentry');
+      card().click();
+      for (let i = 0; i < 30 && !g.profile.ownsTactical('sentry'); i++) await new Promise((res) => setTimeout(res, 100));
+      await new Promise((res) => setTimeout(res, 100));
+      out.bought = g.profile.ownsTactical('sentry') && g.profile.data.tactical.join() === 'rpg,sentry' && g.profile.data.credits === 1000;
+      out.lackText = !!document.querySelector('.tac-card[data-id="drone"] .tac-buy.lack');
+      // 센트리건
+      g.profile.setTactical(['sentry', 'rpg']);
+      g.startRun(); g.stop(); g.zombies.spawningEnabled = false; g.player.receiveAttack = () => false;
+      for (const z of g.zombies.zombies) z.alive = false;
+      const P = g.player.position, yaw = g.player.bodyAimYaw;
+      const near = g.zombies.spawnKind('tank', P.x + Math.sin(yaw) * 2.6 + 6, P.z + Math.cos(yaw) * 2.6);
+      const far = g.zombies.spawnKind('walker', P.x + Math.sin(yaw) * 2.6 - 16, P.z + Math.cos(yaw) * 2.6);
+      const keep = () => { for (const z of [near, far]) { z.state = 'hit'; z.stunTime = 9; z.stateTime = 0; } };
+      keep();
+      const hp0 = near.health, hpF = far.health;
+      const u = g.tactical.use(0, g.player);
+      const again = g.tactical.use(0, g.player);
+      for (let i = 0; i < 180; i++) { keep(); g.advance(1 / 60, false); }
+      const st = g.tactical.sentry;
+      out.sentry = { use: u.ok, again: again.reason, active: st.active, shots: st.shots, dealt: Math.round(hp0 - near.health), farDealt: Math.round(hpF - far.health),
+        placed: +Math.hypot(st.x - P.x, st.z - P.z).toFixed(2), target: st.targetId === near.id };
+      g.state = 'playing'; g.renderFrame(1 / 60, 1); g.stop();
+      out.sentryVisible = !!g.scene.children.find((o) => o.visible && Math.abs(o.position.x - st.x) < 0.01 && Math.abs(o.position.z - st.z) < 0.01 && o.children.length > 5);
+      for (let i = 0; i < 60 * 23; i++) { keep(); g.advance(1 / 60, false); }
+      out.sentryGone = !g.tactical.sentry.active;
+      // RPG: 조준 방향 10m 에 모여 있는 3마리 → 처음 닿는 적에서 폭발, 셋 다 피해
+      g.zombies.reset();
+      const ry = g.player.bodyAimYaw;
+      const c = [0, 1, 2].map((i) => g.zombies.spawnKind('walker', P.x + Math.sin(ry) * (10 + i * 0.8) + Math.cos(ry) * (i - 1) * 0.9, P.z + Math.cos(ry) * (10 + i * 0.8) - Math.sin(ry) * (i - 1) * 0.9));
+      let at = null; g.tactical.onLanded = (id, x, z) => { if (id === 'rpg') at = [+(x - P.x).toFixed(1), +(z - P.z).toFixed(1)]; };
+      for (const z of c) { z.state = 'hit'; z.stunTime = 9; z.stateTime = 0; }
+      const chp = c.map((z) => z.health);
+      const ph = g.player.health;
+      const k0 = g.tactical.kit.counts.rpg;
+      const ur = g.tactical.use(1, g.player);
+      for (let i = 0; i < 60; i++) g.advance(1 / 60, false);
+      out.rpg = { use: ur.ok, used: k0 - g.tactical.kit.counts.rpg, blasts: g.tactical.stats.blasts, hit: c.filter((z, i) => !z.alive || z.health < chp[i]).length,
+        dmg: Math.round(c.reduce((a, z, i) => a + chp[i] - Math.max(0, z.health), 0)), playerHurt: g.player.health < ph, at, ry: +ry.toFixed(2) };
+      return out;
+    });
+    const ok = r.pickLocked === false && r.noCredits === 'credits' && r.buy && r.credits1 === 4500 && r.again === 'owned' && r.pickOk &&
+      r.locked === 'drone,sentry' && r.armed && r.bought && r.lackText &&
+      r.sentry.use && r.sentry.again === 'active' && r.sentry.active && r.sentry.shots >= 10 && r.sentry.dealt >= 200 && r.sentry.farDealt === 0 && r.sentry.target && r.sentry.placed < 3 && r.sentryVisible && r.sentryGone &&
+      r.rpg.use && r.rpg.used === 1 && r.rpg.blasts === 1 && r.rpg.hit === 3 && r.rpg.dmg >= 300 && !r.rpg.playerHurt && errs.length === 0;
+    rec('S32', '유료 전술 보급품: 사기 전 선택 불가 · 크레딧 부족 · 구매 1회 · 카드 두 번 눌러 구매 · 센트리건(12m 안 자동 사격 · 밖 무시 · 25초 뒤 철수) · RPG(처음 닿는 적에서 폭발 · 범위 피해 · 플레이어 무피해)',
       ok, `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();

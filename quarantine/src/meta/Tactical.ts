@@ -5,8 +5,8 @@
  * - 판이 끝나면 남은 수량은 사라진다 (저장하지 않음). 장비 보급 상자(가챠)에서는 나오지 않는다
  * 확률 · 수량 · 효과 수치는 모두 이 파일의 데이터로 조정한다.
  */
-export type TacticalId = 'emp' | 'medkit' | 'shield' | 'decoy' | 'incendiary' | 'drone';
-export const TACTICAL_IDS: TacticalId[] = ['emp', 'medkit', 'shield', 'decoy', 'incendiary', 'drone'];
+export type TacticalId = 'emp' | 'medkit' | 'shield' | 'decoy' | 'incendiary' | 'drone' | 'sentry' | 'rpg';
+export const TACTICAL_IDS: TacticalId[] = ['emp', 'medkit', 'shield', 'decoy', 'incendiary', 'rpg', 'sentry', 'drone'];
 
 export interface TacticalDef {
   id: TacticalId;
@@ -31,6 +31,10 @@ export interface TacticalDef {
   dps?: number;
   /** 드론: 한 발 피해 · 초당 발수 · 사거리 · 퍼짐(도) */
   damage?: number; fireRate?: number; spreadDeg?: number;
+  /** 로켓 비행 속도 (m/s) */
+  speed?: number;
+  /** 상점에서 크레딧으로 한 번 사야 고를 수 있음 (없으면 기본 지급) */
+  price?: number;
   color: string;
 }
 
@@ -64,7 +68,19 @@ export const TACTICAL: Record<TacticalId, TacticalDef> = {
   drone: {
     id: 'drone', name: '전투 드론', nameEn: 'Combat Drone', short: '드론', shortEn: 'DRONE',
     desc: '한 번 띄우면 그 판이 끝날 때까지 머리 위를 따라다니며, 캐릭터에게 가까운 적(14m 안)부터 SMG 수준으로 자동 조준 사격', descEn: 'Once deployed, follows you for the rest of the run, auto-aiming SMG-class fire at the enemy closest to you (within 14m)',
-    max: 1, time: Infinity, range: 14, damage: 15, fireRate: 10, spreadDeg: 4, color: '#9ff0c8',
+    max: 1, time: Infinity, range: 14, damage: 15, fireRate: 10, spreadDeg: 4, price: 4500, color: '#9ff0c8',
+  },
+  // 자동 포탑: 조준 방향 앞에 설치 → 포탑 주변 12m 안 가장 가까운 적을 소총 수준으로 자동 사격. 25초 뒤 철수
+  sentry: {
+    id: 'sentry', name: '센트리건', nameEn: 'Sentry Gun', short: '포탑', shortEn: 'SENTRY',
+    desc: '조준 방향 앞에 설치하는 자동 포탑. 25초 동안 포탑 주변 12m 안 가장 가까운 적을 소총 수준으로 자동 사격 (한 번에 하나)', descEn: 'Auto turret placed in front of you. For 25s it fires rifle-class rounds at the nearest enemy within 12m of it (one at a time)',
+    max: 1, range: 2.6, radius: 12, time: 25, damage: 24, fireRate: 5, spreadDeg: 2.5, price: 3500, color: '#ffb35c',
+  },
+  // RPG: 조준 방향으로 로켓 발사 → 처음 닿는 적 · 장애물(또는 최대 거리)에서 폭발. 가운데일수록 피해가 큼, 플레이어는 피해 없음
+  rpg: {
+    id: 'rpg', name: 'RPG 로켓', nameEn: 'RPG Rocket', short: 'RPG', shortEn: 'RPG',
+    desc: '조준 방향으로 로켓 발사. 처음 닿는 적이나 벽에서 폭발해 반경 4m 안 적에게 큰 피해 (가운데 260 → 가장자리 절반)', descEn: 'Fires a rocket where you aim. Explodes on the first enemy or wall, dealing heavy damage within 4m (260 at the center, half at the edge)',
+    max: 2, range: 24, radius: 4, damage: 260, speed: 28, price: 2500, color: '#ff6a4a',
   },
 };
 
@@ -84,15 +100,25 @@ export const TACTICAL_DROP = {
 
 export const DEFAULT_TACTICAL: [TacticalId, TacticalId] = ['medkit', 'emp'];
 
+/** 상점에서 사야 하는 종류인지 */
+export function isPaidTactical(id: TacticalId): boolean {
+  return (TACTICAL[id].price ?? 0) > 0;
+}
+
+/** 고를 수 있는지 (기본 지급이거나 이미 산 것) */
+export function tacticalAvailable(id: TacticalId, owned: readonly string[]): boolean {
+  return !isPaidTactical(id) || owned.includes(id);
+}
+
 export function isTacticalId(v: unknown): v is TacticalId {
   return typeof v === 'string' && (TACTICAL_IDS as string[]).includes(v);
 }
 
-/** 저장 값 정리: 서로 다른 2종 (잘못된 값은 기본값으로) */
-export function normalizeLoadout(v: unknown): [TacticalId, TacticalId] {
+/** 저장 값 정리: 서로 다른 2종 (잘못된 값 · 사지 않은 유료 종류는 기본값으로) */
+export function normalizeLoadout(v: unknown, owned: readonly string[] = []): [TacticalId, TacticalId] {
   const a = Array.isArray(v) ? v.filter(isTacticalId) : [];
   const out: TacticalId[] = [];
-  for (const id of [...a, ...DEFAULT_TACTICAL, ...TACTICAL_IDS]) if (!out.includes(id)) out.push(id);
+  for (const id of [...a, ...DEFAULT_TACTICAL, ...TACTICAL_IDS]) if (!out.includes(id) && tacticalAvailable(id, owned)) out.push(id);
   return [out[0], out[1]];
 }
 
@@ -103,7 +129,7 @@ export type UseResult = { ok: true } | { ok: false; reason: 'empty' | 'dead' | '
  */
 export class TacticalKit {
   slots: [TacticalId, TacticalId] = [...DEFAULT_TACTICAL];
-  readonly counts: Record<TacticalId, number> = { emp: 0, medkit: 0, shield: 0, decoy: 0, incendiary: 0, drone: 0 };
+  readonly counts: Record<TacticalId, number> = { emp: 0, medkit: 0, shield: 0, decoy: 0, incendiary: 0, drone: 0, sentry: 0, rpg: 0 };
   /** 통계 (테스트 · 업적 확장) */
   used = 0;
   gained = 0;

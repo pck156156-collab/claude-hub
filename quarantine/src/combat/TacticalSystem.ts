@@ -26,6 +26,8 @@ export interface TacticalFx {
   shockwave(x: number, z: number, radius: number, color: number, life?: number, alpha?: number): void;
   explosion(center: THREE.Vector3, radius: number): void;
   dustBurst(center: THREE.Vector3, scale: number): void;
+  /** 로켓 꼬리 연기 */
+  trailPuff?(x: number, y: number, z: number): void;
 }
 
 interface Flight { active: boolean; id: TacticalId; x0: number; z0: number; x1: number; z1: number; t: number }
@@ -59,13 +61,28 @@ export class TacticalSystem {
   private readonly droneLight: THREE.Mesh;
   private readonly droneFlash: THREE.Mesh;
   private flashT = 0;
+  /** 센트리건 (한 번에 하나) */
+  readonly sentry = { active: false, t: 0, x: 0, z: 0, yaw: 0, cool: 0, targetId: -1, shots: 0, scanT: 0, rise: 0 };
+  private sentryTarget: DroneTarget | null = null;
+  private readonly sentryMesh: THREE.Group;
+  private readonly sentryHead: THREE.Group;
+  private readonly sentryFlash: THREE.Mesh;
+  private readonly sentryLight: THREE.Mesh;
+  private sentryFlashT = 0;
+  /** RPG 로켓 (동시에 2발까지) */
+  private readonly rockets: { active: boolean; x: number; z: number; dx: number; dz: number; traveled: number; puff: number }[] = [];
+  private readonly rocketMeshes: THREE.Group[] = [];
+  /** 센트리 한 발 (드론과 같은 방식: Game 이 총알 시스템으로 쏨) */
+  onSentryFire: ((origin: THREE.Vector3, dir: THREE.Vector3, fromY: number, dropDist: number) => void) | null = null;
+  /** RPG 폭발: 범위 피해는 Game 이 (가운데 damage → 가장자리 절반) */
+  onBlast: ((x: number, z: number, radius: number, damage: number) => void) | null = null;
   private readonly shotOrigin = new THREE.Vector3();
   private readonly shotDir = new THREE.Vector3();
   /** 드론 한 발 (Game 이 총알 시스템으로 쏨): 출발점 · 방향(정규화) */
   onDroneFire: ((origin: THREE.Vector3, dir: THREE.Vector3, fromY: number, dropDist: number) => void) | null = null;
   random: () => number = Math.random;
   /** 통계 (테스트) */
-  stats = { thrown: 0, empStunned: 0, empBossSlowed: 0, lured: 0, fires: 0, healed: 0, shields: 0, drones: 0, droneShots: 0 };
+  stats = { thrown: 0, empStunned: 0, empBossSlowed: 0, lured: 0, fires: 0, healed: 0, shields: 0, drones: 0, droneShots: 0, sentries: 0, sentryShots: 0, rockets: 0, blasts: 0 };
   /** 사용 · 실패 알림 (HUD 토스트 · 소리) */
   onUsed: ((id: TacticalId) => void) | null = null;
   onLanded: ((id: TacticalId, x: number, z: number) => void) | null = null;
@@ -149,6 +166,55 @@ export class TacticalSystem {
     this.droneMesh.traverse((o) => { o.frustumCulled = false; });
     this.droneMesh.visible = false;
     scene.add(this.droneMesh);
+
+    // 센트리건: 삼각대 + 받침 + 도는 머리(몸통 · 총열 · 탄통 · 방패판) + 상태 등
+    const sand = m(new THREE.MeshStandardMaterial({ color: 0x7d7461, roughness: 0.7, metalness: 0.3 }));
+    const sentryGlow = glow(0xffb35c);
+    this.sentryMesh = new THREE.Group();
+    const sAdd = (geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D) => { const x = new THREE.Mesh(geo, mat); x.castShadow = true; parent.add(x); return x; };
+    for (let i = 0; i < 3; i++) {
+      const leg = sAdd(g(new THREE.CylinderGeometry(0.025, 0.03, 0.62, 6).translate(0, -0.31, 0)), metal, this.sentryMesh);
+      leg.position.set(0, 0.55, 0);
+      leg.rotation.set(0.5, (i * Math.PI * 2) / 3, 0, 'YXZ');
+    }
+    sAdd(g(new THREE.CylinderGeometry(0.09, 0.11, 0.14, 10).translate(0, 0.58, 0)), dark, this.sentryMesh);
+    this.sentryHead = new THREE.Group();
+    this.sentryHead.position.y = 0.72;
+    this.sentryMesh.add(this.sentryHead);
+    sAdd(g(new THREE.BoxGeometry(0.26, 0.2, 0.42)), sand, this.sentryHead);
+    sAdd(g(new THREE.BoxGeometry(0.34, 0.26, 0.03).translate(0, 0.02, 0.2)), metal, this.sentryHead);
+    sAdd(g(new THREE.CylinderGeometry(0.03, 0.03, 0.55, 8).rotateX(Math.PI / 2).translate(0, 0.01, 0.46)), dark, this.sentryHead);
+    sAdd(g(new THREE.CylinderGeometry(0.045, 0.045, 0.1, 8).rotateX(Math.PI / 2).translate(0, 0.01, 0.7)), dark, this.sentryHead);
+    sAdd(g(new THREE.BoxGeometry(0.14, 0.14, 0.18).translate(0.2, -0.03, -0.04)), dark, this.sentryHead);
+    this.sentryLight = sAdd(g(new THREE.SphereGeometry(0.03, 8, 6).translate(0, 0.12, -0.15)), sentryGlow, this.sentryHead);
+    this.sentryFlash = sAdd(g(new THREE.SphereGeometry(0.09, 8, 6).translate(0, 0.01, 0.8)), m(new THREE.MeshBasicMaterial({ color: 0xfff0b0, toneMapped: false })), this.sentryHead);
+    const sRing = sAdd(g(new THREE.TorusGeometry(0.45, 0.02, 6, 28).rotateX(Math.PI / 2).translate(0, 0.02, 0)), sentryGlow, this.sentryMesh);
+    sRing.castShadow = false;
+    this.sentryMesh.scale.setScalar(1.25);
+    this.sentryMesh.traverse((o) => { o.frustumCulled = false; });
+    this.sentryMesh.visible = false;
+    scene.add(this.sentryMesh);
+
+    // RPG 로켓: 몸통 · 탄두 · 날개 4 · 빛나는 꼬리
+    const warhead = m(new THREE.MeshStandardMaterial({ color: 0x4e5a3c, roughness: 0.5, metalness: 0.3 }));
+    const flame = glow(0xffa040);
+    for (let i = 0; i < 2; i++) {
+      const rk = new THREE.Group();
+      const body = new THREE.Mesh(g(new THREE.CylinderGeometry(0.045, 0.045, 0.5, 8).rotateX(Math.PI / 2)), metal);
+      const head = new THREE.Mesh(g(new THREE.ConeGeometry(0.075, 0.26, 8).rotateX(Math.PI / 2).translate(0, 0, 0.36)), warhead);
+      const tail = new THREE.Mesh(g(new THREE.SphereGeometry(0.07, 8, 6).scale(1, 1, 2.4).translate(0, 0, -0.38)), flame);
+      rk.add(body, head, tail);
+      for (let k = 0; k < 4; k++) {
+        const fin = new THREE.Mesh(g(new THREE.BoxGeometry(0.01, 0.12, 0.14).translate(0, 0.08, -0.2)), dark);
+        fin.rotation.z = (k * Math.PI) / 2;
+        rk.add(fin);
+      }
+      rk.traverse((o) => { o.frustumCulled = false; });
+      rk.visible = false;
+      scene.add(rk);
+      this.rocketMeshes.push(rk);
+      this.rockets.push({ active: false, x: 0, z: 0, dx: 0, dz: 1, traveled: 0, puff: 0 });
+    }
   }
 
   reset(loadout: [TacticalId, TacticalId]): void {
@@ -157,7 +223,10 @@ export class TacticalSystem {
     this.decoy.active = false;
     this.drone.active = false;
     this.droneTarget = null;
-    this.stats = { thrown: 0, empStunned: 0, empBossSlowed: 0, lured: 0, fires: 0, healed: 0, shields: 0, drones: 0, droneShots: 0 };
+    this.stats = { thrown: 0, empStunned: 0, empBossSlowed: 0, lured: 0, fires: 0, healed: 0, shields: 0, drones: 0, droneShots: 0, sentries: 0, sentryShots: 0, rockets: 0, blasts: 0 };
+    this.sentry.active = false;
+    this.sentryTarget = null;
+    for (const r of this.rockets) r.active = false;
     this.render(1);
   }
 
@@ -166,6 +235,7 @@ export class TacticalSystem {
     const id = this.kit.slots[slot];
     // 드론은 작동 중이면 수량과 관계없이 '작동 중' (보호막과 같은 규칙)
     if (id === 'drone' && this.drone.active && !p.dead) return { ok: false, reason: 'active', id };
+    if (id === 'sentry' && this.sentry.active && !p.dead) return { ok: false, reason: 'active', id };
     const r = this.kit.check(id, p);
     if (!r.ok) return { ...r, id };
     const def = TACTICAL[id];
@@ -180,6 +250,26 @@ export class TacticalSystem {
       Object.assign(d, { active: true, t: def.time ?? 15, x: p.position.x, y: 0.6, z: p.position.z, yaw: p.bodyAimYaw, cool: 0.35, targetId: -1, shots: 0, scanT: 0 });
       this.droneTarget = null;
       this.stats.drones++;
+    } else if (id === 'sentry') {
+      // 조준 방향 앞 range m (장애물 앞이면 그 앞)
+      const yaw = p.bodyAimYaw, dist = def.range ?? 2.6;
+      let x1 = p.position.x + Math.sin(yaw) * dist, z1 = p.position.z + Math.cos(yaw) * dist;
+      if (this.collision.raycast(p.position.x, p.position.z, x1, z1, 0.6, this.ray)) {
+        const t = Math.max(0, this.ray.t * dist - 0.5) / dist;
+        x1 = p.position.x + (x1 - p.position.x) * t;
+        z1 = p.position.z + (z1 - p.position.z) * t;
+      }
+      Object.assign(this.sentry, { active: true, t: def.time ?? 25, x: x1, z: z1, yaw, cool: 0.5, targetId: -1, shots: 0, scanT: 0, rise: 0 });
+      this.sentryTarget = null;
+      this.v.set(x1, 0, z1);
+      this.fx.dustBurst(this.v, 0.7);
+      this.stats.sentries++;
+    } else if (id === 'rpg') {
+      const r = this.rockets.find((o) => !o.active);
+      if (!r) return { ok: false, reason: 'state', id };
+      const yaw = p.bodyAimYaw;
+      Object.assign(r, { active: true, x: p.position.x + Math.sin(yaw) * 0.6, z: p.position.z + Math.cos(yaw) * 0.6, dx: Math.sin(yaw), dz: Math.cos(yaw), traveled: 0, puff: 0 });
+      this.stats.rockets++;
     } else {
       const f = this.flights.find((o) => !o.active);
       if (!f) return { ok: false, reason: 'state', id };
@@ -204,6 +294,8 @@ export class TacticalSystem {
   step(dt: number, zombies: readonly Zombie[], player?: { readonly position: THREE.Vector3; readonly dead: boolean }): void {
     this.clock += dt;
     if (this.drone.active) this.stepDrone(dt, zombies, player);
+    if (this.sentry.active) this.stepSentry(dt, zombies);
+    for (const r of this.rockets) if (r.active) this.stepRocket(r, dt, zombies);
     for (const f of this.flights) {
       if (!f.active) continue;
       f.t += dt;
@@ -279,6 +371,93 @@ export class TacticalSystem {
     }
   }
 
+  /** 센트리: 제자리에서 포탑 주변 radius m 안, 가리지 않은 가장 가까운 적을 향해 돌고 쏜다 */
+  private stepSentry(dt: number, zombies: readonly DroneTarget[]): void {
+    const s = this.sentry;
+    const def = TACTICAL.sentry;
+    s.t -= dt;
+    s.rise = Math.min(1, s.rise + dt * 3);
+    if (s.t <= 0) { s.active = false; this.sentryTarget = null; this.v.set(s.x, 0, s.z); this.fx.dustBurst(this.v, 0.5); return; }
+    const range = def.radius ?? 12;
+    s.scanT -= dt;
+    let tg = this.sentryTarget;
+    if (tg && (!tg.alive || Math.hypot(tg.position.x - s.x, tg.position.z - s.z) > range + 0.5)) tg = null;
+    if (!tg || s.scanT <= 0) {
+      s.scanT = 0.25;
+      let best: DroneTarget | null = null, bestD = range;
+      for (const z of zombies) {
+        if (!z.alive) continue;
+        const dist = Math.hypot(z.position.x - s.x, z.position.z - s.z);
+        if (dist >= bestD) continue;
+        if (this.collision.raycast(s.x, s.z, z.position.x, z.position.z, 1.0, this.ray) && this.ray.t < 0.98) continue;
+        best = z; bestD = dist;
+      }
+      tg = best;
+    }
+    this.sentryTarget = tg;
+    s.targetId = tg ? tg.id : -1;
+    if (tg && s.rise >= 1) {
+      const want = Math.atan2(tg.position.x - s.x, tg.position.z - s.z);
+      let diff = Math.atan2(Math.sin(want - s.yaw), Math.cos(want - s.yaw));
+      s.yaw += diff * (1 - Math.exp(-9 * dt));
+      diff = Math.atan2(Math.sin(want - s.yaw), Math.cos(want - s.yaw));
+      s.cool -= dt;
+      while (s.cool <= 0 && Math.abs(diff) < 0.25) {
+        s.cool += 1 / (def.fireRate ?? 5);
+        const sp = THREE.MathUtils.degToRad(def.spreadDeg ?? 2.5);
+        const aimY = tg.stats.kind === 'boss' ? 1.6 : 1.1;
+        this.shotOrigin.set(s.x + Math.sin(s.yaw) * 0.7, aimY, s.z + Math.cos(s.yaw) * 0.7);
+        this.shotDir.set(tg.position.x - this.shotOrigin.x, 0, tg.position.z - this.shotOrigin.z);
+        const dist = this.shotDir.length();
+        this.shotDir.normalize().applyAxisAngle(UP, (this.random() * 2 - 1) * sp);
+        s.shots++;
+        this.stats.sentryShots++;
+        this.sentryFlashT = 0.05;
+        // 보이는 탄은 총구 높이(약 0.9 m)에서 나감 (판정은 가슴 높이)
+        this.onSentryFire?.(this.shotOrigin, this.shotDir, 0.92, Math.max(1, dist));
+      }
+      if (s.cool < 0) s.cool = 0;
+    } else {
+      s.cool = Math.max(0, s.cool - dt);
+    }
+  }
+
+  /** RPG 로켓: 직진, 처음 닿는 적(몸 반경) · 장애물 · 최대 거리에서 폭발 */
+  private stepRocket(r: { active: boolean; x: number; z: number; dx: number; dz: number; traveled: number; puff: number }, dt: number, zombies: readonly Zombie[]): void {
+    const def = TACTICAL.rpg;
+    const step = (def.speed ?? 28) * dt;
+    const nx = r.x + r.dx * step, nz = r.z + r.dz * step;
+    let hit = false;
+    let ex = nx, ez = nz;
+    if (this.collision.raycast(r.x, r.z, nx, nz, 1.0, this.ray)) {
+      hit = true;
+      ex = r.x + (nx - r.x) * this.ray.t; ez = r.z + (nz - r.z) * this.ray.t;
+    }
+    if (!hit) {
+      for (const z of zombies) {
+        if (!z.alive) continue;
+        const rad = z.stats.kind === 'boss' ? 1.4 : 0.6 * (z.stats.appearance?.scale ?? 1);
+        // 선분(r → n) 과 좀비 중심 거리
+        const px = z.position.x - r.x, pz = z.position.z - r.z;
+        const t = Math.max(0, Math.min(1, (px * r.dx + pz * r.dz) / step));
+        const cx = r.x + r.dx * step * t, cz = r.z + r.dz * step * t;
+        if (Math.hypot(z.position.x - cx, z.position.z - cz) < rad) { hit = true; ex = cx; ez = cz; break; }
+      }
+    }
+    r.x = ex; r.z = ez;
+    r.traveled += step;
+    r.puff -= dt;
+    if (r.puff <= 0) { r.puff = 0.025; this.fx.trailPuff?.(r.x - r.dx * 0.45, 1.25, r.z - r.dz * 0.45); }
+    if (hit || r.traveled >= (def.range ?? 24)) {
+      r.active = false;
+      this.v.set(r.x, 0, r.z);
+      this.fx.explosion(this.v, def.radius ?? 4);
+      this.stats.blasts++;
+      this.onBlast?.(r.x, r.z, def.radius ?? 4, def.damage ?? 260);
+      this.onLanded?.('rpg', r.x, r.z);
+    }
+  }
+
   private fireDrone(tg: DroneTarget): void {
     const d = this.drone;
     const sp = THREE.MathUtils.degToRad(TACTICAL.drone.spreadDeg ?? 4);
@@ -331,6 +510,21 @@ export class TacticalSystem {
       this.flashT -= dt;
       this.droneFlash.visible = this.flashT > 0;
     }
+    const st = this.sentry;
+    this.sentryMesh.visible = st.active;
+    if (st.active) {
+      // 설치할 때 살짝 내려앉음 · 머리가 표적 쪽으로
+      this.sentryMesh.position.set(st.x, (1 - st.rise) * 0.4, st.z);
+      this.sentryHead.rotation.y = st.yaw;
+      this.sentryFlashT -= dt;
+      this.sentryFlash.visible = this.sentryFlashT > 0;
+      this.sentryLight.visible = st.t > 4 || Math.sin(this.clock * 14) > 0;
+    }
+    for (let i = 0; i < this.rockets.length; i++) {
+      const r = this.rockets[i], mesh = this.rocketMeshes[i];
+      mesh.visible = r.active;
+      if (r.active) { mesh.position.set(r.x, 1.25, r.z); mesh.rotation.set(0, Math.atan2(r.dx, r.dz), this.clock * 9); }
+    }
     for (let i = 0; i < this.flights.length; i++) {
       const f = this.flights[i];
       const m = this.flightMeshes[i];
@@ -352,7 +546,7 @@ export class TacticalSystem {
 
   dispose(): void {
     for (const m of this.flightMeshes) this.scene.remove(m);
-    this.scene.remove(this.beacon, this.droneMesh);
+    this.scene.remove(this.beacon, this.droneMesh, this.sentryMesh, ...this.rocketMeshes);
     for (const x of this.kitRes.geos) x.dispose();
     for (const x of this.kitRes.mats) x.dispose();
   }

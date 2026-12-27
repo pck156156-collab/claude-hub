@@ -1239,6 +1239,11 @@ body.touch .tc-tac { display: block; }
 .tac-n { font-weight: 800; color: var(--tac); }
 .tac-d { font-size: 11px; color: var(--ink-dim); line-height: 1.35; }
 .tac-m { font-size: 10px; color: var(--ink-dim); }
+.tac-card.locked { opacity: 0.82; border-left-style: dashed; }
+.tac-card.locked .tac-n { filter: saturate(0.6); }
+.tac-card.armed { outline: 2px solid var(--tac); opacity: 1; }
+.tac-buy { font-size: 11px; font-weight: 800; color: var(--gold, #ffc85a); }
+.tac-buy.lack { color: var(--ink-dim); font-weight: 600; }
 .tac-k { position: absolute; top: 8px; right: 8px; font-style: normal; font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 3px; background: var(--tac); color: #111; }
 @media (max-width: 720px) { .ach-list { grid-template-columns: 1fr; } }
 

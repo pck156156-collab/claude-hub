@@ -21,7 +21,7 @@ import { CRATE, CrateRoll, ITEM_BY_ID, RARITY, RunReward, RunSummary, SLOTS, STA
 import { CONTRACT_BY_ID } from './Contracts';
 import { riskPayout, type RiskPayout } from './Extraction';
 import { ACHIEVEMENTS, ACHIEVEMENT_BY_ID, addKill, freshBossStats, type AchievementId, type BossKillRecord, type BossRecordStats } from './Achievements';
-import { normalizeLoadout, type TacticalId } from './Tactical';
+import { isPaidTactical, isTacticalId, normalizeLoadout, TACTICAL, type TacticalId } from './Tactical';
 
 export const PROFILE_KEY = 'quarantine.profile.v1';
 export const VERSION = 4;
@@ -59,6 +59,8 @@ export interface ProfileData {
   bossLog: string[];
   /** 4차: 전술 보급품 슬롯 2칸에 넣을 종류 */
   tactical: [TacticalId, TacticalId];
+  /** 상점에서 산 유료 전술 보급품 (드론 · 센트리건 · RPG) — 한 번 사면 계속 고를 수 있음 */
+  tacticalOwned: TacticalId[];
 }
 
 /** 보스 처치 기록 결과: 이번에 새로 달성한 업적 · 지급한 크레딧 */
@@ -100,7 +102,7 @@ function fresh(bestWave = 0): ProfileData {
     v: VERSION, credits: 0, owned: [...STARTER_IDS], equipped, pity: 0,
     stats: { totalEarned: 0, bestWave, plays: 0, crates: 0, totalKills: 0, bosses: 0, bestTime: 0, contractsDone: 0, fragmentsEarned: 0, fragmentCrates: 0, extractions: 0, riskEarned: 0 },
     settled: [], fragments: 0, contract: null, contracts: {}, bossKeys: [], collected: [...STARTER_IDS],
-    bossRecord: freshBossStats(), achievements: {}, bossLog: [], tactical: normalizeLoadout(null),
+    bossRecord: freshBossStats(), achievements: {}, bossLog: [], tactical: normalizeLoadout(null), tacticalOwned: [],
   };
 }
 
@@ -120,6 +122,8 @@ export function normalize(raw: unknown, bestWave = 0): ProfileData {
     }
   }
   const st = (r.stats ?? {}) as Partial<ProfileData['stats']>;
+  // 산 유료 전술 보급품 (이전 저장에는 없음 → 없음. 이전에 무료로 고를 수 있던 드론도 이제는 사야 함)
+  const tacOwned = Array.isArray(r.tacticalOwned) ? Array.from(new Set(r.tacticalOwned.filter((x): x is TacticalId => isTacticalId(x) && isPaidTactical(x)))) : [];
   return {
     v: VERSION,
     credits: int(r.credits),
@@ -146,7 +150,8 @@ export function normalize(raw: unknown, bestWave = 0): ProfileData {
     bossRecord: normalizeBossRecord(r.bossRecord),
     achievements: normalizeAchievements(r.achievements),
     bossLog: Array.isArray(r.bossLog) ? r.bossLog.filter((x) => typeof x === 'string').slice(-BOSS_KEEP) : [],
-    tactical: normalizeLoadout(r.tactical),
+    tactical: normalizeLoadout(r.tactical, tacOwned),
+    tacticalOwned: tacOwned,
   };
 }
 
@@ -311,9 +316,27 @@ export class Profile {
 
   /** 전술 보급품 슬롯 선택 (서로 다른 2종) */
   setTactical(loadout: [TacticalId, TacticalId]): boolean {
-    const n = normalizeLoadout(loadout);
-    return this.commit((d) => { d.tactical = n; return true; });
+    return this.commit((d) => {
+      if (loadout.some((id) => isPaidTactical(id) && !d.tacticalOwned.includes(id))) return false;
+      d.tactical = normalizeLoadout(loadout, d.tacticalOwned);
+      return true;
+    });
   }
+
+  /** 유료 전술 보급품 구매 (한 번 사면 영구). 크레딧 차감과 보유 기록을 한 번에 저장 */
+  buyTactical(id: TacticalId): BuyResult {
+    const price = TACTICAL[id]?.price ?? 0;
+    if (!(price > 0)) return { ok: false, reason: 'not-for-sale' };
+    return this.commit<BuyResult>((d) => {
+      if (d.tacticalOwned.includes(id)) return { ok: false, reason: 'owned' };
+      if (d.credits < price) return { ok: false, reason: 'credits' };
+      d.credits -= price;
+      d.tacticalOwned = [...d.tacticalOwned, id];
+      return { ok: true };
+    });
+  }
+
+  ownsTactical(id: TacticalId): boolean { return !isPaidTactical(id) || this.data.tacticalOwned.includes(id); }
 
   /** 착용 (같은 슬롯의 이전 장비는 보관함으로) */
   equip(id: string): boolean {

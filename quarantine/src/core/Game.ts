@@ -20,7 +20,7 @@ import { GroundHazards } from '../combat/GroundHazards';
 import { TacticalSystem } from '../combat/TacticalSystem';
 import { TacticalHUD } from '../ui/TacticalHUD';
 import { AchievementUI } from '../ui/AchievementUI';
-import { TACTICAL, TACTICAL_DROP, type TacticalId } from '../meta/Tactical';
+import { normalizeLoadout, TACTICAL, TACTICAL_DROP, type TacticalId } from '../meta/Tactical';
 import { ACHIEVEMENT_BY_ID, type BossKillRecord } from '../meta/Achievements';
 import { BossDirector } from '../enemies/BossDirector';
 import { BOSS_CONFIG, BOSS_CHOICES, BOSS_REWARD, BossReward, ELITE_REWARD } from '../enemies/EnemyData';
@@ -327,6 +327,43 @@ export class Game {
       this.projectiles.spawn(droneSpec);
       this.audio.gunshot('drone');
     };
+    // 센트리건 한 발: 드론과 같은 총알 시스템 (치명타 · 숙련도 · 무기 강화 없음)
+    const sentrySpec: BulletSpec = {
+      ...droneSpec, origin: new THREE.Vector3(), direction: new THREE.Vector3(), damage: TACTICAL.sentry.damage ?? 24, range: 15, sourceId: 'tactical:sentry',
+      knockback: 1.2, falloffStart: 12, falloffEnd: 15, minFalloff: 0.8, tracerColor: 0xffc070, tracerWidth: 0.05, tracerLength: 1.4,
+    };
+    this.tactical.onSentryFire = (o, d, fromY, dropDist) => {
+      sentrySpec.origin.copy(o);
+      sentrySpec.visualFromY = fromY;
+      sentrySpec.visualDropDist = dropDist;
+      sentrySpec.direction.copy(d);
+      sentrySpec.attackId = this.combat.nextAttackId();
+      this.projectiles.spawn(sentrySpec);
+      this.audio.gunshot('sentry');
+    };
+    // RPG 폭발: 반경 안 모든 적 (가운데 damage → 가장자리 절반). 플레이어는 피해 없음
+    const blastSpec: AttackSpec = {
+      attackId: 0, sourceId: 'tactical:rpg', kind: 'gun', damage: 0, critChance: 0, critMultiplier: 1, knockback: 7,
+      point: new THREE.Vector3(), direction: new THREE.Vector3(),
+    };
+    this.tactical.onBlast = (x, z, radius, damage) => {
+      blastSpec.attackId = this.combat.nextAttackId();
+      for (const zb of this.zombies.zombies) {
+        if (!zb.alive) continue;
+        const d = Math.hypot(zb.position.x - x, zb.position.z - z);
+        if (d > radius + (zb.stats.kind === 'boss' ? 1 : 0.3)) continue;
+        blastSpec.damage = damage * (1 - 0.5 * Math.min(1, d / radius));
+        blastSpec.point.set(zb.position.x, 1.1, zb.position.z);
+        blastSpec.direction.set(zb.position.x - x, 0, zb.position.z - z);
+        if (blastSpec.direction.lengthSq() < 1e-6) blastSpec.direction.set(0, 0, 1);
+        blastSpec.direction.normalize();
+        this.combat.apply(zb, blastSpec);
+      }
+      this.audio.explosion();
+      const near = Math.max(0, 1 - Math.hypot(this.player.position.x - x, this.player.position.z - z) / 24);
+      this.gameCamera.shake(0.35 * near);
+      if (near > 0.35) haptic('explosion');
+    };
     this.damageNumbers = new DamageNumbers(document.getElementById('app') ?? document.body);
     this.threats = new ThreatIndicators(document.getElementById('app') ?? document.body);
     this.orbs = new ExperienceOrbs(this.scene);
@@ -589,7 +626,7 @@ export class Game {
     this.enemyShots.clear();
     this.telegraphs.clear();
     this.hazards.clear();
-    this.tactical.reset(this.profile.data.tactical);
+    this.tactical.reset(normalizeLoadout(this.profile.data.tactical, this.profile.data.tacticalOwned));
     this.bossFight.clear();
     this.runAchievements.length = 0;
     this.bosses.reset();
@@ -1891,11 +1928,13 @@ export class Game {
     const r = this.tactical.use(slot, this.player);
     const d = TACTICAL[r.id as TacticalId];
     if (!r.ok) {
-      const why = r.reason === 'empty' ? L('남은 수량 없음', 'none left') : r.reason === 'full' ? L('체력이 가득함', 'health is full') : r.reason === 'active' ? (r.id === 'drone' ? L('드론 작동 중', 'drone already active') : L('보호막 작동 중', 'shield already active')) : L('지금은 쓸 수 없음', 'cannot use now');
+      const why = r.reason === 'empty' ? L('남은 수량 없음', 'none left') : r.reason === 'full' ? L('체력이 가득함', 'health is full') : r.reason === 'active' ? (r.id === 'drone' ? L('드론 작동 중', 'drone already active') : r.id === 'sentry' ? L('센트리건 작동 중', 'sentry already deployed') : L('보호막 작동 중', 'shield already active')) : L('지금은 쓸 수 없음', 'cannot use now');
       this.ui.toast(`${L(d.name, d.nameEn)} — ${why}`);
       return;
     }
     if (r.id === 'medkit') { this.audio.pickup(); this.effects.shockwave(this.player.position.x, this.player.position.z, 1.6, 0x6dff8e, 0.4, 0.7); }
+    else if (r.id === 'rpg') { this.audio.gunshot('rpg'); this.gameCamera.shake(0.08); }
+    else if (r.id === 'sentry') this.audio.weaponSwitch();
     else if (r.id === 'drone') { this.audio.pickup(); this.effects.shockwave(this.player.position.x, this.player.position.z, 1.4, 0x9ff0c8, 0.4, 0.6); }
     else if (r.id === 'shield') { this.audio.pickup(); this.effects.shockwave(this.player.position.x, this.player.position.z, 1.8, 0x8fb4ff, 0.5, 0.8); }
     else this.audio.weaponSwitch();

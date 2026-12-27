@@ -475,6 +475,15 @@ export class Effects {
   }
 
   /** 보스가 땅에서 올라올 때 · 돌진이 벽에 부딪힐 때 먼지 */
+  /** 로켓 꼬리 연기 (빠르게 흩어짐) + 작은 불꽃 */
+  trailPuff(x: number, y: number, z: number): void {
+    this.smoke.spawn({
+      x, y, z, vx: (Math.random() - 0.5) * 0.4, vy: 0.3 + Math.random() * 0.3, vz: (Math.random() - 0.5) * 0.4,
+      life: 0.7 + Math.random() * 0.3, size: 0.28, endScale: 3.2, drag: 2, spin: 0.8, color: tmpColor.setRGB(0.62, 0.6, 0.57),
+    });
+    this.fire.spawn({ x, y, z, vx: 0, vy: 0, vz: 0, life: 0.08, size: 0.3, endScale: 1.4, color: tmpColor.setRGB(1, 0.5, 0.15) });
+  }
+
   /** 달릴 때 발밑 흙먼지 (작고 낮게) */
   footDust(x: number, z: number, vx: number, vz: number): void {
     this.smoke.spawn({
