@@ -352,7 +352,7 @@ npm run android:apk
 
 - 배포 번들에 포함되는 외부 코드는 three.js 와 Capacitor 입니다. 배포 시 두 라이브러리의 MIT 라이선스 고지(저작권 표시)를 함께 유지하세요.
 - **외부 에셋:** 좀비 · 주인공 · 총 3D 모델만 Quaternius 의 CC0 에셋을 씁니다(저작권 표기 의무 없음, 감사의 뜻으로 적어 둠).
-  그 밖의 모델 · 텍스처 · 아이콘 · 바람 등 환경음은 이 프로젝트 코드로 절차적으로 생성했습니다 (메뉴 · 전투 · 보스전 음악은 사용자 제공 파일, 보스 3종 모델 · 보스 동작 · 효과음 · 게임오버 음악은 Higgsfield 생성. 주소에 `?sfx=synth` 를 붙이면 예전 합성음. 5차 그래픽은 `?hero=old` · `?gear=old` · `?props=old` · `?icons=old` 로 각각 예전 모습. 주인공 다리 동작은 Higgsfield 리깅 동작(달리기는 모든 방향을 Rifle_Charge 하나로, 대기 · 돌기는 소총 자세 Rifle_Turn)(scripts/convert-hero-anim-hf.mjs 로 변환, 상체 · 총 자세는 기존 동작). 주소에 `?anim=old` 를 붙이면 예전 동작)(Web Audio 합성 · Canvas 텍스처 · 기본 도형). 글꼴은 사용자 기기의 시스템 글꼴을 씁니다.
+  그 밖의 모델 · 텍스처 · 아이콘 · 바람 등 환경음은 이 프로젝트 코드로 절차적으로 생성했습니다 (메뉴 · 전투 · 보스전 음악은 사용자 제공 파일, 보스 3종 모델 · 보스 동작 · 효과음 · 게임오버 음악은 Higgsfield 생성. 주소에 `?sfx=synth` 를 붙이면 예전 합성음. 5차 그래픽은 `?hero=old` · `?gear=old` · `?props=old` · `?icons=old` 로 각각 예전 모습. 주인공 다리 동작은 Higgsfield 리깅 동작(앞 · 옆 달리기는 Rifle_Charge, 뒤 달리기는 BackRight_Run, 대기 · 돌기는 소총 자세 Rifle_Turn)(scripts/convert-hero-anim-hf.mjs 로 변환, 상체 · 총 자세는 기존 동작). 주소에 `?anim=old` 를 붙이면 예전 동작)(Web Audio 합성 · Canvas 텍스처 · 기본 도형). 글꼴은 사용자 기기의 시스템 글꼴을 씁니다.
 - 3D 모델은 설정의 **3D 캐릭터 모델** 체크 또는 주소 뒤 `?models=off` 로 끄면 이전의 절차적 모델로 돌아갑니다. 롤백 지점은 [BACKUPS.md](BACKUPS.md) 참고.
 
 ## 개발 단계
