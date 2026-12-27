@@ -14,6 +14,8 @@ export class Effects {
   readonly debris: ParticlePool;
   readonly casings: ParticlePool;
   readonly smoke: ParticlePool;
+  /** 빛나는 불덩이 (가산 혼합 판) */
+  readonly fire: ParticlePool;
   /** 바닥 핏자국 · 피 웅덩이 · 그을음 */
   readonly decals = new GroundDecals();
   private readonly flash: THREE.Group;
@@ -23,7 +25,7 @@ export class Effects {
 
   /** 그래픽 품질: 파티클 양 배율 */
   setDensity(d: number): void {
-    for (const p of [this.sparks, this.debris, this.casings, this.smoke]) p.density = d;
+    for (const p of [this.sparks, this.debris, this.casings, this.smoke, this.fire]) p.density = d;
     this.decals.density = Math.min(1, d * 1.3);
   }
   private readonly scene: THREE.Scene;
@@ -47,6 +49,9 @@ export class Effects {
       new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.9 }),
     );
     this.smoke = new ParticlePool(160, new THREE.PlaneGeometry(1, 1), smokeMaterial(), { billboard: true });
+    this.fire = new ParticlePool(60, new THREE.PlaneGeometry(1, 1), smokeMaterial(true), { billboard: true });
+    scene.add(this.fire.mesh);
+    this.fire.mesh.renderOrder = 5;
     for (const p of [this.debris, this.casings, this.smoke, this.sparks]) scene.add(p.mesh);
     scene.add(this.decals.mesh);
     this.smoke.mesh.renderOrder = 4;
@@ -61,7 +66,7 @@ export class Effects {
   }
 
   get particleCount(): number {
-    return this.sparks.activeCount + this.debris.activeCount + this.casings.activeCount + this.smoke.activeCount;
+    return this.sparks.activeCount + this.debris.activeCount + this.casings.activeCount + this.smoke.activeCount + this.fire.activeCount;
   }
 
   /** 총구 화염 + 섬광 + 연기 + 탄피 배출 */
@@ -83,6 +88,8 @@ export class Effects {
 
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
+    // 총구 불빛 (짧은 가산 판)
+    this.fire.spawn({ x: pos.x, y: pos.y, z: pos.z, vx: fx * 0.5, vy: 0, vz: fz * 0.5, life: 0.07, size: 0.45 * scale, endScale: 1.6, color: tmpColor.setRGB(1, 0.55, 0.18) });
     // 총구 연기
     this.smoke.spawn({
       x: pos.x + fx * 0.15, y: pos.y, z: pos.z + fz * 0.15,
@@ -276,9 +283,10 @@ export class Effects {
   /** 바닥을 따라 퍼지는 충격파 고리 (반경 radius 까지) */
   shockwave(x: number, z: number, radius: number, color: number, life = 0.45, alpha = 0.85): void {
     if (!this.waveGeometry) {
-      this.waveGeometry = new THREE.RingGeometry(0.82, 1, 48).rotateX(-Math.PI / 2);
+      this.waveGeometry = new THREE.RingGeometry(0.6, 1, 48).rotateX(-Math.PI / 2);
+      const ringTex = softRingTexture();
       for (let i = 0; i < 6; i++) {
-        const m = new THREE.Mesh(this.waveGeometry, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+        const m = new THREE.Mesh(this.waveGeometry, new THREE.MeshBasicMaterial({ color: 0xffffff, map: ringTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
         m.visible = false;
         m.renderOrder = 6;
         m.frustumCulled = false;
@@ -308,15 +316,26 @@ export class Effects {
   /** 폭발 좀비 폭발: 불꽃 + 연기 + 파편 + 충격파 (반경 = 실제 피해 반경) */
   explosion(center: THREE.Vector3, radius: number): void {
     const y = 0.9;
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < 30; i++) {
       const v = randomHemisphere(new THREE.Vector3(0, 0.6, 0), 1);
       const sp = 4 + Math.random() * 9;
       const hot = Math.random();
       this.sparks.spawn({
         x: center.x, y, z: center.z, vx: v.x * sp, vy: v.y * sp, vz: v.z * sp,
-        life: 0.3 + Math.random() * 0.35, size: 1, endScale: 0.2, drag: 3, gravity: 9, stretch: 0.04,
-        shape: [0.07, 0.07, 0.14], color: tmpColor.setRGB(1.8, 0.7 + hot * 0.8, 0.15 + hot * 0.2),
+        life: 0.25 + Math.random() * 0.35, size: 1, endScale: 0.15, drag: 3, gravity: 9, stretch: 0.025,
+        shape: [0.04, 0.04, 0.08], color: tmpColor.setRGB(1.9, 0.55 + hot * 0.5, 0.08 + hot * 0.12),
       });
+    }
+    // 불덩이: 가운데서 부풀어 오르며 위로 (짧게)
+    for (let i = 0; i < 12; i++) {
+      const a = Math.random() * Math.PI * 2, r = Math.random() * radius * 0.25;
+      const hot = Math.random();
+      this.fire.spawn({
+        x: center.x + Math.cos(a) * r, y: 0.5 + Math.random() * 0.8, z: center.z + Math.sin(a) * r,
+        vx: Math.cos(a) * radius * 0.5, vy: 1.4 + Math.random() * 1.6, vz: Math.sin(a) * radius * 0.5,
+        life: 0.3 + Math.random() * 0.3, size: 0.6 + radius * 0.16, endScale: 2.2, drag: 3.2, spin: 1.5,
+        color: tmpColor.setRGB(0.95, 0.32 + hot * 0.22, 0.05),
+      }, i < 6);
     }
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * Math.PI * 2;
@@ -335,7 +354,7 @@ export class Effects {
         color: tmpColor.setRGB(0.45, 0.2, 0.15),
       });
     }
-    this.shockwave(center.x, center.z, radius, 0xff8a30, 0.4);
+    this.shockwave(center.x, center.z, radius, 0xff7a30, 0.35, 0.45);
     this.decals.add('scorch', center.x, center.z, radius * 0.9, 40, 0.15, true);
     // 피어오르는 검은 연기 기둥 (천천히)
     for (let i = 0; i < 8; i++) {
@@ -530,6 +549,7 @@ export class Effects {
     this.debris.update(dt, camera);
     this.casings.update(dt, camera);
     this.smoke.update(dt, camera);
+    this.fire.update(dt, camera);
     this.decals.update(dt);
   }
 
@@ -538,7 +558,7 @@ export class Effects {
     for (const w of this.waves) { w.life = 0; w.mesh.visible = false; }
     this.lightTimer = 0;
     this.flashLight.color.setHex(0xffb45c);
-    for (const p of [this.sparks, this.debris, this.casings, this.smoke]) p.clear();
+    for (const p of [this.sparks, this.debris, this.casings, this.smoke, this.fire]) p.clear();
     this.decals.clear();
     this.flash.visible = false;
     this.flashLight.intensity = 0;
@@ -550,7 +570,7 @@ export class Effects {
     for (const w of this.waves) { this.scene.remove(w.mesh); (w.mesh.material as THREE.Material).dispose(); }
     this.waveGeometry?.dispose();
     for (const g of this.arcGeometries.values()) g.dispose();
-    for (const p of [this.sparks, this.debris, this.casings, this.smoke]) p.dispose();
+    for (const p of [this.sparks, this.debris, this.casings, this.smoke, this.fire]) p.dispose();
     this.scene.remove(this.decals.mesh); this.decals.mesh.geometry.dispose(); (this.decals.mesh.material as THREE.ShaderMaterial).uniforms.map.value.dispose(); (this.decals.mesh.material as THREE.Material).dispose();
     this.flash.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -608,10 +628,13 @@ function muzzleFlashMesh(): THREE.Group {
 }
 
 /** 부드러운 원형 연기 (인스턴스별 투명도) */
-function smokeMaterial(): THREE.ShaderMaterial {
+function smokeMaterial(additive = false): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    toneMapped: false,
+    defines: additive ? { ADDITIVE: 1 } : {},
     vertexShader: /* glsl */ `
       attribute float aAlpha;
       varying float vAlpha;
@@ -634,7 +657,30 @@ function smokeMaterial(): THREE.ShaderMaterial {
         float d = length(vUv - 0.5) * 2.0;
         float a = smoothstep(1.0, 0.2, d) * vAlpha * 0.55;
         if (a < 0.003) discard;
-        gl_FragColor = vec4(vColor, a);
+        #ifdef ADDITIVE
+          // 가운데가 더 하얗게 타는 불덩이
+          float core = smoothstep(0.6, 0.0, d);
+          gl_FragColor = vec4(mix(vColor, vec3(1.3, 1.0, 0.6), core * 0.35) * a * 1.25, 1.0);
+        #else
+          gl_FragColor = vec4(vColor, a);
+        #endif
       }`,
   });
+}
+
+/** 바깥 가장자리가 밝고 안쪽으로 부드럽게 사라지는 고리 (RingGeometry 의 평면 UV 기준) */
+function softRingTexture(): THREE.CanvasTexture {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const x = c.getContext('2d')!;
+  const g = x.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  g.addColorStop(0, 'rgba(0,0,0,1)');
+  g.addColorStop(0.78, 'rgb(0,0,0)');
+  g.addColorStop(0.92, 'rgb(110,110,110)');
+  g.addColorStop(0.97, 'rgb(255,255,255)');
+  g.addColorStop(1, 'rgb(0,0,0)');
+  x.fillStyle = g;
+  x.fillRect(0, 0, S, S);
+  return new THREE.CanvasTexture(c);
 }
