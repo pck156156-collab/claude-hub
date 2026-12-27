@@ -63,8 +63,8 @@ export const TACTICAL: Record<TacticalId, TacticalDef> = {
   // 사격 성능은 Viper SMG 기본값과 비슷하게 (한 발 15 · 초당 10발 ≈ 초당 150, Viper 는 17 × 12). 치명타 · 숙련도 · 무기 강화는 받지 않음
   drone: {
     id: 'drone', name: '전투 드론', nameEn: 'Combat Drone', short: '드론', shortEn: 'DRONE',
-    desc: '15초 동안 머리 위를 따라다니며 가까운 적(14m 안)에게 SMG 수준으로 자동 사격 (지속 중에는 다시 쓸 수 없음)', descEn: 'Follows you for 15s, auto-firing SMG-class rounds at the nearest enemy within 14m (cannot stack while active)',
-    max: 2, time: 15, range: 14, damage: 15, fireRate: 10, spreadDeg: 4, color: '#9ff0c8',
+    desc: '한 번 띄우면 그 판이 끝날 때까지 머리 위를 따라다니며, 캐릭터에게 가까운 적(14m 안)부터 SMG 수준으로 자동 조준 사격', descEn: 'Once deployed, follows you for the rest of the run, auto-aiming SMG-class fire at the enemy closest to you (within 14m)',
+    max: 1, time: Infinity, range: 14, damage: 15, fireRate: 10, spreadDeg: 4, color: '#9ff0c8',
   },
 };
 

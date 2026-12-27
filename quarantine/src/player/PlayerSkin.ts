@@ -92,7 +92,14 @@ export interface SkinRig {
 }
 
 /** 몸 굵기 배율. pelvis: 골반(Body · Hips) — 없으면 torso 와 같음 */
-export interface BodyBulk { torso: number; arm: number; leg: number; hand: number; pelvis?: number }
+export interface BodyBulk { torso: number; arm: number; leg: number; hand: number; pelvis?: number; legProfile?: readonly (readonly [number, number])[] }
+
+/** legProfile: 다리 길이 비율(0 엉덩이 ~ 1 발목)마다 굵기 배율 (있으면 leg 대신). 사이는 부드럽게 이음 */
+function profileAt(pr: readonly (readonly [number, number])[], t: number): number {
+  if (t <= pr[0][0]) return pr[0][1];
+  for (let i = 1; i < pr.length; i++) if (t <= pr[i][0]) { const [t0, a] = pr[i - 1], [t1, b] = pr[i]; const u = (t - t0) / (t1 - t0); return a + (b - a) * u * u * (3 - 2 * u); }
+  return pr[pr.length - 1][1];
+}
 
 /** Quaternius Animated Men (정점 색 · 손가락 한 덩어리 · IK 발) */
 /** 몸 굵기 (1 = Animated Men 원래 체형). 좀비(Polyart)와 체격을 맞추려고 몸통 · 팔 · 다리를 함께 넓힌다 */
@@ -154,7 +161,8 @@ function bulkBody(g: THREE.BufferGeometry, mesh: THREE.SkinnedMesh, rig: SkinRig
         const h = tmp.subVectors(v, hipC).dot(up);
         ax.copy(hipC).addScaledVector(up, h).lerp(a, s);
         dir.copy(up).lerp(d, s).normalize();
-        widen(1 + (k.leg - 1) * (1 - 0.4 * sstep(0.82, 1.0, t)) + (kp - k.leg) * (1 - s));
+        const lf = k.legProfile ? profileAt(k.legProfile, t) : 1 + (k.leg - 1) * (1 - 0.4 * sstep(0.82, 1.0, t));
+        widen(lf + (kp - lf) * (1 - s));
       } else {
         out.copy(v);
       }
@@ -185,8 +193,9 @@ export const CASUAL_SKIN: SkinRig = {
   ...MEN_SKIN,
   hand: (['L', 'R'] as const).map((s) => ({ clav: `Shoulder${s}`, fingers: [[`MiddleHand${s}`, `Fingers${s}`]], thumb: [`Thumb1${s}`, `Thumb2${s}`], base: `MiddleHand${s}` })) as [HandSpec, HandSpec],
   curl: [0.95, 1.15],
-  // 골반 · 다리만 굵게 (상체 · 팔은 모델 그대로): 원래 체형은 상체에 비해 골반 · 다리가 너무 가늘어 보였음
-  bulk: { torso: 1, arm: 1, hand: 1, pelvis: 1.18, leg: 1.25 },
+  // 굵기는 그대로 두고 허리 아래 선만 다듬음: 원래 바지는 곧은 통에 밑단이 벌어져(발목이 무릎보다 넓음) 허리에서 내려오는 선이 어색했음.
+  // 엉덩이를 살짝 채우고 허벅지 → 무릎 → 발목으로 자연스럽게 좁아지게. 몸통 · 팔은 모델 그대로
+  bulk: { torso: 1, arm: 1, hand: 1, leg: 1, pelvis: 1.06, legProfile: [[0, 1.06], [0.18, 1.04], [0.5, 0.95], [0.78, 0.88], [1, 0.84]] },
 };
 
 /** Mixamo 표준 뼈대 (접두어 없는 이름 · 손가락 4개 × 3마디) */

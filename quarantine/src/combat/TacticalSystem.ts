@@ -145,7 +145,7 @@ export class TacticalSystem {
     // 쿼터뷰에서 어두운 바닥 위에도 잘 보이게: 아래쪽 빛 고리
     const ring = add(g(new THREE.TorusGeometry(0.3, 0.018, 6, 24).rotateX(Math.PI / 2).translate(0, -0.03, 0)), droneGlow);
     ring.castShadow = false;
-    this.droneMesh.scale.setScalar(1.4);
+    this.droneMesh.scale.setScalar(1.1);
     this.droneMesh.traverse((o) => { o.frustumCulled = false; });
     this.droneMesh.visible = false;
     scene.add(this.droneMesh);
@@ -282,10 +282,11 @@ export class TacticalSystem {
   private fireDrone(tg: DroneTarget): void {
     const d = this.drone;
     const sp = THREE.MathUtils.degToRad(TACTICAL.drone.spreadDeg ?? 4);
-    this.shotOrigin.set(d.x + Math.sin(d.yaw) * 0.4, d.y - 0.1, d.z + Math.cos(d.yaw) * 0.4);
-    // 가슴 높이를 겨눔 (보스는 더 높이)
+    // 탄은 쏜 높이 그대로 수평으로 날아가며 그 높이에서만 맞는다 → 드론 높이(2.3 m)에서 쏘면 좀비 머리 위로 지나감.
+    // 드론 바로 아래 앞에서 적 가슴 높이로 쏜다 (보스는 더 높이)
     const aimY = tg.stats.kind === 'boss' ? 1.6 : 1.1;
-    this.shotDir.set(tg.position.x - this.shotOrigin.x, aimY - this.shotOrigin.y, tg.position.z - this.shotOrigin.z).normalize();
+    this.shotOrigin.set(d.x + Math.sin(d.yaw) * 0.4, aimY, d.z + Math.cos(d.yaw) * 0.4);
+    this.shotDir.set(tg.position.x - this.shotOrigin.x, 0, tg.position.z - this.shotOrigin.z).normalize();
     this.shotDir.applyAxisAngle(UP, (this.random() * 2 - 1) * sp);
     d.shots++;
     this.stats.droneShots++;

@@ -1487,7 +1487,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   }
 
   // ══ S31. 전투 드론: 선택 · 시작 수량 · 띄우면 플레이어를 따라감 · 14m 안 적에게 자동 사격(초당 약 10발 · 한 발 15 · 치명타 없음) · 14m 밖 무시 ·
-  //        장애물 뒤 무시 · 작동 중 재사용 불가 · 15초 뒤 사라짐 · 무기 숙련도 영향 없음 · 업적 탭 6종 카드
+  //        장애물 뒤 무시 · 작동 중 재사용 불가 · 판 끝까지 유지 · 움직이는 좀비 명중 · 무기 숙련도 영향 없음 · 업적 탭 6종 카드
   {
     const { ctx, p, errs } = await open(b, fileUrl);
     await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
@@ -1519,11 +1519,19 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       for (let i = 0; i < 90; i++) { keep(); g.advance(1 / 60, false); }
       out.follow2 = +Math.hypot(d.x - g.player.position.x, d.z - g.player.position.z).toFixed(2);
       out.mastery = [...g.weapons.gunMastery.damage.keys()].join() === mast0 && !g.weapons.gunMastery.damage.has("tactical:drone");
-      // 남은 시간 끝나면 사라짐
-      for (let i = 0; i < 60 * 14; i++) { keep(); g.advance(1 / 60, false); }
+      // 한 번 띄우면 판이 끝날 때까지 계속 유지 (60초 뒤에도 작동 · 다시 쓰기 불가)
+      for (let i = 0; i < 60 * 60; i++) { keep(); g.advance(1 / 60, false); }
       g.state = 'playing'; g.renderFrame(1 / 60, 1); g.stop();
-      out.hiddenAfter = !g.scene.children.find((o) => o.visible && o.children.length > 10 && Math.abs(o.position.y - d.y) < 0.01);
-      out.after = { active: d.active, left: g.tactical.kit.counts.drone, reuse: g.tactical.use(1, g.player).ok };
+      out.after = { active: d.active, visible: !!g.scene.children.find((o) => o.visible && o.children.length > 10 && Math.abs(o.position.y - d.y) < 0.01), max: g.tactical.kit.counts.drone, again: g.tactical.use(1, g.player).reason };
+      // 움직이는 좀비(마비 없이 걸어옴)도 실제로 맞힘: 탄은 쏜 높이에서 수평으로 날아가므로 드론 높이에서 쏘면 머리 위로 지나갔음
+      g.zombies.reset(); g.tactical.drone.targetId = -1;
+      const movers = [0, 1, 2, 3].map((i) => g.zombies.spawnKind('walker', g.player.position.x + Math.cos(i * 1.6) * 11, g.player.position.z + Math.sin(i * 1.6) * 11));
+      const mhp = movers.map((z) => z.health);
+      for (let i = 0; i < 180; i++) g.advance(1 / 60, false);
+      out.moving = { dealt: Math.round(movers.reduce((a, z, i) => a + mhp[i] - Math.max(0, z.health), 0)), hitAny: movers.filter((z, i) => z.health < mhp[i] || !z.alive).length };
+      // 새 판에서는 다시 꺼진 상태로 시작
+      g.goToMenu(); g.startRun(); g.stop();
+      out.newRun = { active: g.tactical.drone.active, count: g.tactical.kit.counts.drone };
       g.goToMenu(); g.ui.showTab('achievements');
       out.cards = document.querySelectorAll('.tac-card').length;
       out.droneCard = !!document.querySelector('.tac-card[data-id="drone"] svg.tac-ico');
@@ -1532,8 +1540,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     // 1.5초(약 15발) 동안: 한 발 15, 치명타 없음 → 피해는 15의 배수 근처 · 초당 8~11발
     const ok = r.slots.join() === 'medkit,drone' && r.count === 1 && r.fire.use && r.fire.again === 'active' && r.fire.active &&
       r.fire.shots >= 12 && r.fire.shots <= 22 && r.fire.dealt >= 120 && r.fire.farDealt === 0 && r.fire.target && r.fire.follow < 2.5 && r.fire.h > 1.8 &&
-      r.visible && r.follow2 < 2.5 && r.mastery && r.after.active === false && r.after.left === 1 && r.after.reuse && r.hiddenAfter && r.cards === 6 && r.droneCard && errs.length === 0;
-    rec('S31', '전투 드론: 시작 1개 · 띄우면 따라감(높이 약 2.3 m) · 14m 안 적만 자동 사격(초당 약 10발 · 한 발 15) · 작동 중 재사용 불가 · 15초 뒤 사라짐 · 숙련도 영향 없음 · 업적 탭 카드 6종',
+      r.visible && r.follow2 < 2.5 && r.mastery && r.after.active && r.after.visible && r.after.again === 'active' && r.moving.dealt >= 150 && r.moving.hitAny >= 2 && !r.newRun.active && r.newRun.count === 1 && r.cards === 6 && r.droneCard && errs.length === 0;
+    rec('S31', '전투 드론: 시작 1개 · 띄우면 따라감(높이 약 2.3 m) · 14m 안 적만 자동 사격(초당 약 10발 · 한 발 15) · 걸어오는 좀비 실제 명중 · 작동 중 재사용 불가 · 판 끝까지 유지(새 판은 꺼짐) · 숙련도 영향 없음 · 업적 탭 카드 6종',
       ok, `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();
