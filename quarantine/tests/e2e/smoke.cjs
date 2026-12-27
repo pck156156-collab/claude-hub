@@ -1540,7 +1540,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       out.newRun = { active: g.tactical.drone.active, count: g.tactical.kit.counts.drone };
       g.goToMenu(); g.ui.showTab('achievements');
       out.cards = document.querySelectorAll('.tac-card').length;
-      out.droneCard = !!document.querySelector('.tac-card[data-id="drone"] svg.tac-ico');
+      out.droneCard = !!document.querySelector('.tac-card[data-id="drone"] svg.tac-ico, .tac-card[data-id="drone"] img.tac-img');
       return out;
     });
     // 1.5초(약 15발) 동안: 한 발 15, 치명타 없음 → 피해는 15의 배수 근처 · 초당 8~11발
