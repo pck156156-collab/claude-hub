@@ -22,6 +22,8 @@ import { CONTRACT_BY_ID } from './Contracts';
 import { riskPayout, type RiskPayout } from './Extraction';
 import { ACHIEVEMENTS, ACHIEVEMENT_BY_ID, addKill, freshBossStats, type AchievementId, type BossKillRecord, type BossRecordStats } from './Achievements';
 import { isPaidTactical, isTacticalId, normalizeLoadout, TACTICAL, type TacticalId } from './Tactical';
+import { isGunId, isMeleeId, isPaidWeapon, isWeaponId, normalizeGunLoadout, normalizeMeleeLoadout, normalizeWeaponLevels, normalizeWeaponsOwned, STARTER_WEAPONS } from './Armory';
+import { ARMORY, upgradeCost, weaponPrice, type GunId, type MeleeId } from '../weapons/WeaponData';
 
 export const PROFILE_KEY = 'quarantine.profile.v1';
 export const VERSION = 4;
@@ -61,6 +63,11 @@ export interface ProfileData {
   tactical: [TacticalId, TacticalId];
   /** 상점에서 산 유료 전술 보급품 (드론 · 센트리건 · RPG) — 한 번 사면 계속 고를 수 있음 */
   tacticalOwned: TacticalId[];
+  /** 5차 무기고: 보유 무기 (기본 3종 포함) · 무기별 강화 단계 · 출격 장착 */
+  weaponsOwned: string[];
+  weaponLevels: Record<string, number>;
+  gunLoadout: [GunId, GunId];
+  meleeLoadout: MeleeId;
 }
 
 /** 보스 처치 기록 결과: 이번에 새로 달성한 업적 · 지급한 크레딧 */
@@ -91,7 +98,7 @@ export interface RunSettlement {
 /** 판 정산 때 넘기는 위험 보너스 장부 스냅숏 */
 export interface RiskInput { secured: number; atRisk: number; extracted: boolean }
 
-export type BuyResult = { ok: true } | { ok: false; reason: 'owned' | 'credits' | 'not-for-sale' | 'save' };
+export type BuyResult = { ok: true } | { ok: false; reason: 'owned' | 'credits' | 'not-for-sale' | 'save' | 'max' | 'not-owned' };
 export type CratePay = 'credits' | 'fragments';
 export type CrateResult = { ok: true; roll: CrateRoll; creditsAfter: number; pay: CratePay } | { ok: false; reason: 'credits' | 'fragments' | 'save' };
 
@@ -103,6 +110,7 @@ function fresh(bestWave = 0): ProfileData {
     stats: { totalEarned: 0, bestWave, plays: 0, crates: 0, totalKills: 0, bosses: 0, bestTime: 0, contractsDone: 0, fragmentsEarned: 0, fragmentCrates: 0, extractions: 0, riskEarned: 0 },
     settled: [], fragments: 0, contract: null, contracts: {}, bossKeys: [], collected: [...STARTER_IDS],
     bossRecord: freshBossStats(), achievements: {}, bossLog: [], tactical: normalizeLoadout(null), tacticalOwned: [],
+    weaponsOwned: [...STARTER_WEAPONS], weaponLevels: {}, gunLoadout: normalizeGunLoadout(null, STARTER_WEAPONS), meleeLoadout: normalizeMeleeLoadout(null, STARTER_WEAPONS),
   };
 }
 
@@ -123,6 +131,7 @@ export function normalize(raw: unknown, bestWave = 0): ProfileData {
   }
   const st = (r.stats ?? {}) as Partial<ProfileData['stats']>;
   // 산 유료 전술 보급품 (이전 저장에는 없음 → 없음. 이전에 무료로 고를 수 있던 드론도 이제는 사야 함)
+  const wOwned = normalizeWeaponsOwned(r.weaponsOwned);
   const tacOwned = Array.isArray(r.tacticalOwned) ? Array.from(new Set(r.tacticalOwned.filter((x): x is TacticalId => isTacticalId(x) && isPaidTactical(x)))) : [];
   return {
     v: VERSION,
@@ -152,6 +161,11 @@ export function normalize(raw: unknown, bestWave = 0): ProfileData {
     bossLog: Array.isArray(r.bossLog) ? r.bossLog.filter((x) => typeof x === 'string').slice(-BOSS_KEEP) : [],
     tactical: normalizeLoadout(r.tactical, tacOwned),
     tacticalOwned: tacOwned,
+    // 5차 무기고 (이전 저장에는 없음 → 기본 3종만)
+    weaponsOwned: wOwned,
+    weaponLevels: normalizeWeaponLevels(r.weaponLevels),
+    gunLoadout: normalizeGunLoadout(r.gunLoadout, wOwned),
+    meleeLoadout: normalizeMeleeLoadout(r.meleeLoadout, wOwned),
   };
 }
 
@@ -333,6 +347,55 @@ export class Profile {
       d.credits -= price;
       d.tacticalOwned = [...d.tacticalOwned, id];
       return { ok: true };
+    });
+  }
+
+  // ── 무기고
+  ownsWeapon(id: string): boolean { return this.data.weaponsOwned.includes(id); }
+  weaponLevel(id: string): number { return this.data.weaponLevels[id] ?? 0; }
+
+  /** 무기 구매 (한 번 사면 영구) */
+  buyWeapon(id: string): BuyResult {
+    if (!isWeaponId(id) || !isPaidWeapon(id)) return { ok: false, reason: 'not-for-sale' };
+    const price = weaponPrice(id);
+    return this.commit<BuyResult>((d) => {
+      if (d.weaponsOwned.includes(id)) return { ok: false, reason: 'owned' };
+      if (d.credits < price) return { ok: false, reason: 'credits' };
+      d.credits -= price;
+      d.weaponsOwned = [...d.weaponsOwned, id];
+      return { ok: true };
+    });
+  }
+
+  /** 무기 강화 한 단계 (보유한 무기만 · 최대 ARMORY.maxLevel) */
+  upgradeWeapon(id: string): BuyResult {
+    if (!isWeaponId(id)) return { ok: false, reason: 'not-for-sale' };
+    return this.commit<BuyResult>((d) => {
+      if (!d.weaponsOwned.includes(id)) return { ok: false, reason: 'not-owned' };
+      const lv = d.weaponLevels[id] ?? 0;
+      if (lv >= ARMORY.maxLevel) return { ok: false, reason: 'max' };
+      const cost = upgradeCost(id, lv);
+      if (d.credits < cost) return { ok: false, reason: 'credits' };
+      d.credits -= cost;
+      d.weaponLevels = { ...d.weaponLevels, [id]: lv + 1 };
+      return { ok: true };
+    });
+  }
+
+  /** 출격 총 2정 (보유 · 서로 다름) */
+  setGuns(guns: [GunId, GunId]): boolean {
+    return this.commit((d) => {
+      if (!guns.every((g) => isGunId(g) && d.weaponsOwned.includes(g)) || guns[0] === guns[1]) return false;
+      d.gunLoadout = [guns[0], guns[1]];
+      return true;
+    });
+  }
+
+  setMelee(id: MeleeId): boolean {
+    return this.commit((d) => {
+      if (!isMeleeId(id) || !d.weaponsOwned.includes(id)) return false;
+      d.meleeLoadout = id;
+      return true;
     });
   }
 

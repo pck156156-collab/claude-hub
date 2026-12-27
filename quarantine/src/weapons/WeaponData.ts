@@ -4,8 +4,8 @@
  * 여기 값은 "기본 능력치"이며, 강화 · 숙련도는 StatCalculator 가 이 값에서 다시 계산한다.
  */
 
-export type GunId = 'p9' | 'viper' | 'ar12' | 'bulldog' | 'titan';
-export type MeleeId = 'knife' | 'machete' | 'bat' | 'axe';
+export type GunId = 'p9' | 'viper' | 'ar12' | 'bulldog' | 'titan' | 'magnum' | 'hawk' | 'havoc';
+export type MeleeId = 'knife' | 'machete' | 'bat' | 'axe' | 'katana' | 'sledge';
 
 export interface GunDef {
   id: GunId;
@@ -65,6 +65,10 @@ export interface GunDef {
   fireRateScaling: number;
   /** 기본 관통 수 (강화 관통에 더해짐). 샷건 산탄 · LMG = 1 → 무리를 상대할 때 강함 */
   basePierce: number;
+  /** 권총 자세 (두 팔을 앞으로 뻗어 잡음) */
+  pistol?: boolean;
+  /** 무기고 구매 가격 (없으면 기본 지급) */
+  price?: number;
 }
 
 export const GUNS: Record<GunId, GunDef> = {
@@ -73,7 +77,7 @@ export const GUNS: Record<GunId, GunDef> = {
     damage: 35, pellets: 1, fireRate: 3, auto: true, magazineSize: 15, reloadTime: 1.0, fireRateScaling: 1, basePierce: 0,
     projectileSpeed: 70, range: 40, spreadDeg: 0.25, moveSpreadDeg: 0.6, pelletConeDeg: 0,
     falloffStart: 999, falloffEnd: 999, minFalloff: 1, knockback: 2.2, recoil: 0.05, flashScale: 0.7,
-    tracerColor: 0xffe2a0, tracerWidth: 0.06, soundPitch: 1.35, soundBody: 0.45, rangeLabel: '중거리', holdZ: -0.45,
+    tracerColor: 0xffe2a0, tracerWidth: 0.06, soundPitch: 1.35, soundBody: 0.45, rangeLabel: '중거리', holdZ: -0.45, pistol: true,
     fx: { flashTime: 0.045, shake: 0.035, tracerLength: 2.0, impactScale: 1, recoilRecover: 22 },
   },
   viper: {
@@ -81,7 +85,7 @@ export const GUNS: Record<GunId, GunDef> = {
     damage: 17, pellets: 1, fireRate: 12, auto: true, magazineSize: 40, reloadTime: 1.6, fireRateScaling: 0.8, basePierce: 0,
     projectileSpeed: 58, range: 32, spreadDeg: 3.2, moveSpreadDeg: 0.4, pelletConeDeg: 0,
     falloffStart: 12, falloffEnd: 28, minFalloff: 0.6, knockback: 1.2, recoil: 0.04, flashScale: 0.65,
-    tracerColor: 0xfff0b0, tracerWidth: 0.05, soundPitch: 1.5, soundBody: 0.3, rangeLabel: '근 · 중거리', holdZ: -0.2,
+    tracerColor: 0xfff0b0, tracerWidth: 0.05, soundPitch: 1.5, soundBody: 0.3, rangeLabel: '근 · 중거리', holdZ: -0.2, price: 3000,
     fx: { flashTime: 0.035, shake: 0.015, tracerLength: 1.5, impactScale: 0.7, recoilRecover: 28 },
   },
   ar12: {
@@ -97,7 +101,7 @@ export const GUNS: Record<GunId, GunDef> = {
     damage: 16, pellets: 8, fireRate: 1.5, auto: true, magazineSize: 8, reloadTime: 2.2, fireRateScaling: 1, basePierce: 2,
     projectileSpeed: 55, range: 17, spreadDeg: 1, moveSpreadDeg: 1, pelletConeDeg: 26,
     falloffStart: 5, falloffEnd: 16, minFalloff: 0.4, knockback: 1.6, recoil: 0.17, flashScale: 1.6,
-    tracerColor: 0xffb070, tracerWidth: 0.05, soundPitch: 0.7, soundBody: 1.1, rangeLabel: '근거리', holdZ: -0.04,
+    tracerColor: 0xffb070, tracerWidth: 0.05, soundPitch: 0.7, soundBody: 1.1, rangeLabel: '근거리', holdZ: -0.04, price: 5000,
     fx: { flashTime: 0.08, shake: 0.11, tracerLength: 1.2, impactScale: 0.55, recoilRecover: 9 },
   },
   titan: {
@@ -105,8 +109,33 @@ export const GUNS: Record<GunId, GunDef> = {
     damage: 15, pellets: 1, fireRate: 10, auto: true, magazineSize: 100, reloadTime: 4.0, fireRateScaling: 0.5, basePierce: 1,
     projectileSpeed: 65, range: 45, spreadDeg: 2.8, moveSpreadDeg: 2.6, pelletConeDeg: 0,
     falloffStart: 999, falloffEnd: 999, minFalloff: 1, knockback: 2.4, recoil: 0.12, flashScale: 1.25,
-    tracerColor: 0xffa860, tracerWidth: 0.09, soundPitch: 0.85, soundBody: 0.9, rangeLabel: '중 · 원거리', holdZ: 0,
+    tracerColor: 0xffa860, tracerWidth: 0.09, soundPitch: 0.85, soundBody: 0.9, rangeLabel: '중 · 원거리', holdZ: 0, price: 9000,
     fx: { flashTime: 0.06, shake: 0.045, tracerLength: 2.8, impactScale: 1.2, recoilRecover: 14 },
+  },
+  // ── 무기고 추가 3종 (Quaternius Ultimate Gun Pack 모델)
+  magnum: {
+    id: 'magnum', name: 'Magnum 리볼버', role: '한 발 95 · 1마리 관통 · 느리지만 강한 권총',
+    damage: 95, pellets: 1, fireRate: 1.8, auto: true, magazineSize: 6, reloadTime: 1.9, fireRateScaling: 0.8, basePierce: 1,
+    projectileSpeed: 80, range: 42, spreadDeg: 0.3, moveSpreadDeg: 0.9, pelletConeDeg: 0,
+    falloffStart: 999, falloffEnd: 999, minFalloff: 1, knockback: 4.5, recoil: 0.12, flashScale: 1.0,
+    tracerColor: 0xffd080, tracerWidth: 0.07, soundPitch: 0.9, soundBody: 0.8, rangeLabel: '중거리', holdZ: -0.365, pistol: true, price: 4000,
+    fx: { flashTime: 0.06, shake: 0.07, tracerLength: 2.4, impactScale: 1.3, recoilRecover: 12 },
+  },
+  hawk: {
+    id: 'hawk', name: 'Hawk 지정사수 소총', role: '한 발 120 · 2마리 관통 · 먼 거리 정밀 사격',
+    damage: 120, pellets: 1, fireRate: 1.5, auto: true, magazineSize: 8, reloadTime: 2.4, fireRateScaling: 1, basePierce: 2,
+    projectileSpeed: 95, range: 60, spreadDeg: 0.1, moveSpreadDeg: 2.2, pelletConeDeg: 0,
+    falloffStart: 999, falloffEnd: 999, minFalloff: 1, knockback: 4, recoil: 0.15, flashScale: 1.2,
+    tracerColor: 0xfff2c0, tracerWidth: 0.08, soundPitch: 0.8, soundBody: 1.0, rangeLabel: '원거리', holdZ: 0.2, price: 8000,
+    fx: { flashTime: 0.06, shake: 0.08, tracerLength: 3.5, impactScale: 1.4, recoilRecover: 10 },
+  },
+  havoc: {
+    id: 'havoc', name: 'Havoc 자동 샷건', role: '산탄 6발 연사 · 1마리 관통 · 근거리 제압',
+    damage: 13, pellets: 6, fireRate: 4, auto: true, magazineSize: 16, reloadTime: 2.6, fireRateScaling: 0.7, basePierce: 1,
+    projectileSpeed: 55, range: 15, spreadDeg: 1.2, moveSpreadDeg: 0.8, pelletConeDeg: 22,
+    falloffStart: 5, falloffEnd: 14, minFalloff: 0.45, knockback: 1.4, recoil: 0.12, flashScale: 1.4,
+    tracerColor: 0xffb070, tracerWidth: 0.05, soundPitch: 0.75, soundBody: 1.0, rangeLabel: '근거리', holdZ: -0.02, price: 12000,
+    fx: { flashTime: 0.07, shake: 0.07, tracerLength: 1.2, impactScale: 0.55, recoilRecover: 12 },
   },
 };
 
@@ -133,6 +162,8 @@ export interface MeleeDef {
   hitTime: number;
   /** 궤적 색 */
   trailColor: number;
+  /** 무기고 구매 가격 (없으면 기본 지급) */
+  price?: number;
 }
 
 export const MELEE: Record<MeleeId, MeleeDef> = {
@@ -144,17 +175,27 @@ export const MELEE: Record<MeleeId, MeleeDef> = {
   machete: {
     id: 'machete', name: 'Machete', role: '균형 잡힌 넓은 베기',
     damage: 45, interval: 0.65, range: 2.1, arcDeg: 110, maxTargets: 3, knockback: 3,
-    style: 'slash', duration: 0.42, hitTime: 0.17, trailColor: 0xcfe4ff,
+    style: 'slash', duration: 0.42, hitTime: 0.17, trailColor: 0xcfe4ff, price: 1500,
   },
   bat: {
     id: 'bat', name: 'Baseball Bat', role: '넓은 휘두르기 · 최대 4마리 · 강한 넉백',
     damage: 35, interval: 0.9, range: 2.4, arcDeg: 125, maxTargets: 4, knockback: 6.5,
-    style: 'swing', duration: 0.5, hitTime: 0.22, trailColor: 0xffd9a0,
+    style: 'swing', duration: 0.5, hitTime: 0.22, trailColor: 0xffd9a0, price: 2500,
   },
   axe: {
     id: 'axe', name: 'Fire Axe', role: '느리지만 강력한 내려치기',
     damage: 85, interval: 1.1, range: 1.9, arcDeg: 95, maxTargets: 2, knockback: 4.5,
-    style: 'chop', duration: 0.62, hitTime: 0.33, trailColor: 0xffb0a0,
+    style: 'chop', duration: 0.62, hitTime: 0.33, trailColor: 0xffb0a0, price: 4000,
+  },
+  katana: {
+    id: 'katana', name: 'Katana', role: '빠르고 넓은 베기 · 최대 3마리',
+    damage: 62, interval: 0.55, range: 2.3, arcDeg: 120, maxTargets: 3, knockback: 2.5,
+    style: 'slash', duration: 0.38, hitTime: 0.15, trailColor: 0xe8f0ff, price: 7000,
+  },
+  sledge: {
+    id: 'sledge', name: 'Sledgehammer', role: '아주 느린 강타 · 최대 4마리 · 날려 보냄',
+    damage: 130, interval: 1.35, range: 2.2, arcDeg: 110, maxTargets: 4, knockback: 8,
+    style: 'chop', duration: 0.7, hitTime: 0.38, trailColor: 0xffc0a0, price: 9000,
   },
 };
 
@@ -162,13 +203,34 @@ export const MELEE: Record<MeleeId, MeleeDef> = {
 export const LOADOUT = {
   startGuns: ['ar12', 'p9'] as [GunId, GunId],
   startMelee: 'knife' as MeleeId,
-  /** 이 레벨에 도달하면 총기 보상 */
-  gunRewardLevels: [3, 6, 9],
+  /** 이 레벨에 도달하면 총기 보상 (무기 개편: 무기는 출격 전 무기고에서 → 판 안 보상 없음) */
+  gunRewardLevels: [] as number[],
   gunRewardPool: ['viper', 'bulldog', 'titan'] as GunId[],
   /** 이 레벨에 도달하면 근접 무기 보상 */
-  meleeRewardLevels: [2, 5, 8],
+  meleeRewardLevels: [] as number[],
   meleeRewardPool: ['machete', 'bat', 'axe'] as MeleeId[],
 };
+
+/**
+ * 무기고: 구매 · 영구 강화 (출격 전). 강화 1단계마다 총 공격력 +10% · 탄창 +8%, 근접 공격력 +10% · 공격 간격 -3%.
+ */
+export const ARMORY = {
+  maxLevel: 5,
+  /** 단계별 비용 배율 (기준 = max(구매 가격, 2000)) */
+  costMul: [0.35, 0.6, 0.9, 1.3, 1.8],
+  gunDamage: 0.1, gunMagazine: 0.08, meleeDamage: 0.1, meleeInterval: 0.03,
+};
+export const GUN_ORDER: GunId[] = ['p9', 'magnum', 'ar12', 'viper', 'bulldog', 'havoc', 'hawk', 'titan'];
+export const MELEE_ORDER: MeleeId[] = ['knife', 'machete', 'bat', 'axe', 'katana', 'sledge'];
+export function weaponPrice(id: string): number {
+  return (GUNS as Record<string, GunDef>)[id]?.price ?? (MELEE as Record<string, MeleeDef>)[id]?.price ?? 0;
+}
+/** 다음 단계 강화 비용 (최대면 0) */
+export function upgradeCost(id: string, level: number): number {
+  if (level >= ARMORY.maxLevel) return 0;
+  const base = Math.max(2000, weaponPrice(id));
+  return Math.round((base * ARMORY.costMul[level]) / 50) * 50;
+}
 
 /**
  * 숙련도: 그 무기로 실제로 준 피해량(좀비에게 남아 있던 체력까지만)으로 오른다.

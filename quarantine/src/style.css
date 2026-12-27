@@ -1233,6 +1233,25 @@ body.touch .tc-tac { display: block; }
 .ach-meta b { color: var(--gold, #ffc85a); }
 .ach-meta em { font-style: normal; }
 .ach-stats { margin-top: 10px; font-size: 12px; color: var(--ink-dim); }
+.arm-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; margin-bottom: 14px; }
+.arm-card { position: relative; display: grid; gap: 4px; padding: 10px 12px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); border-left: 3px solid #8a9096; border-radius: 3px; }
+.arm-card.on { border-left-color: var(--gold, #ffc85a); background: rgba(255, 200, 90, 0.08); }
+.arm-card.locked { opacity: 0.85; border-left-style: dashed; }
+.arm-n { font-weight: 800; display: flex; align-items: center; gap: 6px; }
+.arm-k { font-style: normal; font-size: 10px; min-width: 16px; height: 16px; line-height: 16px; text-align: center; border-radius: 3px; background: var(--gold, #ffc85a); color: #111; }
+.arm-pips { position: absolute; top: 12px; right: 12px; display: flex; gap: 3px; }
+.arm-pips i { width: 7px; height: 7px; border-radius: 1px; background: rgba(255, 255, 255, 0.14); }
+.arm-pips i.on { background: var(--gold, #ffc85a); }
+.arm-r { font-size: 11px; color: var(--ink-dim); }
+.arm-s { font-size: 11px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+.arm-s b { color: var(--ink); }
+.arm-a { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.arm-btn { font: inherit; font-size: 11px; font-weight: 700; padding: 6px 9px; min-height: 30px; border-radius: 3px; cursor: pointer; color: var(--ink); background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); }
+.arm-btn.eq.on { border-color: var(--gold, #ffc85a); color: var(--gold, #ffc85a); }
+.arm-btn.buy, .arm-btn.up { color: var(--gold, #ffc85a); }
+.arm-btn.lack { color: var(--ink-dim); font-weight: 600; }
+.arm-btn.armed { outline: 2px solid var(--gold, #ffc85a); }
+.arm-max { font-size: 11px; color: var(--gold, #ffc85a); align-self: center; }
 .tac-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
 .tac-card { position: relative; display: grid; gap: 3px; padding: 10px 12px; min-height: 64px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); border-left: 3px solid var(--tac); border-radius: 3px; }
 .tac-card.on { background: color-mix(in srgb, var(--tac) 14%, transparent); border-color: var(--tac); }

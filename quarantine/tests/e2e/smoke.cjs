@@ -1805,6 +1805,65 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await ctx.close();
   }
 
+  // ══ S35. 무기 개편: 무기고 구매 · 강화 · 출격 장착, 레벨업에서 무기 보상 없음, 어려움 크레딧 ×1.8
+  {
+    const { ctx, p, errs } = await open(b, fileUrl);
+    await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    const r = await p.evaluate(async () => {
+      const g = window.__game;
+      const out = {};
+      const setCr = (n) => { const k = 'quarantine.profile.v1'; const raw = localStorage.getItem(k); if (raw) { const d = JSON.parse(raw); d.credits = n; localStorage.setItem(k, JSON.stringify(d)); } g.profile.data.credits = n; };
+      g.goToMenu();
+      const t = document.getElementById('title-view'); if (t && !t.hidden) t.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      // 크레딧 부족 → 구매 실패, 미보유 무기 장착 불가
+      setCr(100);
+      out.poor = g.profile.buyWeapon('hawk').ok;
+      out.equipLocked = g.profile.setGuns(['hawk', 'ar12']);
+      setCr(30000);
+      g.ui.showTab('armory');
+      const panel = document.querySelector('[data-panel="armory"]');
+      out.cards = panel.querySelectorAll('.arm-card').length;
+      // 화면 버튼으로 구매: 1번 누름 = 확인, 2번 = 구매
+      const btn = () => panel.querySelector('.arm-btn.buy[data-id="hawk"]');
+      btn().click(); out.armed = !!panel.querySelector('.arm-btn.buy.armed[data-id="hawk"]'); out.notYet = g.profile.ownsWeapon('hawk');
+      btn().click();
+      for (let i = 0; i < 30 && !g.profile.ownsWeapon('hawk'); i++) await new Promise((res) => setTimeout(res, 100));
+      out.bought = g.profile.ownsWeapon('hawk'); out.cr1 = g.profile.data.credits;
+      // 강화 2단계 (API) · 장착 (버튼)
+      out.up1 = g.profile.upgradeWeapon('hawk').ok; out.up2 = g.profile.upgradeWeapon('hawk').ok;
+      out.lv = g.profile.weaponLevel('hawk');
+      panel.querySelector('.arm-btn.eq[data-id="hawk"]').click();
+      for (let i = 0; i < 30 && !g.profile.data.gunLoadout.includes('hawk'); i++) await new Promise((res) => setTimeout(res, 100));
+      out.loadout = g.profile.data.gunLoadout.join(',');
+      out.buyKatana = g.profile.buyWeapon('katana').ok && g.profile.setMelee('katana');
+      // 출격: 장착한 무기로 시작 · 강화 반영
+      g.settings.difficulty = 'normal';
+      g.startRun(); g.stop(); g.zombies.spawningEnabled = false; g.player.receiveAttack = () => false;
+      out.slots = g.weapons.slots.join(',');
+      out.melee = g.weapons.meleeId;
+      const hw = g.weapons.guns.get('hawk');
+      out.hawkDmg = Math.round(hw.stats.damage); out.hawkMag = hw.stats.magazineSize;
+      // 레벨업 여러 번: 보상 대기열에 총 · 근접 없음
+      for (let lv = 2; lv <= 10; lv++) g.rewards.addLevel(lv);
+      out.kinds = Array.from(new Set(g.rewards.items.map((x) => x.kind))).join(',');
+      g.rewards.clear();
+      // 어려움 크레딧
+      g.settings.difficulty = 'hard'; g.startRun(); g.stop();
+      out.hardMul = g.creditMul;
+      g.settings.difficulty = 'normal'; g.startRun(); g.stop();
+      out.normMul = g.creditMul;
+      return out;
+    });
+    const ok = r.poor === false && r.equipLocked === false && r.cards === 14 && r.armed && !r.notYet && r.bought && r.cr1 === 22000 &&
+      r.up1 && r.up2 && r.lv === 2 && /hawk/.test(r.loadout) && r.buyKatana &&
+      r.slots.split(',').includes('hawk') && r.melee === 'katana' && r.hawkDmg === 144 && r.hawkMag === 9 &&
+      !/gun|melee/.test(r.kinds) && r.hardMul === 1.8 && r.normMul === 1 && errs.length === 0;
+    rec('S35', '무기 개편: 무기고 구매(확인 2번) · 강화 · 출격 장착 반영 · 레벨업 무기 보상 없음 · 어려움 크레딧 ×1.8',
+      ok, `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
   rec('E0', '콘솔 오류 없음 (정상 흐름)', allErrors.length === 0, allErrors.slice(0, 5).join(' | ') || '없음');
   await b.close();
   const failed = results.filter((r) => !r.pass).length;

@@ -710,6 +710,9 @@ const GUN_SOUNDS: Record<string, { len: number; crackFreq: number; crack: number
   viper: { len: 0.06, crackFreq: 3000, crack: 0.55, snapFreq: 7500, snap: 0.3, thump: 230, body: 0.22, tail: 0, mech: 0.08, minGap: 0.03, maxSame: 4 },
   ar12: { len: 0.12, crackFreq: 2400, crack: 0.9, snapFreq: 6000, snap: 0.35, thump: 150, body: 0.7, tail: 0.12, mech: 0.1, minGap: 0.03, maxSame: 4 },
   bulldog: { len: 0.22, crackFreq: 1500, crack: 1.1, snapFreq: 4200, snap: 0.3, thump: 95, body: 1.15, tail: 0.5, mech: 0, minGap: 0.05, maxSame: 2 },
+  magnum: { len: 0.16, crackFreq: 2000, crack: 1.05, snapFreq: 5200, snap: 0.4, thump: 120, body: 0.9, tail: 0.3, mech: 0.06, minGap: 0.08, maxSame: 2 },
+  hawk: { len: 0.2, crackFreq: 1700, crack: 1.15, snapFreq: 5800, snap: 0.45, thump: 100, body: 1.0, tail: 0.45, mech: 0.12, minGap: 0.1, maxSame: 2 },
+  havoc: { len: 0.18, crackFreq: 1600, crack: 1.0, snapFreq: 4400, snap: 0.3, thump: 100, body: 1.05, tail: 0.35, mech: 0.05, minGap: 0.05, maxSame: 3 },
   titan: { len: 0.15, crackFreq: 1900, crack: 1.0, snapFreq: 5200, snap: 0.3, thump: 115, body: 0.95, tail: 0.25, mech: 0.16, minGap: 0.03, maxSame: 4 },
 };
 
@@ -718,6 +721,8 @@ const MELEE_SOUNDS: Record<string, { swingFreq: number; swingLen: number; swingV
   knife: { swingFreq: 2600, swingLen: 0.1, swingVol: 0.25, swingDelay: 0.02, hitFreq: 1800, hitLen: 0.06, hitVol: 0.5, thump: 0, slice: 0.25 },
   machete: { swingFreq: 1700, swingLen: 0.2, swingVol: 0.35, swingDelay: 0.06, hitFreq: 1300, hitLen: 0.1, hitVol: 0.7, thump: 0, slice: 0.35 },
   bat: { swingFreq: 700, swingLen: 0.28, swingVol: 0.42, swingDelay: 0.08, hitFreq: 520, hitLen: 0.16, hitVol: 0.9, thump: 120, slice: 0 },
+  katana: { swingFreq: 2100, swingLen: 0.18, swingVol: 0.38, swingDelay: 0.05, hitFreq: 1500, hitLen: 0.09, hitVol: 0.75, thump: 0, slice: 0.45 },
+  sledge: { swingFreq: 420, swingLen: 0.34, swingVol: 0.45, swingDelay: 0.22, hitFreq: 300, hitLen: 0.24, hitVol: 1.1, thump: 75, slice: 0 },
   axe: { swingFreq: 560, swingLen: 0.3, swingVol: 0.42, swingDelay: 0.18, hitFreq: 420, hitLen: 0.2, hitVol: 1.0, thump: 90, slice: 0.2 },
 };
 

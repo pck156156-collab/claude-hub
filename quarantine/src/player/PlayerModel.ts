@@ -55,6 +55,10 @@ const GUN_MODEL_POINTS: Record<GunId, [number, number, number][]> = {
   viper: [[0, -0.075, -0.3], [0, -0.07, -0.1], [0, -0.07, -0.18]], // 받침 손: 탄창 바로 앞이 아니라 총몸 앞쪽 (지향사격 때 왼팔이 접히지 않게)
   bulldog: [[0, -0.053, -0.749], [0, -0.05, -0.38], [0, -0.058, -0.644]],
   titan: [[0, -0.149, -0.583], [0, -0.074, -0.24], [0, -0.114, -0.769]],
+  // 무기고 추가 3종 (옆모습 5 cm 격자에서 읽음)
+  magnum: [[0, -0.07, -0.26], [0.03, -0.08, -0.245], [0, -0.02, -0.17]],
+  hawk: [[0, -0.06, -0.9], [0, -0.045, -0.55], [0, -0.05, -0.72]],
+  havoc: [[0, -0.06, -0.73], [0, -0.045, -0.2], [0, -0.05, -0.6]],
 };
 
 interface MeleeModel {
@@ -342,6 +346,33 @@ export class PlayerModel {
       const mag = mesh(box(0.11, 0.13, 0.14), M2.olive, g, 0.07, -0.1, 0.12); // 탄통
       return mag;
     }, [0, -0.09, -0.03], [0, -0.07, 0.3], [0.07, -0.08, 0.12]);
+    // Magnum 리볼버: 총열 + 실린더 + 손잡이 (권총 자세)
+    gunModel('magnum', (g) => {
+      mesh(box(0.034, 0.04, 0.17), M.gunMetal, g, 0, 0.004, 0.635);
+      mesh(cyl(0.03, 0.07), M.gunMetal, g, 0, -0.01, 0.55); // 실린더
+      mesh(box(0.034, 0.04, 0.06), M.gunMetal, g, 0, -0.01, 0.5);
+      mesh(box(0.036, 0.1, 0.045), M2.wood, g, 0, -0.07, 0.465).rotation.x = -0.35;
+      mesh(box(0.008, 0.016, 0.008), M.gunMetal, g, 0, 0.03, GUN_TIP_Z - 0.01);
+      return mesh(box(0.02, 0.02, 0.02), M2.shell, g, 0, -0.02, 0.55); // 장전 중인 탄
+    }, [0, -0.07, 0.46], [0.03, -0.08, 0.475], [0, -0.02, 0.55]);
+    // Hawk 지정사수 소총: 긴 총열 + 조준경 + 개머리
+    gunModel('hawk', (g) => {
+      mesh(cyl(0.016, 0.42), M.gunMetal, g, 0, 0.005, GUN_TIP_Z - 0.21);
+      mesh(box(0.06, 0.07, 0.5), M2.polymer, g, 0, -0.015, 0.06);
+      mesh(cyl(0.024, 0.32), M.gunMetal, g, 0, 0.075, 0.02); // 조준경
+      mesh(box(0.05, 0.12, 0.28), M2.polymer, g, 0, -0.06, -0.33);
+      mesh(box(0.035, 0.09, 0.04), M2.polymer, g, 0, -0.07, -0.17).rotation.x = -0.4;
+      return mesh(box(0.04, 0.07, 0.07), M.gunMetal, g, 0, -0.07, 0.0);
+    }, [0, -0.06, -0.18], [0, -0.045, 0.17], [0, -0.05, 0.0]);
+    // Havoc 자동 샷건: 짧은 개머리 손잡이 + 두 줄 총열 + 펌프
+    gunModel('havoc', (g) => {
+      mesh(box(0.06, 0.09, 0.27), M.gunMetal, g, 0, 0, 0.12);
+      mesh(cyl(0.022, 0.42), M.gunMetal, g, 0, 0.02, 0.51);
+      mesh(cyl(0.018, 0.36), M.gunMetal, g, 0, -0.03, 0.48);
+      mesh(box(0.06, 0.05, 0.17), M2.wood, g, 0, -0.035, 0.52); // 펌프
+      mesh(box(0.045, 0.11, 0.06), M2.wood, g, 0, -0.07, -0.03).rotation.x = -0.6;
+      return mesh(box(0.024, 0.024, 0.065), M2.shell, g, 0, -0.06, 0.12);
+    }, [0, -0.06, -0.01], [0, -0.045, 0.52], [0, -0.05, 0.12]);
     this.setGunModel('ar12');
     this.handMag = mesh(box(0.045, 0.17, 0.08), M.gunMetal, this.upper);
     this.handMag.visible = false;
@@ -378,6 +409,18 @@ export class PlayerModel {
       const blade = mesh(box(0.012, 0.16, 0.13), M2.steel, g, 0, 0.66, 0.085); // 도끼날
       blade.rotation.x = 0.08;
       mesh(box(0.014, 0.05, 0.1), M2.red, g, 0, 0.67, -0.07); // 반대쪽 곡괭이
+    });
+    meleeModel('katana', [0.08, 0.25, -0.27], [0.1, 0, 2.5], (g) => {
+      mesh(box(0.03, 0.22, 0.032), M2.tape, g, 0, 0.11, 0); // 손잡이 (감은 끈)
+      mesh(geo(new THREE.CylinderGeometry(0.045, 0.045, 0.012, 12)), M.gunMetal, g, 0, 0.225, 0); // 코등이
+      const blade = mesh(box(0.008, 0.62, 0.032), M2.steel, g, 0, 0.54, 0.004);
+      blade.rotation.x = -0.03;
+      mesh(box(0.007, 0.06, 0.022), M2.steel, g, 0, 0.87, 0.012); // 끝
+    });
+    meleeModel('sledge', [0.06, 0.25, -0.27], [0.1, 0, -2.5], (g) => {
+      mesh(geo(new THREE.CylinderGeometry(0.02, 0.022, 0.78, 10)), M2.wood, g, 0, 0.39, 0);
+      mesh(geo(new THREE.CylinderGeometry(0.06, 0.06, 0.2, 12).rotateX(Math.PI / 2)), M.gunMetal, g, 0, 0.76, 0); // 망치 머리
+      mesh(box(0.035, 0.12, 0.035), M2.tape, g, 0, 0.08, 0);
     });
     this.setMeleeModel('knife');
 
@@ -744,10 +787,10 @@ export class PlayerModel {
     const seat = this.reloadBlend * Math.max(0, 1 - Math.abs(rp - 0.74) / 0.05);
     const mb = this.meleeBlend;
     // 권총 조준: 몸 가운데 · 어깨 높이로 앞으로 쭉 (두 팔을 뻗어 감싸 쥠)
-    this.pistolAim = this.shownGun === 'p9' ? this.aimBlend * (1 - mb) * (1 - dip) * (1 - rw) : 0;
+    this.pistolAim = GUNS[this.shownGun].pistol ? this.aimBlend * (1 - mb) * (1 - dip) * (1 - rw) : 0;
     const pa = this.pistolAim;
     // 권총 대기: 두 손으로 쥔 채 배 앞 가운데, 총구는 앞 아래로 (허벅지 앞까지 내리지 않음)
-    const pl = this.shownGun === 'p9' ? low : 0;
+    const pl = GUNS[this.shownGun].pistol ? low : 0;
     this.gun.position.set(
       GUN_POS.x + low * 0.04 + pl * 0.05 + rw * 0.07 + mb * MELEE_GUN.x + pa * PISTOL_AIM.x,
       GUN_POS.y - low * 0.1 + pl * 0.06 + rw * 0.06 + seat * 0.025 - dip * 0.14 + mb * MELEE_GUN.y + pa * PISTOL_AIM.y,
@@ -818,7 +861,7 @@ export class PlayerModel {
       A.plant = !s.rest;
       // 재장전 · 근접 · 교체 · 권총은 직접 만든 팔 동작. 재장전은 rwMix 로 섞어
       // 시작 · 끝에서 Mixamo 대기 자세와 재장전 자세가 바로 이어지게 한다
-      A.override = Math.min(1, Math.max(rwMix * 1.3, this.meleeBlend, dip, this.shownGun === 'p9' ? 1 : 0));
+      A.override = Math.min(1, Math.max(rwMix * 1.3, this.meleeBlend, dip, GUNS[this.shownGun].pistol ? 1 : 0));
       this.driveSkin();
       // 근접 무기 거는 자리: 모델 몸(허벅지 · 허리 · 등)에 붙은 자리로
       const spot = this.holstered ? this.skin.holster(this.shownMelee) : null;
@@ -880,7 +923,7 @@ export class PlayerModel {
     // 왼손은 재장전 · 근접 공격 중에는 총을 놓는다 (권총은 오른손을 감쌈)
     P.gripW[0] = Math.max(0, 1 - this.reloadBlend * 1.4);
     P.gripW[1] = this.deathT >= 0 ? 0 : 1;
-    P.pistol = this.shownGun === 'p9';
+    P.pistol = !!GUNS[this.shownGun].pistol;
     // 근접 무기: 왼손이 손잡이를 감아쥔다 (무기 길이 방향, 월드)
     P.meleeW = this.holstered ? 0 : this.meleeBlend;
     if (P.meleeW > 0) P.meleeDir.copy(this.kMeleeDir).applyQuaternion(this.upper.getWorldQuaternion(this.gq2)).normalize();
@@ -905,7 +948,7 @@ export class PlayerModel {
       this.gun.updateMatrixWorld(true);
       // 견착: 조준 중에는 개머리판을 오른쪽 어깨에 붙인다 (동작 원본은 총을 몸 앞으로 멀리 내밀어 팔이 뻗고,
       // 옆걸음 중에는 머리 위까지 들림). 권총 · 재장전 · 근접 중에는 하지 않음
-      const sk = this.shownGun === 'p9' ? 0 : Math.min(1, this.aimBlend) * (1 - this.reloadBlend) * (1 - P.meleeW) * w;
+      const sk = GUNS[this.shownGun].pistol ? 0 : Math.min(1, this.aimBlend) * (1 - this.reloadBlend) * (1 - P.meleeW) * w;
       if (sk > 0.01) {
         const stock = this.gun.localToWorld(this.stockLocal(gm, this.v4));
         const fwd = this.v1.set(0, 0, 1).applyQuaternion(this.gun.getWorldQuaternion(this.gq2)).setY(0).normalize();
@@ -930,7 +973,7 @@ export class PlayerModel {
       // 긴 총(소총 · 기관단총 · 샷건 · 기관총): 팔꿈치 방향을 "어깨 → 손 선의 아래, 살짝 바깥"으로.
       // 동작 두 개를 섞거나 옆걸음 · 견착 중에는 동작 속 팔꿈치가 어깨보다 높이 들려 닭날개처럼 보였다
       // (옆걸음 사격 때 왼팔꿈치가 머리 위까지). 받침 팔은 총 아래로, 방아쇠 팔은 조금 바깥으로 벌린다
-      const ew = gm && this.shownGun !== 'p9' ? ELBOW_DOWN.weight * w * (1 - P.meleeW) : 0;
+      const ew = gm && !GUNS[this.shownGun].pistol ? ELBOW_DOWN.weight * w * (1 - P.meleeW) : 0;
       if (ew > 0.01) {
         const fwd = this.v1.set(0, 0, 1).applyQuaternion(this.root.getWorldQuaternion(this.gq2)).setY(0).normalize();
         const left = this.v2.crossVectors(this.up, fwd);

@@ -4,6 +4,7 @@ import { Damageable, HitInfo, HitShape } from '../combat/Damageable';
 import { wrapAngle } from '../core/random';
 import { CollisionWorld, PushResult, RayHit } from '../world/Collision';
 import { NavGrid } from '../world/NavGrid';
+import { GUNS } from '../weapons/WeaponData';
 
 export enum ZombieState {
   Spawn = 'spawn',
@@ -159,7 +160,8 @@ export class Zombie implements Damageable {
   /** 피격 반동 (애니메이션용, 맞은 방향 로컬) */
   hitKick = 0;
   /** 마지막으로 맞은 방향 · 세기 (쓰러지는 방향 연출) */
-  readonly lastHit = { x: 0, z: 0, force: 0 };
+  /** 마지막 피격: 방향 · 넉백 · 총알 피해(0.1초 안에 맞은 산탄은 합침) → 사망 래그돌이 밀려 나가는 세기 */
+  readonly lastHit = { x: 0, z: 0, force: 0, gun: 0, at: -10 };
   /** 외형 변화용 시드 */
   variant = 0;
   /** 사망 후 경과 시간 */
@@ -257,7 +259,8 @@ export class Zombie implements Damageable {
     this.lastAttackLanded = false;
     this.flash = 0;
     this.hitKick = 0;
-    this.lastHit.x = this.lastHit.z = this.lastHit.force = 0;
+    this.lastHit.x = this.lastHit.z = this.lastHit.force = this.lastHit.gun = 0;
+    this.lastHit.at = -10;
     this.variant = Math.random();
     this.deadTime = 0;
     this.sinking = false;
@@ -357,6 +360,10 @@ export class Zombie implements Damageable {
     this.lastHit.x = hit.direction.x;
     this.lastHit.z = hit.direction.z;
     this.lastHit.force = k;
+    if (hit.sourceId in GUNS) {
+      this.lastHit.gun = (time - this.lastHit.at < 0.1 ? this.lastHit.gun : 0) + dmg;
+      this.lastHit.at = time;
+    } else this.lastHit.gun = 0;
     this.knockX += hit.direction.x * k;
     this.knockZ += hit.direction.z * k;
     if (this.health <= 0) {

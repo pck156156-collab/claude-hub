@@ -20,6 +20,7 @@ import { GroundHazards } from '../combat/GroundHazards';
 import { TacticalSystem } from '../combat/TacticalSystem';
 import { TacticalHUD } from '../ui/TacticalHUD';
 import { AchievementUI } from '../ui/AchievementUI';
+import { ArmoryUI } from '../ui/ArmoryUI';
 import { normalizeLoadout, TACTICAL, TACTICAL_DROP, type TacticalId } from '../meta/Tactical';
 import { ACHIEVEMENT_BY_ID, type BossKillRecord } from '../meta/Achievements';
 import { BossDirector } from '../enemies/BossDirector';
@@ -163,6 +164,7 @@ export class Game {
   };
   private readonly tacHud: TacticalHUD;
   readonly achievementUI: AchievementUI;
+  readonly armoryUI: ArmoryUI;
   /** 보스 전투 기록: 등장 시각 · 등장 때 누적 피해 (업적 판정) */
   private readonly bossFight = new Map<number, { t0: number; dmg0: number; p2: boolean }>();
   /** 업적 기록 저장 실패분 (정산 때 다시 시도) */
@@ -434,6 +436,7 @@ export class Game {
     this.refreshMenu();
     this.equipUI = new EquipUI(this.profile, (p) => this.setPreview(p));
     this.achievementUI = new AchievementUI(this.profile);
+    this.armoryUI = new ArmoryUI(this.profile);
     this.contractUI = new ContractUI(this.profile, () => ({ info: this.contractModeInfo(), name: L(MODES[this.settings.mode].title, MODES[this.settings.mode].name) }));
     this.contractUI.onOpen = () => this.ui.showTab('contracts');
     this.ui.onTab = (t) => this.equipUI.setTab(t);
@@ -654,6 +657,9 @@ export class Game {
     this.orbs.reset();
     this.combat.reset();
     // 무기: 기본 장비(AR-12 · P9 · 나이프) · 숙련도 · 탄약 초기화
+    // 무기고: 출격 전에 고른 총 2정 · 근접 1개 + 영구 강화 단계
+    const pd = this.profile.data;
+    this.weapons.setLoadout(pd.gunLoadout, pd.meleeLoadout, pd.weaponLevels);
     this.weapons.reset();
     this.melee.reset();
     this.player.revive(this.world.spawnPoint);
@@ -1205,7 +1211,7 @@ export class Game {
         const heavy = r.spec.knockback >= 4;
         this.effects.meleeHit(r.spec.point, r.spec.direction, heavy);
         this.audio.meleeHit(r.spec.sourceId, r.crit);
-        if (heavy) this.gameCamera.shake(r.spec.sourceId === 'axe' ? 0.09 : 0.07);
+        if (heavy) this.gameCamera.shake(r.spec.sourceId === 'axe' || r.spec.sourceId === 'sledge' ? 0.09 : 0.07);
       } else {
         this.effects.impactFlesh(r.spec.point, r.spec.direction, GUNS[r.spec.sourceId as GunId]?.fx.impactScale ?? 1);
       }
@@ -1605,6 +1611,9 @@ export class Game {
    * - 같은 판 id 는 Profile 이 한 번만 지급 (다른 탭에서 이미 정산했어도 지급 안 함)
    * runId 는 스냅숏을 뜬 뒤 비운다 → 같은 판을 두 번 떠서 넣는 일이 없다 (판이 끝난 뒤의 값으로 다시 계산하지도 않음)
    */
+  /** 난이도 크레딧 배율 (어려움 ×1.8 · 하드코어는 어려움 고정이라 같이 적용) */
+  get creditMul(): number { return DIFFICULTIES[this.rules.difficultyId].creditMul; }
+
   private settleRun(victory: boolean, extracted = false): void {
     // 이미 스냅숏을 뜬 판(사망 · 승리 뒤 메뉴/다시 시작): 저장 실패로 남은 정산만 다시 시도
     if (!this.runId) { if (this.settlePending > 0) void this.flushSettlements(); return; }
@@ -1615,7 +1624,7 @@ export class Game {
     this.accrueRisk(victory || extracted);
     this.pendingSettles.push({
       id: this.runId,
-      summary: { kills: this.zombies.kills, waves, bosses: this.bossKills, time: this.waves.time },
+      summary: { kills: this.zombies.kills, waves, bosses: this.bossKills, time: this.waves.time, mul: this.creditMul },
       wave: this.waves.wave, contract: this.contractRun.completedId, fragments: this.runFragments,
       risk: this.extractionMode ? { ...this.risk.snapshot(), extracted } : null,
       event: this.eventCredits,
@@ -1626,7 +1635,7 @@ export class Game {
   }
 
   /** 정산 대기열 (저장 실패로 남은 판 · 보스 조각) */
-  private readonly pendingSettles: { id: string; summary: { kills: number; waves: number; bosses: number; time: number }; wave: number; contract: string | null; fragments: number; risk: { secured: number; atRisk: number; extracted: boolean } | null; event: number }[] = [];
+  private readonly pendingSettles: { id: string; summary: { kills: number; waves: number; bosses: number; time: number; mul?: number }; wave: number; contract: string | null; fragments: number; risk: { secured: number; atRisk: number; extracted: boolean } | null; event: number }[] = [];
   private readonly pendingBoss: { runId: string; bossId: number; n: number }[] = [];
   /** 결과 화면에 보여 줄 판 id */
   private settlingId = '';
@@ -1855,14 +1864,14 @@ export class Game {
   /** 위험 보너스 장부에 지금까지 번 기본 크레딧 반영 (늘어난 만큼만, 지금 웨이브 배율) */
   private accrueRisk(waveDone: boolean): void {
     if (!this.runId || !this.extractionMode) return;
-    const base = computeReward({ kills: this.zombies.kills, waves: this.wavesDone(waveDone), bosses: this.bossKills, time: this.waves.time }).total;
+    const base = computeReward({ kills: this.zombies.kills, waves: this.wavesDone(waveDone), bosses: this.bossKills, time: this.waves.time, mul: this.creditMul }).total;
     this.risk.accrue(base, this.waves.wave);
   }
 
   /** 탈출 선택 화면 (게임 로직은 levelup 상태라 멈춰 있음: 좀비 · 피해 · 투사체 · 웨이브 시간 · 이벤트 모두 정지) */
   private showExtract(): void {
     this.levelUp.hide();
-    const base = computeReward({ kills: this.zombies.kills, waves: this.wavesDone(true), bosses: this.bossKills, time: this.waves.time }).total;
+    const base = computeReward({ kills: this.zombies.kills, waves: this.wavesDone(true), bosses: this.bossKills, time: this.waves.time, mul: this.creditMul }).total;
     this.updateContract();
     const contract = this.contractRun.done && this.contractRun.def ? this.contractRun.def.reward : 0;
     const risk = riskPayout(this.risk.snapshot(), true).paid;

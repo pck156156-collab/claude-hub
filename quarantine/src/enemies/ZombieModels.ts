@@ -541,11 +541,18 @@ export class ZombieModels {
       const dl = Math.hypot(dx, dz);
       if (dl < 1e-3) { dx = -fx; dz = -fz; } else { dx /= dl; dz /= dl; }
       const speed = 2 + Math.min(z.lastHit.force, 10) * 0.32;
+      // 총으로 처치: 마지막 탄(산탄은 합침) 피해만큼 윗몸이 맞은 방향으로 더 밀림 — 소총 ≈ +1.7, 샷건 · 저격 최대 +2.6 m/s.
+      // 무거운 적(넉백 저항 · 보스)은 덜 밀림
+      const resist = Math.min(1, Math.max(0, z.stats.knockbackResistance ?? 0));
+      const shove = z.lastHit.gun > 0 ? Math.min(2.6, 0.6 + z.lastHit.gun * 0.042) * (1 - resist * 0.75) * (z.stats.boss ? 0.3 : 1) : 0;
       const seed = z.variant * 78.233;
       rag.start((j, out) => {
         const w = j === J.Top ? 1.2 : j <= J.RHa ? (j === J.Hips ? 0.5 : 1) : j === J.LHip || j === J.RHip ? 0.4 : j === J.LKn || j === J.RKn ? 0.15 : 0;
         const rnd = (k: number) => ((Math.sin(j * 12.9898 + k * 4.1 + seed) * 43758.5453) % 1);
         out.set(dx * speed * w + rnd(1) * 0.6 * w, (j <= J.RHa && j !== J.Hips ? 0.7 : 0.2) * w, dz * speed * w + rnd(2) * 0.6 * w);
+        // 총알 무게감: 가슴 · 머리 쪽이 가장 세게, 엉덩이는 절반, 다리는 끌려감 + 살짝 들림
+        const sw = j === J.Top || j === J.Neck || j === J.Chest ? 1 : j <= J.RHa ? (j === J.Hips ? 0.55 : 0.8) : j === J.LHip || j === J.RHip ? 0.45 : 0.1;
+        out.x += dx * shove * sw; out.z += dz * shove * sw; out.y += shove * 0.18 * sw;
         // 달리던 힘: 앞으로 쏠림
         const run = Math.min(z.moveSpeed, 5) * 0.3 * (w > 0 ? 1 : 0);
         return out.set(out.x + fx * run, out.y, out.z + fz * run);

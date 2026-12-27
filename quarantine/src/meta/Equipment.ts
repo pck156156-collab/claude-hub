@@ -261,6 +261,8 @@ export interface RunSummary {
   bosses: number;
   /** 생존 시간 (초) */
   time: number;
+  /** 난이도 크레딧 배율 (어려움 1.8, 없으면 1) */
+  mul?: number;
 }
 export interface RunReward {
   kills: number;
@@ -273,9 +275,10 @@ export interface RunReward {
 /** 항목별 크레딧 (정수). 생존 시간은 초 단위 비례 (1분 = 20) 후 내림 */
 export function computeReward(s: RunSummary): RunReward {
   const n = (v: number) => Math.max(0, Math.floor(Number.isFinite(v) ? v : 0));
-  const kills = n(s.kills) * REWARD.perKill;
-  const waves = n(s.waves) * REWARD.perWave;
-  const bosses = n(s.bosses) * REWARD.perBoss;
-  const time = n((Math.max(0, s.time || 0) / 60) * REWARD.perMinute);
+  const m = typeof s.mul === 'number' && Number.isFinite(s.mul) ? Math.max(0, Math.min(3, s.mul)) : 1;
+  const kills = n(n(s.kills) * REWARD.perKill * m);
+  const waves = n(n(s.waves) * REWARD.perWave * m);
+  const bosses = n(n(s.bosses) * REWARD.perBoss * m);
+  const time = n((Math.max(0, s.time || 0) / 60) * REWARD.perMinute * m);
   return { kills, waves, bosses, time, total: kills + waves + bosses + time };
 }

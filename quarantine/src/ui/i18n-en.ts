@@ -51,6 +51,12 @@ addEnglish({
   '균형 잡힌 넓은 베기': 'Balanced wide slashes',
   '넓은 휘두르기 · 최대 4마리 · 강한 넉백': 'Wide swings · up to 4 targets · heavy knockback',
   '느리지만 강력한 내려치기': 'Slow but devastating chops',
+  'Magnum 리볼버': 'Magnum Revolver', '한 발 95 · 1마리 관통 · 느리지만 강한 권총': '95 per shot · pierces 1 · slow but powerful handgun',
+  'Hawk 지정사수 소총': 'Hawk Marksman Rifle', '한 발 120 · 2마리 관통 · 먼 거리 정밀 사격': '120 per shot · pierces 2 · precise long-range fire',
+  'Havoc 자동 샷건': 'Havoc Auto Shotgun', '산탄 6발 연사 · 1마리 관통 · 근거리 제압': '6-pellet auto fire · pierces 1 · close-range suppression',
+  원거리: 'Long range',
+  '빠르고 넓은 베기 · 최대 3마리': 'Fast wide slashes · up to 3 targets',
+  '아주 느린 강타 · 최대 4마리 · 날려 보냄': 'Very slow smashes · up to 4 targets · sends them flying',
   // 맵
   '폐허 도시': 'Ruined City', '넓은 도로와 교차로, 폐차와 무너진 건물. 모든 무기를 고르게 쓸 수 있는 기본 지역.': 'Wide roads and intersections, wrecked cars and collapsed buildings. A balanced area where every weapon works.',
   '넓은 개방 공간': 'Wide open spaces', '도로를 따라 긴 사선': 'Long sightlines down the roads', '폐차 · 바리케이드 엄폐': 'Cover: wrecks · barricades', '환경: 전기 스파크': 'Hazard: electric sparks', '전기 스파크': 'Electric sparks',
@@ -77,7 +83,7 @@ addEnglish({
   쉬움: 'Easy', 보통: 'Normal', 어려움: 'Hard',
   '좀비 피해 -35% · 생성량 감소 · 특수 좀비 적음': 'Zombie damage -35% · fewer spawns · fewer specials',
   '기본 밸런스': 'Standard balance',
-  '좀비 피해 +30% · 특수 좀비 증가 · 생성 간격 -12%': 'Zombie damage +30% · more specials · spawns 12% faster',
+  '좀비 피해 +30% · 특수 좀비 증가 · 생성 간격 -12% · 크레딧 ×1.8': 'Zombie damage +30% · more specials · spawns 12% faster · credits ×1.8',
   높음: 'High', 낮음: 'Low',
   자동: 'Auto', 터치: 'Touch', '키보드·마우스': 'Keyboard & mouse',
 });

@@ -12,7 +12,7 @@ const { mergeVertices } = await import(pathToFileURL(root + '/node_modules/three
 const { GLTFExporter } = await import(pathToFileURL(root + '/node_modules/three/examples/jsm/exporters/GLTFExporter.js').href);
 
 /** 게임 총 ID → [원본 이름, 전체 길이 m] */
-const GUNS = { ar12: ['AssaultRifle2_1', 0.86], p9: ['Pistol_1', 0.21], viper: ['SubmachineGun_2', 0.52], bulldog: ['Shotgun_3', 1.0], titan: ['Bullpup_3', 0.92] };
+const GUNS = { ar12: ['AssaultRifle2_1', 0.86], p9: ['Pistol_1', 0.21], viper: ['SubmachineGun_2', 0.52], bulldog: ['Shotgun_3', 1.0], titan: ['Bullpup_3', 0.92], hawk: ['SniperRifle_4', 1.12], havoc: ['Shotgun_ShortStock', 0.82], magnum: ['Revolver_2', 0.3] };
 
 const scene = new T.Scene();
 const info = {};

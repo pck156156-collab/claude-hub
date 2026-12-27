@@ -1199,7 +1199,7 @@ export class PlayerSkin {
     topW.z = surf(topW, 0.12, 0.12);
     const low = lowW.applyMatrix4(inv), top = topW.applyMatrix4(inv);
     this.backSpot = { low, top, back, lowD: low.dot(back), topD: top.dot(back) };
-    for (const id of ['bat', 'axe']) {
+    for (const id of ['bat', 'axe', 'katana', 'sledge']) {
       const o = new THREE.Object3D();
       o.name = `holster-${id}`;
       this.torso.add(o);
@@ -1239,7 +1239,7 @@ export class PlayerSkin {
     const a = S.low.clone().addScaledVector(S.back, clear);
     const b = S.top.clone().addScaledVector(S.back, d - S.topD + clear);
     const dir = b.sub(a).normalize();
-    for (const id of ['bat', 'axe']) {
+    for (const id of ['bat', 'axe', 'katana', 'sledge']) {
       const o = this.holsters.get(id);
       if (!o) continue;
       o.position.copy(a);

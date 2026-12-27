@@ -345,11 +345,13 @@ export interface DifficultyDef {
   specialWeight: number;
   /** 엘리트 확률 배율 */
   eliteChance: number;
+  /** 판 기본 크레딧 배율 (처치 · 웨이브 · 보스 · 시간) */
+  creditMul: number;
 }
 export const DIFFICULTIES: Record<DifficultyId, DifficultyDef> = {
-  easy: { label: '쉬움', desc: '좀비 피해 -35% · 생성량 감소 · 특수 좀비 적음', enemyDamage: 0.65, spawnInterval: 1.25, maxAlive: 0.8, specialWeight: 0.7, eliteChance: 0.6 },
-  normal: { label: '보통', desc: '기본 밸런스', enemyDamage: 1, spawnInterval: 1, maxAlive: 1, specialWeight: 1, eliteChance: 1 },
-  hard: { label: '어려움', desc: '좀비 피해 +30% · 특수 좀비 증가 · 생성 간격 -12%', enemyDamage: 1.3, spawnInterval: 0.88, maxAlive: 1.1, specialWeight: 1.4, eliteChance: 1.4 },
+  easy: { label: '쉬움', desc: '좀비 피해 -35% · 생성량 감소 · 특수 좀비 적음', enemyDamage: 0.65, spawnInterval: 1.25, maxAlive: 0.8, specialWeight: 0.7, eliteChance: 0.6, creditMul: 1 },
+  normal: { label: '보통', desc: '기본 밸런스', enemyDamage: 1, spawnInterval: 1, maxAlive: 1, specialWeight: 1, eliteChance: 1, creditMul: 1 },
+  hard: { label: '어려움', desc: '좀비 피해 +30% · 특수 좀비 증가 · 생성 간격 -12% · 크레딧 ×1.8', enemyDamage: 1.3, spawnInterval: 0.88, maxAlive: 1.1, specialWeight: 1.4, eliteChance: 1.4, creditMul: 1.8 },
 };
 
 /** 경험치 · 레벨 · 강화 */

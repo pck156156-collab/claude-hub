@@ -1,6 +1,6 @@
 import { PLAYER_CONFIG, PROGRESSION_CONFIG } from '../config/GameConfig';
 import { WeaponStats, statsFromDef } from '../weapons/Weapon';
-import { GunDef, MeleeDef } from '../weapons/WeaponData';
+import { ARMORY, GunDef, MeleeDef } from '../weapons/WeaponData';
 import { UPGRADES } from './UpgradeData';
 
 /**
@@ -104,14 +104,15 @@ export function computeStats(levels: ReadonlyMap<string, number>): PlayerStats {
  * 총기 최종 능력치 = 총기 기본값 × (1 + 일반 강화 + 숙련도 보너스).
  * 순서: ① 기본값 ② 강화 · 숙련도 합산(가산) ③ 상 · 하한. 숙련도는 피해에만 적용.
  */
-export function computeGunStats(def: GunDef, m: PlayerStats, masteryBonus: number): WeaponStats {
+export function computeGunStats(def: GunDef, m: PlayerStats, masteryBonus: number, armoryLevel = 0): WeaponStats {
   const b = statsFromDef(def);
   const L = STAT_LIMITS;
   return {
     ...b,
-    damage: b.damage * (1 + m.gunDamagePct + masteryBonus),
+    // 무기고 강화(영구)는 강화 · 숙련도와 같이 더한다
+    damage: b.damage * (1 + m.gunDamagePct + masteryBonus + ARMORY.gunDamage * armoryLevel),
     fireRate: Math.min(b.fireRate * (1 + (L.fireRateMaxMultiplier - 1) * def.fireRateScaling), b.fireRate * (1 + m.fireRatePct * def.fireRateScaling)),
-    magazineSize: Math.round(b.magazineSize * (1 + m.magazinePct)),
+    magazineSize: Math.round(b.magazineSize * (1 + m.magazinePct + ARMORY.gunMagazine * armoryLevel)),
     reloadTime: Math.max(b.reloadTime * L.reloadTimeMinMultiplier, b.reloadTime * (1 - m.reloadTimePct)),
     pierce: m.pierce + (def.basePierce ?? 0),
   };
@@ -131,11 +132,11 @@ export interface MeleeStats {
 }
 
 /** 근접 최종 능력치 = 근접 기본값 × (1 + 근접 강화 + 숙련도). 총기 강화는 적용하지 않는다 */
-export function computeMeleeStats(def: MeleeDef, m: PlayerStats, masteryBonus: number): MeleeStats {
+export function computeMeleeStats(def: MeleeDef, m: PlayerStats, masteryBonus: number, armoryLevel = 0): MeleeStats {
   const L = STAT_LIMITS;
-  const speed = Math.max(L.meleeIntervalMinMultiplier, 1 - m.meleeSpeedPct);
+  const speed = Math.max(L.meleeIntervalMinMultiplier, 1 - m.meleeSpeedPct - ARMORY.meleeInterval * armoryLevel);
   return {
-    damage: def.damage * (1 + m.meleeDamagePct + masteryBonus),
+    damage: def.damage * (1 + m.meleeDamagePct + masteryBonus + ARMORY.meleeDamage * armoryLevel),
     interval: def.interval * speed,
     range: def.range * Math.min(L.meleeRangeMaxMultiplier, 1 + m.meleeRangePct),
     arcDeg: def.arcDeg,

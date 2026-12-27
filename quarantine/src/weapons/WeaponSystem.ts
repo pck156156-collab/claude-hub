@@ -26,6 +26,16 @@ export class WeaponSystem {
   mods: PlayerStats = computeStats(new Map());
   meleeStats: MeleeStats = computeMeleeStats(MELEE[LOADOUT.startMelee], this.mods, 0);
   private readonly listeners: WeaponListener[] = [];
+  /** 출격 장착 (무기고) · 무기별 영구 강화 단계 — 다음 reset() 부터 적용 */
+  startGuns: [GunId, GunId] = [...LOADOUT.startGuns];
+  startMelee: MeleeId = LOADOUT.startMelee;
+  armoryLevels: Readonly<Record<string, number>> = {};
+  setLoadout(guns: [GunId, GunId], melee: MeleeId, levels: Readonly<Record<string, number>>): void {
+    this.startGuns = [guns[0], guns[1]];
+    this.startMelee = melee;
+    this.armoryLevels = levels;
+  }
+  private lv(id: string): number { return this.armoryLevels[id] ?? 0; }
 
   /** 장착 무기가 바뀔 때 (HUD · 모델) */
   onLoadoutChanged: (() => void) | null = null;
@@ -62,7 +72,7 @@ export class WeaponSystem {
     if (!w) {
       w = new Weapon(GUNS[id], this.socket);
       for (const l of this.listeners) w.addListener(l);
-      w.applyStats(computeGunStats(GUNS[id], this.mods, this.gunMastery.bonus(id)));
+      w.applyStats(computeGunStats(GUNS[id], this.mods, this.gunMastery.bonus(id), this.lv(id)));
       w.reset();
       this.guns.set(id, w);
     }
@@ -71,13 +81,13 @@ export class WeaponSystem {
 
   /** 다시 시작: 기본 장비 · 숙련도 · 탄약 초기화 (강화 보정은 setMods 로 따로) */
   reset(): void {
-    this.slots = [...LOADOUT.startGuns];
+    this.slots = [...this.startGuns];
     this.active = 0;
-    this.meleeId = LOADOUT.startMelee;
+    this.meleeId = this.startMelee;
     this.unlockedGuns.clear();
     this.unlockedMelee.clear();
-    for (const g of LOADOUT.startGuns) this.unlockedGuns.add(g);
-    this.unlockedMelee.add(LOADOUT.startMelee);
+    for (const g of this.startGuns) this.unlockedGuns.add(g);
+    this.unlockedMelee.add(this.startMelee);
     this.gunMastery.reset();
     this.meleeMastery.reset();
     this.switchTimer = 0;
@@ -104,11 +114,11 @@ export class WeaponSystem {
   /** 기본 능력치 + 강화 + 숙련도 → 최종 능력치 (항상 기본값에서 다시 계산) */
   recompute(): void {
     for (const [id, w] of this.guns) {
-      const st = computeGunStats(GUNS[id], this.mods, this.gunMastery.bonus(id));
+      const st = computeGunStats(GUNS[id], this.mods, this.gunMastery.bonus(id), this.lv(id));
       if (this.gearReload > 0) st.reloadTime = Math.max(GUNS[id].reloadTime * STAT_LIMITS.reloadTimeMinMultiplier, st.reloadTime * (1 - this.gearReload));
       w.applyStats(st);
     }
-    this.meleeStats = computeMeleeStats(MELEE[this.meleeId], this.mods, this.meleeMastery.bonus(this.meleeId));
+    this.meleeStats = computeMeleeStats(MELEE[this.meleeId], this.mods, this.meleeMastery.bonus(this.meleeId), this.lv(this.meleeId));
   }
 
   /**
@@ -159,7 +169,7 @@ export class WeaponSystem {
     this.slots[slot] = id;
     this.unlockedGuns.add(id);
     const w = this.gun(id);
-    w.applyStats(computeGunStats(GUNS[id], this.mods, this.gunMastery.bonus(id)));
+    w.applyStats(computeGunStats(GUNS[id], this.mods, this.gunMastery.bonus(id), this.lv(id)));
     w.reset();
     if (slot === this.active) {
       this.switchFrom = old.id;

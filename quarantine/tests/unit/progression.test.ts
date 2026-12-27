@@ -99,11 +99,11 @@ describe('무기 숙련도', () => {
 });
 
 describe('보상 대기열', () => {
-  it('같은 레벨: 강화 → 총기 → 근접, 여러 레벨: 낮은 레벨부터', () => {
+  it('무기 개편: 레벨업은 강화만 (무기는 출격 전 무기고), 여러 레벨: 낮은 레벨부터', () => {
     const q = new RewardQueue();
-    q.addLevel(3); // 강화 + 총기
-    q.addLevel(2); // 강화 + 근접
-    expect(q.items.map((r) => `${r.level}${r.kind}`)).toEqual(['2upgrade', '2melee', '3upgrade', '3gun']);
+    q.addLevel(3);
+    q.addLevel(2);
+    expect(q.items.map((r) => `${r.level}${r.kind}`)).toEqual(['2upgrade', '3upgrade']);
   });
 
   it('보스 보상은 다음 순서로 끼어들지만 지금 화면에 떠 있는 보상은 그대로', () => {
@@ -120,7 +120,6 @@ describe('보상 대기열', () => {
     const q = new RewardQueue();
     q.addLevel(2);
     expect(q.complete()?.kind).toBe('upgrade');
-    expect(q.complete()?.kind).toBe('melee');
     expect(q.complete()).toBeUndefined();
     q.addLevel(3);
     q.clear();
