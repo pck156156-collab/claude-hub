@@ -1,5 +1,6 @@
 import { AUDIO_CONFIG } from '../config/GameConfig';
 import { MusicTracks, type TrackId } from './MusicTracks';
+import { SfxSamples } from './SfxSamples';
 
 /** 사용자가 바꾸는 소리 설정 (브라우저에 저장) */
 export interface AudioSettings {
@@ -17,8 +18,22 @@ export type MusicMood = 'calm' | 'combat' | 'boss' | 'gameover';
 
 const SETTINGS_KEY = 'project-dead-zone.audio';
 
+/** 총기 → 녹음 총성 [파일 이름, 볼륨, 재생 속도, 최대 길이 초(연사 무기는 꼬리를 줄여 소리가 뭉개지지 않게)] */
+const GUN_SAMPLES: Record<string, [string, number, number?, number?]> = {
+  p9: ['gun_p9', 0.5],
+  magnum: ['gun_magnum', 0.9],
+  ar12: ['gun_ar12', 0.42, 1, 0.45],
+  viper: ['gun_viper', 0.5, 1, 0.32],
+  bulldog: ['gun_bulldog', 0.85],
+  havoc: ['gun_havoc', 0.68, 1, 0.6],
+  hawk: ['gun_hawk', 0.9],
+  titan: ['gun_titan', 0.8, 0.95, 0.4],
+  drone: ['gun_viper', 0.28, 1.25, 0.25],
+  sentry: ['gun_titan', 0.38, 1.1, 0.3],
+};
+
 /**
- * 게임 전체 소리 관리 (Web Audio 로 즉석 합성, 외부 음원 파일 없음).
+ * 게임 전체 소리 관리 (Web Audio 합성 + 녹음형 효과음 src/assets/sfx · 음악 파일 src/assets/audio, 파일이 없으면 합성음).
  *
  * 구조: 각 소리 → 효과음 버스 / 배경음 버스 → 전체 볼륨 → 출력
  * - 브라우저 정책: AudioContext 는 사용자 입력(시작 버튼) 안에서 unlock() 할 때 처음 만든다. 그 전에는 아무 소리도 내지 않는다.
@@ -51,6 +66,8 @@ export class AudioManager {
   private procBus: GainNode | null = null;
   /** 음악 파일 (src/assets/audio) */
   tracks: MusicTracks | null = null;
+  /** 녹음형 효과음 (src/assets/sfx). 주소 뒤 ?sfx=synth 면 쓰지 않고 예전 합성음만 */
+  samples: SfxSamples | null = null;
   /** 메뉴 화면인지 (메뉴 곡) */
   private scene: 'menu' | 'game' = 'menu';
   private musicStarted = false;
@@ -121,6 +138,7 @@ export class AudioManager {
       this.tracks = new MusicTracks(this.ctx, this.musicBus);
       this.tracks.prime();
       this.refreshTrack();
+      if (!/[?&]sfx=synth\b/.test(location.search)) this.samples = new SfxSamples(this.ctx);
     } catch (err) {
       // 오디오 장치를 쓸 수 없어도 게임은 소리 없이 계속한다
       console.warn('오디오를 사용할 수 없습니다:', err);
@@ -192,6 +210,8 @@ export class AudioManager {
     const c = this.gate(`gun:${id}`, recipe.len + 0.05, recipe.minGap, recipe.maxSame, true);
     if (!c) return;
     const t = c.currentTime;
+    const smp = GUN_SAMPLES[id];
+    if (smp && this.smp(smp[0], smp[1], (smp[2] ?? 1) * (0.96 + Math.random() * 0.08), smp[3] ?? 0)) return;
     const r = recipe;
     this.noiseBurst(t, r.len, r.crackFreq, r.crack, 'lowpass', 0.6);
     this.noiseBurst(t, 0.035, r.snapFreq, r.snap, 'highpass', 0.3);
@@ -211,6 +231,12 @@ export class AudioManager {
     const c = this.gate('reload', duration, 0.2, 1);
     if (!c) return;
     const t = c.currentTime;
+    // 녹음 소리: 삽입음(0.93초)이 장전 시간의 68% 에 오도록 늦추거나(긴 장전) 빠르게(짧은 장전)
+    const at = duration * 0.68;
+    if (this.samples && this.samples.duration('reload') > 0) {
+      const rate = at < 0.93 ? Math.min(1.5, 0.93 / Math.max(0.1, at)) : 1;
+      if (this.smp('reload', 0.3, rate, 0, t + Math.max(0, at - 0.93))) return;
+    }
     this.noiseBurst(t + 0.05, 0.04, 1800, 0.4, 'bandpass', 2); // 탄창 분리
     this.noiseBurst(t + duration * 0.68, 0.05, 1500, 0.55, 'bandpass', 2); // 삽입
     this.noiseBurst(t + duration * 0.86, 0.04, 2600, 0.5, 'bandpass', 3); // 장전 손잡이
@@ -244,7 +270,8 @@ export class AudioManager {
     const c = this.gate('meleeHit', 0.3, 0.04, 3, true);
     if (!c) return;
     const t = c.currentTime;
-    this.noiseBurst(t, w.hitLen, w.hitFreq, w.hitVol, 'lowpass', 1.2);
+    // 녹음 타격음 (무거운 무기는 낮게), 없으면 합성
+    if (!this.smp('melee_hit', 0.38 + w.hitVol * 0.3, (w.thump > 0 ? 0.82 : 1.12) * (0.95 + Math.random() * 0.1))) this.noiseBurst(t, w.hitLen, w.hitFreq, w.hitVol, 'lowpass', 1.2);
     if (w.thump > 0) this.tone(t, 'sine', w.thump, w.thump * 0.4, w.hitVol * 0.8, w.hitLen * 1.4);
     if (w.slice > 0) this.noiseBurst(t, 0.05, 4200, w.slice, 'highpass', 0.7);
     if (crit) this.tone(t + 0.01, 'square', 1500, 1100, 0.06, 0.09);
@@ -316,6 +343,7 @@ export class AudioManager {
   zombieGroan(pitch = 1, near = 1): void {
     const c = this.gate('groan', 1.2, 1.6, 2);
     if (!c) return;
+    if (this.smp('groan', 0.05 + 0.17 * near, pitch * (0.85 + Math.random() * 0.3))) return;
     const t = c.currentTime;
     const f = (85 + Math.random() * 40) * pitch;
     const len = 0.7 + Math.random() * 0.5;
@@ -349,6 +377,7 @@ export class AudioManager {
   runnerScreech(): void {
     const c = this.gate('screech', 0.45, 0.5, 1);
     if (!c) return;
+    if (this.smp('screech', 0.16, 0.9 + Math.random() * 0.2, 0.8)) return;
     const t = c.currentTime;
     this.tone(t, 'sawtooth', 520, 900, 0.07, 0.35, 1400);
     this.noiseBurst(t, 0.35, 2200, 0.12, 'bandpass', 3);
@@ -420,6 +449,7 @@ export class AudioManager {
   explosion(): void {
     const c = this.gate('explosion', 0.8, 0.05, 3, true);
     if (!c) return;
+    if (this.smp('explosion', 1.6, 0.92 + Math.random() * 0.16)) return;
     const t = c.currentTime;
     this.noiseBurst(t, 0.7, 700, 1.2, 'lowpass', 0.7);
     this.noiseBurst(t, 0.15, 3000, 0.4, 'bandpass', 0.8);
@@ -439,6 +469,7 @@ export class AudioManager {
   roar(big = false): void {
     const c = this.gate(big ? 'roarBig' : 'roar', big ? 1.3 : 0.6, 0.3, 1, true);
     if (!c) return;
+    if (big ? this.smp('boss_roar', 0.5) : this.smp('boss_roar', 0.3, 1.15 + Math.random() * 0.1, 0.9)) return;
     const t = c.currentTime;
     const len = big ? 1.3 : 0.6;
     this.tone(t, 'sawtooth', big ? 120 : 150, big ? 55 : 80, big ? 0.35 : 0.2, len, 900);
@@ -468,6 +499,7 @@ export class AudioManager {
   bossDeath(): void {
     const c = this.gate('bossDeath', 2.4, 1, 1, true);
     if (!c) return;
+    if (this.smp('boss_death', 1.0)) return;
     const t = c.currentTime;
     this.tone(t, 'sawtooth', 160, 40, 0.3, 2.0, 800);
     this.tone(t, 'square', 80, 25, 0.1, 2.0, 500);
@@ -690,6 +722,11 @@ export class AudioManager {
     src.buffer = this.noise;
     src.playbackRate.value = 0.8 + Math.random() * 0.4;
     return src;
+  }
+
+  /** 녹음 효과음 재생 (효과음 버스로). 없으면 false → 합성음 */
+  private smp(name: string, gain: number, rate = 1, maxLen = 0, when = 0): boolean {
+    return !!this.samples && !!this.sfxBus && this.samples.play(name, this.sfxBus, gain, rate, when, maxLen);
   }
 
   private noiseBurst(t: number, dur: number, freq: number, vol: number, type: BiquadFilterType, q: number, out?: AudioNode): void {

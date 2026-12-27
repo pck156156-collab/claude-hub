@@ -3,6 +3,7 @@
 // 사용: node scripts/convert-boss4-anims.mjs <프로젝트 루트> <FBX 폴더> <boss.glb> <출력 GLB>
 //   FBX 파일 이름 = 아래 CLIPS 의 파일 이름 (예: boss_slam.fbx). 같은 폴더의 hits.json 에 타격 시각(초)을 적으면 함께 저장
 //   예: { "boss_slam": 1.2, "reaper_slash1": 0.45 }  (없으면 동작 길이의 55% 를 타격 시각으로)
+//   구간 자르기: { "boss_slam": { "start": 0.9, "end": 2.6, "hit": 1.78, "flatY": false } } (hit 은 원본 기준 초, flatY = 엉덩이 높이 변화 없앰)
 // 원본 FBX 는 저장소에 넣지 않는다 (Mixamo 약관: 원본 재배포 금지). 옮긴 동작 데이터만 쓴다
 const [root, dir, bossGlb, out] = process.argv.slice(2);
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -25,7 +26,9 @@ const ALL = {
   ReaperLeapPrep: 'reaper_leap_prep', ReaperLeap: 'reaper_leap', ReaperLand: 'reaper_land',
   PlagueSpit: 'plague_spit', PlaguePool: 'plague_pool',
 };
-const CLIPS = Object.fromEntries(Object.entries(ALL).filter(([, f]) => existsSync(`${dir}/${f}.fbx`)).map(([n, f]) => [n, [f, false]]));
+// FBX(Mixamo) 또는 GLB(Higgsfield 리깅 + 동작 라이브러리, 'mixamorig:' 뼈 이름) 둘 다 받음
+const srcFile = (f) => (existsSync(`${dir}/${f}.fbx`) ? `${dir}/${f}.fbx` : existsSync(`${dir}/${f}.glb`) ? `${dir}/${f}.glb` : null);
+const CLIPS = Object.fromEntries(Object.entries(ALL).filter(([, f]) => srcFile(f)).map(([n, f]) => [n, [f, false]]));
 if (!Object.keys(CLIPS).length) throw new Error('변환할 FBX 가 없음. 파일 이름: ' + Object.values(ALL).join(', '));
 const hitsIn = existsSync(`${dir}/hits.json`) ? JSON.parse(readFileSync(`${dir}/hits.json`, 'utf8')) : {};
 const hits = {};
@@ -46,9 +49,14 @@ const bossH = box.max.y - box.min.y;
 const clips = [];
 const report = {};
 for (const [name, [file, loop]] of Object.entries(CLIPS)) {
-  const src = new FBXLoader().parse(buf(`${dir}/${file}.fbx`), '');
-  const clip = src.animations[0];
-  const sb = (n) => src.getObjectByName('mixamorig' + n);
+  const path = srcFile(file);
+  let src, clip;
+  if (path.endsWith('.glb')) { const g = await new GLTFLoader().parseAsync(buf(path), ''); src = g.scene; clip = g.animations[0]; }
+  else { src = new FBXLoader().parse(buf(path), ''); clip = src.animations[0]; }
+  if (!clip) throw new Error('동작 없음 ' + path);
+  // Meshy 뼈 이름 (척추 순서가 Mixamo 와 반대: Spine02 → Spine01 → Spine)
+  const MESHY = { Spine: 'Spine02', Spine1: 'Spine01', Spine2: 'Spine', Neck: 'neck' };
+  const sb = (n) => src.getObjectByName('mixamorig' + n) ?? src.getObjectByName(MESHY[n] ?? n);
   src.updateMatrixWorld(true);
   const restSrc = new Map();
   for (const m of BONES) { const o = sb(m); restSrc.set(m, { q: o.getWorldQuaternion(new T.Quaternion()), p: o.getWorldPosition(new T.Vector3()) }); }
@@ -57,7 +65,8 @@ for (const [name, [file, loop]] of Object.entries(CLIPS)) {
   for (const m of BONES) off.set(m, new T.Quaternion().setFromUnitVectors(yAxis(rest.get(m).q), yAxis(restSrc.get(m).q)));
   const mixer = new T.AnimationMixer(src);
   const act = mixer.clipAction(clip); act.setLoop(T.LoopOnce, 1); act.clampWhenFinished = true; act.play();
-  const t0 = 0, t1 = clip.duration - 1e-4;
+  const opt = typeof hitsIn[file] === 'object' ? hitsIn[file] : {};
+  const t0 = opt.start ?? 0, t1 = Math.min(clip.duration - 1e-4, opt.end ?? 1e9);
   const hipAt = (t) => { mixer.setTime(t); src.updateMatrixWorld(true); return sb('Hips').getWorldPosition(new T.Vector3()); };
   const pStart = hipAt(t0), pEnd = hipAt(t1);
   const n = Math.max(2, Math.round((t1 - t0) * (name === 'BossIdle' ? 12 : FPS)) + 1);
@@ -85,6 +94,7 @@ for (const [name, [file, loop]] of Object.entries(CLIPS)) {
     hp.x -= pStart.x - restSrc.get('Hips').p.x; hp.z -= pStart.z - restSrc.get('Hips').p.z;
     hp.sub(restSrc.get('Hips').p).multiplyScalar(ratio);
     hp.x = 0; hp.z = 0; // 제자리: 몸통 앞으로 내딛기는 없애고 높이 변화만
+    if (opt.flatY) hp.y = 0;
     const w = rest.get('Hips').p.clone().add(hp);
     tb('Hips').parent.worldToLocal(w);
     hipP.set([w.x, w.y, w.z], i * 3);
@@ -92,7 +102,7 @@ for (const [name, [file, loop]] of Object.entries(CLIPS)) {
   const tracks = [new T.VectorKeyframeTrack('Hips.position', times, hipP)];
   for (const m of BONES) tracks.push(new T.QuaternionKeyframeTrack(`${m}.quaternion`, times, qv.get(m)));
   clips.push(new T.AnimationClip(name, times[n - 1], tracks));
-  hits[name] = typeof hitsIn[file] === 'number' ? hitsIn[file] : +(times[n - 1] * 0.55).toFixed(2);
+  hits[name] = typeof hitsIn[file] === 'number' ? hitsIn[file] : typeof opt.hit === 'number' ? +(opt.hit - t0).toFixed(2) : +(times[n - 1] * 0.55).toFixed(2);
   const dist = Math.hypot(pEnd.x - pStart.x, pEnd.z - pStart.z) * ratio;
   report[name] = { sec: +(t1 - t0).toFixed(2), speed: +(dist / clip.duration).toFixed(2), perHeight: +(dist / clip.duration / bossH).toFixed(3) };
 }

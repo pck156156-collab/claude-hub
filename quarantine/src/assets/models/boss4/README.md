@@ -11,3 +11,5 @@
 - 모델을 넣으면 그 유형은 색 · 체형 임시 변경을 끄고, 기존 보스 동작 + anims.glb 동작을 그 뼈대로 옮겨 씁니다.
 - 동작 FBX 파일 이름과 타격 시각(hits.json)은 `scripts/convert-boss4-anims.mjs` 머리말 참고.
 - Mixamo 원본 FBX 는 저장소에 넣지 않습니다 (변환 결과 GLB 만).
+
+현재 들어 있는 파일: `reaper.glb` · `plague.glb` · `anims.glb` (Higgsfield 생성, 만든 방법은 `BOSS_ASSETS.md` 의 'Higgsfield 적용'). GLB 동작은 같은 변환 스크립트에 `<이름>.glb` 로 넣으면 됩니다.

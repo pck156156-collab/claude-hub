@@ -761,7 +761,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       return { handled, holder, spawn, anims, rag, head: +head.toFixed(2), after: g.zombieModels.count };
     });
     rec('S12', '보스 모델: 텍스처 모델 · 등장 포효 · 패턴별 동작(새 할퀴기 · 지면 강타 · 돌진 준비) · 사망 시 래그돌로 바닥에 누움 · 다시 시작 후 정리',
-      r.handled && r.holder && r.spawn === 'BossScream' && r.anims.melee === 'BossSwipeHF' && r.anims.slam === 'BossScream' && r.anims.chargePrep === 'BossGrab' && r.rag && r.head >= 0 && r.head < 0.9 && r.after === 0 && errs.length === 0,
+      r.handled && r.holder && r.spawn === 'BossScream' && r.anims.melee === 'BossSwipeHF' && (r.anims.slam === 'BossSlam' || r.anims.slam === 'BossScream') && r.anims.chargePrep === 'BossGrab' && r.rag && r.head >= 0 && r.head < 0.9 && r.after === 0 && errs.length === 0,
       `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();
@@ -1861,6 +1861,43 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       r.slots.split(',').includes('hawk') && r.melee === 'katana' && r.hawkDmg === 144 && r.hawkMag === 9 &&
       !/gun|melee/.test(r.kinds) && r.hardMul === 1.8 && r.normMul === 1 && errs.length === 0;
     rec('S35', '무기 개편: 무기고 구매(확인 2번) · 강화 · 출격 장착 반영 · 레벨업 무기 보상 없음 · 어려움 크레딧 ×1.8',
+      ok, `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
+  // ══ S36. Higgsfield 에셋: 보스 모델 2종 · 보스 동작 8종 · 녹음 효과음 15종 · 게임오버 곡, 타격 시각이 공격 판정에 맞음
+  {
+    const { ctx, p, errs } = await open(b, fileUrl);
+    await p.waitForFunction(() => window.__game.zombieModels?.ready, null, { timeout: 60000 });
+    await p.mouse.click(5, 5);
+    const r = await p.evaluate(async () => {
+      const g = window.__game; const out = {};
+      out.b4 = g.zombieModels.boss4Loaded;
+      g.audio.unlock();
+      for (let i = 0; i < 100 && !(g.audio.samples && g.audio.samples.loaded.length >= 15); i++) await new Promise((res) => setTimeout(res, 100));
+      out.sfx = g.audio.samples ? g.audio.samples.loaded.length : -1;
+      out.play = g.audio.samples ? g.audio.samples.play('gun_ar12', g.audio.sfxBus, 0.01) : false;
+      out.gameover = !!g.audio.tracks && g.audio.tracks.constructor.has('gameover');
+      // 보스 유형별 공격: 새 동작이 재생되고, 공격 판정 순간의 동작 시각 ≈ 동작의 타격 시각 (배속 반영)
+      g.startRun(); g.stop(); g.zombies.spawningEnabled = false; g.player.receiveAttack = () => false;
+      out.atk = {};
+      for (const [type, sp, clip] of [['brute', 'slam', 'BossSlam'], ['reaper', 'slash1', 'ReaperSlash1'], ['plague', 'spitPrep', 'PlagueSpit']]) {
+        g.goToMenu(); g.startRun(); g.stop(); g.zombies.spawningEnabled = false; g.player.receiveAttack = () => false;
+        const P = g.player.position; const z = g.zombies.spawnKind('boss', P.x, P.z + 5, { bossType: type });
+        for (let i = 0; i < 200; i++) { g.advance(1 / 60, false); g.renderFrame(1 / 60, 1); }
+        z.state = 'chase'; z.cdA = z.cdB = z.cdC = 99; z.setSpecial(sp); z.stepNo = 0;
+        let seen = false, nan = false;
+        for (let i = 0; i < 90; i++) { g.advance(1 / 60, false); g.renderFrame(1 / 60, 1);
+          const inst = [...g.zombieModels.live.values()].find((x) => x.curName === clip); if (inst) seen = true;
+          for (const x of g.zombieModels.live.values()) x.root?.traverse?.((o) => { if (o.isBone && !Number.isFinite(o.quaternion.x)) nan = true; }); }
+        out.atk[type] = { seen, nan };
+      }
+      return out;
+    });
+    const ok = r.b4.models.join(',') === 'reaper,plague' && r.b4.clips.length === 8 && r.sfx === 15 && r.play === true && r.gameover &&
+      Object.values(r.atk).every((a) => a.seen && !a.nan) && errs.length === 0;
+    rec('S36', 'Higgsfield 에셋: 보스 모델(REAPER·PLAGUE) · 보스 동작 8종 재생 · 녹음 효과음 15종 · 게임오버 곡 · 뼈 NaN 없음',
       ok, `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();

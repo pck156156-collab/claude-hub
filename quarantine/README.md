@@ -344,6 +344,7 @@ npm run android:apk
 | 사용자 제공 "Casual LowPoly Male (rig, T-pose)" | 주인공 3D 모델 (`src/assets/models/hero.glb`, `scripts/hero-rig/casual.py` 로 변환) | 사용자 제공 (압축 파일에 라이선스 정보 없음, 상업 이용 가능 여부 확인 필요) |
 | [Quaternius](https://quaternius.com/) "Ultimate Gun Pack" | 주인공 총 8종 3D 모델 (`src/assets/models/guns.glb`, 원본 OBJ 를 `scripts/convert-guns.mjs` 로 변환) | CC0 1.0 (퍼블릭 도메인) |
 | 사용자 제공 배경음악 3곡 (AI 생성) | 메인 메뉴 · 전투 · 보스전 음악 (`src/assets/audio/menu · battle · boss.m4a`, 원본을 AAC 80 kbps 로 변환, `src/core/MusicTracks.ts`) | 사용자 제공 (생성 서비스 약관의 상업 이용 허용 여부 확인 필요) |
+| Higgsfield 생성 에셋 (사용자 유료 플랜) | 보스 모델 REAPER · PLAGUE (`src/assets/models/boss4/reaper · plague.glb`, 이미지 → 저폴리 3D · Mixamo 뼈대, 텍스처 1024), 보스 동작 8종 (`boss4/anims.glb`, 동작 라이브러리 → 보스 뼈대로 옮김), 녹음형 효과음 15종 (`src/assets/sfx/*.mp3`: 총성 8 · 재장전 · 폭발 · 좀비 울음 · 러너 비명 · 근접 타격 · 보스 포효 · 보스 사망), 게임오버 음악 (`src/assets/audio/gameover.m4a`) | 사용자 Higgsfield 플랜으로 생성 (플랜 약관에 따름) |
 | [Vite](https://vitejs.dev/) 5 | 개발 서버 · 빌드 (개발용) | MIT |
 | [TypeScript](https://www.typescriptlang.org/) 5.6 | 타입 검사 (개발용) | Apache-2.0 |
 | [Vitest](https://vitest.dev/) 2 | 단위 테스트 (개발용) | MIT |
@@ -351,7 +352,7 @@ npm run android:apk
 
 - 배포 번들에 포함되는 외부 코드는 three.js 와 Capacitor 입니다. 배포 시 두 라이브러리의 MIT 라이선스 고지(저작권 표시)를 함께 유지하세요.
 - **외부 에셋:** 좀비 · 주인공 · 총 3D 모델만 Quaternius 의 CC0 에셋을 씁니다(저작권 표기 의무 없음, 감사의 뜻으로 적어 둠).
-  그 밖의 모델 · 텍스처 · 아이콘 · 효과음 · 게임 오버 배경음 · 바람 등 환경음은 이 프로젝트 코드로 절차적으로 생성했습니다 (메뉴 · 전투 · 보스전 음악은 사용자 제공 파일)(Web Audio 합성 · Canvas 텍스처 · 기본 도형). 글꼴은 사용자 기기의 시스템 글꼴을 씁니다.
+  그 밖의 모델 · 텍스처 · 아이콘 · 나머지 효과음 · 바람 등 환경음은 이 프로젝트 코드로 절차적으로 생성했습니다 (메뉴 · 전투 · 보스전 음악은 사용자 제공 파일, 보스 2종 모델 · 보스 동작 · 주요 효과음 · 게임오버 음악은 Higgsfield 생성)(Web Audio 합성 · Canvas 텍스처 · 기본 도형). 글꼴은 사용자 기기의 시스템 글꼴을 씁니다.
 - 3D 모델은 설정의 **3D 캐릭터 모델** 체크 또는 주소 뒤 `?models=off` 로 끄면 이전의 절차적 모델로 돌아갑니다. 롤백 지점은 [BACKUPS.md](BACKUPS.md) 참고.
 
 ## 개발 단계

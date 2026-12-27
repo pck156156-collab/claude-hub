@@ -17,9 +17,9 @@ const inlineModels = (js) => js.replace(/new URL\("([^"]+\.glb)",\s*import\.meta
 // 사진 재질(.jpg, 그래픽 개편)도 같은 방식으로 data URL 로
 const inlineImages = (js) => js.replace(/new URL\("([^"]+\.jpg)",\s*import\.meta\.url\)\.href/g, (_, name) =>
   JSON.stringify(`data:image/jpeg;base64,${readFileSync(join(dist, 'assets', name)).toString('base64')}`));
-// 배경음악(.m4a)도 data URL 로
-const inlineAudio = (js) => js.replace(/new URL\("([^"]+\.m4a)",\s*import\.meta\.url\)\.href/g, (_, name) =>
-  JSON.stringify(`data:audio/mp4;base64,${readFileSync(join(dist, 'assets', name)).toString('base64')}`));
+// 배경음악(.m4a) · 효과음(.mp3)도 data URL 로
+const inlineAudio = (js) => js.replace(/new URL\("([^"]+\.(m4a|mp3))",\s*import\.meta\.url\)\.href/g, (_, name, ext) =>
+  JSON.stringify(`data:audio/${ext === 'mp3' ? 'mpeg' : 'mp4'};base64,${readFileSync(join(dist, 'assets', name)).toString('base64')}`));
 html = html.replace(/<script type="module" crossorigin src="([^"]+)"><\/script>/g, (_, src) =>
   `<script type="module">${inlineAudio(inlineImages(inlineModels(readFileSync(file(src), 'utf8')))).replace(/<\/script/g, '<\\/script')}</script>`);
 html = html.replace(/<link rel="stylesheet" crossorigin href="([^"]+)">/g, (_, href) => `<style>${readFileSync(file(href), 'utf8')}</style>`);
@@ -29,7 +29,7 @@ html = html.replace(/<link rel="icon" type="image\/svg\+xml" href="([^"]+)"/, (_
   `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,${readFileSync(file(href)).toString('base64')}"`);
 // (4차 보스 에셋 칸: import.meta.glob 의 키 "../assets/models/boss4/<이름>.glb" 는 파일 이름일 뿐 참조가 아님)
 if (/\.glb"/.test(html.replace(/data:model[^"]*/g, '').replace(/"\.\.\/assets\/models\/boss4\/[a-z0-9_-]+\.glb"/g, ''))) throw new Error('인라인되지 않은 모델 참조가 남아 있습니다');
-if (/\.m4a"/.test(html.replace(/data:audio[^"]*/g, '').replace(/"\.\.\/assets\/audio\/[a-z0-9_-]+\.m4a"/g, ''))) throw new Error('인라인되지 않은 음악 참조가 남아 있습니다');
+if (/\.(m4a|mp3)"/.test(html.replace(/data:audio[^"]*/g, '').replace(/"\.\.\/assets\/(audio|sfx)\/[a-z0-9_-]+\.(m4a|mp3)"/g, ''))) throw new Error('인라인되지 않은 소리 참조가 남아 있습니다');
 if (/\.jpg"/.test(html.replace(/data:image[^"]*/g, ''))) throw new Error('인라인되지 않은 이미지 참조가 남아 있습니다');
 if (/(?:src|href)="\.\/(?:assets|icons)\//.test(html)) throw new Error('인라인되지 않은 리소스 참조가 남아 있습니다');
 mkdirSync(dirname(out), { recursive: true });
