@@ -29,6 +29,10 @@ export interface BulletSpec {
   tracerLength?: number;
   /** 저프레임 보정: 발사 후 이미 흐른 시간 */
   elapsed: number;
+  /** 보이는 높이만 다르게 (판정은 origin.y 수평 그대로): 처음엔 visualFromY 에서 보이고 visualDropDist 만큼 날아가며 판정 높이로 내려옴.
+   *  드론처럼 머리 위에서 쏘는 탄이 쏜 자리에서 나가는 것처럼 보이게 */
+  visualFromY?: number;
+  visualDropDist?: number;
 }
 
 export interface ImpactEvent {
@@ -61,6 +65,8 @@ interface Projectile {
   minFalloff: number;
   width: number;
   tracerLength: number;
+  visualFromY: number;
+  visualDropDist: number;
   /** 남은 추가 관통 수 */
   pierceLeft: number;
   /** 이 탄이 이미 맞힌 대상 (같은 좀비에게 두 번 피해 주지 않음) */
@@ -106,7 +112,7 @@ export class ProjectileSystem {
       scene.add(mesh);
       this.pool.push({
         active: false, dying: false, pos: new THREE.Vector3(), prev: new THREE.Vector3(), dir: new THREE.Vector3(),
-        speed: 0, traveled: 0, range: 0, damage: 0, sourceId: '', attackId: 0, knockback: 0, falloffStart: 999, falloffEnd: 999, minFalloff: 1, width: 0.08, tracerLength: 2.2,
+        speed: 0, traveled: 0, range: 0, damage: 0, sourceId: '', attackId: 0, knockback: 0, falloffStart: 999, falloffEnd: 999, minFalloff: 1, width: 0.08, tracerLength: 2.2, visualFromY: 0, visualDropDist: 0,
         pierceLeft: 0, hits: [], mesh,
       });
     }
@@ -162,6 +168,8 @@ export class ProjectileSystem {
     p.minFalloff = shot.minFalloff;
     p.width = shot.tracerWidth;
     p.tracerLength = shot.tracerLength ?? PROJECTILE_CONFIG.tracerLength;
+    p.visualDropDist = shot.visualDropDist ?? 0;
+    p.visualFromY = shot.visualFromY ?? shot.origin.y;
     p.mesh.material = this.materialFor(shot.tracerColor);
     p.pierceLeft = shot.pierce;
     p.hits.length = 0;
@@ -190,7 +198,15 @@ export class ProjectileSystem {
       const traveled = Math.max(0.05, p.traveled - (p.dying ? 0 : (1 - alpha) * p.prev.distanceTo(p.pos)));
       const len = Math.min(p.tracerLength, traveled);
       p.mesh.position.copy(head);
-      p.mesh.rotation.set(0, Math.atan2(p.dir.x, p.dir.z), 0);
+      let pitch = 0;
+      if (p.visualDropDist > 0.01) {
+        // 머리 위에서 쏜 탄: 날아간 거리에 따라 보이는 높이를 쏜 높이 → 판정 높이로, 궤적도 그 기울기로
+        const dy = p.visualFromY - p.pos.y;
+        const k = Math.max(0, 1 - traveled / p.visualDropDist);
+        p.mesh.position.y = head.y + dy * k;
+        if (k > 0) pitch = Math.atan2(dy, p.visualDropDist);
+      }
+      p.mesh.rotation.set(pitch, Math.atan2(p.dir.x, p.dir.z), 0, 'YXZ');
       p.mesh.scale.set(p.width, p.width, len);
       // 사라진 탄은 마지막 구간을 한 프레임 그린 뒤 풀로 돌아간다
       if (p.dying) p.dying = false;

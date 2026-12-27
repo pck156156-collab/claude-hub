@@ -62,7 +62,7 @@ export class TacticalSystem {
   private readonly shotOrigin = new THREE.Vector3();
   private readonly shotDir = new THREE.Vector3();
   /** 드론 한 발 (Game 이 총알 시스템으로 쏨): 출발점 · 방향(정규화) */
-  onDroneFire: ((origin: THREE.Vector3, dir: THREE.Vector3) => void) | null = null;
+  onDroneFire: ((origin: THREE.Vector3, dir: THREE.Vector3, fromY: number, dropDist: number) => void) | null = null;
   random: () => number = Math.random;
   /** 통계 (테스트) */
   stats = { thrown: 0, empStunned: 0, empBossSlowed: 0, lured: 0, fires: 0, healed: 0, shields: 0, drones: 0, droneShots: 0 };
@@ -286,12 +286,15 @@ export class TacticalSystem {
     // 드론 바로 아래 앞에서 적 가슴 높이로 쏜다 (보스는 더 높이)
     const aimY = tg.stats.kind === 'boss' ? 1.6 : 1.1;
     this.shotOrigin.set(d.x + Math.sin(d.yaw) * 0.4, aimY, d.z + Math.cos(d.yaw) * 0.4);
-    this.shotDir.set(tg.position.x - this.shotOrigin.x, 0, tg.position.z - this.shotOrigin.z).normalize();
+    this.shotDir.set(tg.position.x - this.shotOrigin.x, 0, tg.position.z - this.shotOrigin.z);
+    const dist = this.shotDir.length();
+    this.shotDir.normalize();
     this.shotDir.applyAxisAngle(UP, (this.random() * 2 - 1) * sp);
     d.shots++;
     this.stats.droneShots++;
     this.flashT = 0.04;
-    this.onDroneFire?.(this.shotOrigin, this.shotDir);
+    // 보이는 탄은 드론 총구(드론 높이)에서 나가 표적까지 내려가며 날아감 (판정은 가슴 높이 수평)
+    this.onDroneFire?.(this.shotOrigin, this.shotDir, d.y - 0.12, Math.max(1, dist));
   }
 
   private land(id: TacticalId, x: number, z: number, zombies: readonly Zombie[]): void {

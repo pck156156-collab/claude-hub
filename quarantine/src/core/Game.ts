@@ -317,8 +317,10 @@ export class Game {
       origin: new THREE.Vector3(), direction: new THREE.Vector3(), speed: 60, range: 18, damage: TACTICAL.drone.damage ?? 15, pierce: 0, sourceId: 'tactical:drone', attackId: 0,
       knockback: 0.8, falloffStart: 10, falloffEnd: 18, minFalloff: 0.7, tracerColor: 0x9ff0c8, tracerWidth: 0.04, tracerLength: 1.2, elapsed: 0,
     };
-    this.tactical.onDroneFire = (o, d) => {
+    this.tactical.onDroneFire = (o, d, fromY, dropDist) => {
       droneSpec.origin.copy(o);
+      droneSpec.visualFromY = fromY;
+      droneSpec.visualDropDist = dropDist;
       droneSpec.direction.copy(d);
       droneSpec.attackId = this.combat.nextAttackId();
       this.projectiles.spawn(droneSpec);
