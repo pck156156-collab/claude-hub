@@ -38,6 +38,7 @@ import { GameUI, LoadoutSlot } from '../ui/GameUI';
 import { ProjectileSystem, type BulletSpec } from '../weapons/Projectile';
 import { Weapon } from '../weapons/Weapon';
 import { GunShooter } from '../weapons/GunShooter';
+import { ORBIT_GUARD, OrbitGuard } from '../combat/OrbitGuard';
 import { MeleeSystem } from '../weapons/MeleeSystem';
 import { WeaponSystem } from '../weapons/WeaponSystem';
 import { GUNS, GunId, MASTERY, MELEE, MeleeId } from '../weapons/WeaponData';
@@ -147,6 +148,18 @@ export class Game {
   readonly hazards: GroundHazards;
   /** 4차: 전술 보급품 (판 안 소모품) */
   readonly tactical: TacticalSystem;
+  /** 레벨업 특수 능력: 방어 구체 · 연속 처치 · 흡혈 탄 · 시체 폭발 · 전격 탄 */
+  readonly orbit: OrbitGuard;
+  readonly special = { streak: 0, streakT: 0, bursts: 0, chains: 0, leeched: 0 };
+  private gunLeechBudget = 10;
+  private readonly pendingBursts: { x: number; z: number }[] = [];
+  private readonly pendingChains: { from: Zombie; dmg: number }[] = [];
+  private lastBurstSound = -10;
+  private readonly v3 = new THREE.Vector3();
+  private readonly upSpec: AttackSpec = {
+    attackId: 0, sourceId: 'upgrade:blast', kind: 'gun', damage: 0, critChance: 0, critMultiplier: 1, knockback: 4,
+    point: new THREE.Vector3(), direction: new THREE.Vector3(),
+  };
   private readonly tacHud: TacticalHUD;
   readonly achievementUI: AchievementUI;
   /** 보스 전투 기록: 등장 시각 · 등장 때 누적 피해 (업적 판정) */
@@ -313,6 +326,7 @@ export class Game {
     this.telegraphs = new EnemyTelegraphs(this.scene);
     this.hazards = new GroundHazards(this.scene);
     this.tactical = new TacticalSystem(this.scene, this.world.collision, this.hazards, this.effects);
+    this.orbit = new OrbitGuard(this.scene);
     // 전투 드론 한 발: 플레이어 총과 같은 총알 시스템 (장애물 · 명중 판정 · 피해 숫자 동일). 치명타 · 숙련도 · 무기 강화 없음
     const droneSpec: BulletSpec = {
       origin: new THREE.Vector3(), direction: new THREE.Vector3(), speed: 60, range: 18, damage: TACTICAL.drone.damage ?? 15, pierce: 0, sourceId: 'tactical:drone', attackId: 0,
@@ -534,6 +548,7 @@ export class Game {
         this.specials.step(step);
         this.enemyShots.step(step);
         this.tactical.step(step, this.zombies.zombies, this.player);
+        this.stepSpecials(step);
         this.hazards.step(step, this.player, this.zombies.zombies, (z) => this.zombies.notifyDamaged(z as Zombie));
         this.bosses.step(step, this.zombies, this.gameCamera.camera, !this.player.dead);
         // 경험치 결정 흡수 → 경험치 (레벨업은 아래에서 상태 전환)
@@ -627,6 +642,11 @@ export class Game {
     this.telegraphs.clear();
     this.hazards.clear();
     this.tactical.reset(normalizeLoadout(this.profile.data.tactical, this.profile.data.tacticalOwned));
+    this.orbit.reset();
+    Object.assign(this.special, { streak: 0, streakT: 0, bursts: 0, chains: 0, leeched: 0 });
+    this.pendingBursts.length = 0;
+    this.pendingChains.length = 0;
+    this.gunLeechBudget = 10;
     this.bossFight.clear();
     this.runAchievements.length = 0;
     this.bosses.reset();
@@ -849,7 +869,7 @@ export class Game {
   }
 
   private upgradeContext(): UpgradeContext {
-    return { health: this.player.health, maxHealth: this.player.maxHealth, level: (id) => this.upgrades.level(id) };
+    return { health: this.player.health, maxHealth: this.player.maxHealth, level: (id) => this.upgrades.level(id), tacticalSlots: this.tactical.kit.slots };
   }
 
   /** 강화 보정값 → 실제 시스템에 반영 (무기 최종 능력치는 무기 기본값에서 다시 계산) */
@@ -859,6 +879,79 @@ export class Game {
     this.player.setMaxHealth(st.maxHealth + this.gear.maxHp);
     this.player.damageReduction = st.damageReduction;
     this.experience.multiplier = st.xpMultiplier;
+    this.orbit.count = st.orbitCount;
+    this.tactical.droneRateMul = 1 + st.droneRatePct;
+  }
+
+  /** 레벨업 특수 능력 진행 (고정 스텝마다) */
+  private stepSpecials(dt: number): void {
+    const st = this.upgrades.stats;
+    const sp = this.special;
+    if (sp.streakT > 0) { sp.streakT -= dt; if (sp.streakT <= 0) sp.streak = 0; }
+    this.gunLeechBudget = Math.min(10, this.gunLeechBudget + 10 * dt);
+    const spec = this.upSpec;
+    // 방어 구체
+    if (this.orbit.count > 0) {
+      this.orbit.step(dt, this.player.position.x, this.player.position.z, this.player.dead, this.zombies.zombies, (zb, dx, dz) => {
+        spec.attackId = this.combat.nextAttackId();
+        spec.sourceId = 'upgrade:orb';
+        spec.damage = ORBIT_GUARD.damage;
+        spec.knockback = ORBIT_GUARD.knockback;
+        spec.point.set(zb.position.x, 1.1, zb.position.z);
+        spec.direction.set(dx, 0, dz);
+        if (spec.direction.lengthSq() < 1e-6) spec.direction.set(0, 0, 1);
+        spec.direction.normalize();
+        this.combat.apply(zb, spec);
+      });
+    }
+    // 전격 탄: 맞은 적 주변 4m 안 가장 가까운 2마리
+    const chains = this.pendingChains.splice(0);
+    for (const c of chains) {
+      const fx = c.from.position.x, fz = c.from.position.z;
+      const near: { z: Zombie; d: number }[] = [];
+      for (const zb of this.zombies.zombies) {
+        if (!zb.alive || zb === c.from) continue;
+        const d = Math.hypot(zb.position.x - fx, zb.position.z - fz);
+        if (d <= 4) near.push({ z: zb, d });
+      }
+      near.sort((a, b) => a.d - b.d);
+      for (const { z: zb } of near.slice(0, 2)) {
+        this.effects.bolt(fx, 1.2, fz, zb.position.x, 1.2, zb.position.z);
+        spec.attackId = this.combat.nextAttackId();
+        spec.sourceId = 'upgrade:chain';
+        spec.damage = c.dmg;
+        spec.knockback = 0.6;
+        spec.point.set(zb.position.x, 1.2, zb.position.z);
+        spec.direction.set(zb.position.x - fx, 0, zb.position.z - fz).normalize();
+        this.combat.apply(zb, spec);
+        sp.chains++;
+      }
+    }
+    // 시체 폭발 (폭발로 죽은 좀비는 다시 터지지 않음: sourceId 로 구분)
+    const bursts = this.pendingBursts.splice(0);
+    for (const b of bursts) {
+      sp.bursts++;
+      this.effects.shockwave(b.x, b.z, 2.5, 0xff8a3a, 0.35, 0.6);
+      this.v3.set(b.x, 0.4, b.z);
+      this.effects.dustBurst(this.v3, 1.2);
+      for (let i = 0; i < 4; i++) this.effects.trailPuff(b.x + (Math.random() - 0.5), 0.5 + Math.random() * 0.6, b.z + (Math.random() - 0.5));
+      if (this.time - this.lastBurstSound > 0.15) { this.audio.explosion(); this.lastBurstSound = this.time; }
+      spec.attackId = this.combat.nextAttackId();
+      spec.sourceId = 'upgrade:blast';
+      spec.knockback = 4;
+      for (const zb of this.zombies.zombies) {
+        if (!zb.alive) continue;
+        const d = Math.hypot(zb.position.x - b.x, zb.position.z - b.z);
+        if (d > 2.5 + (zb.stats.kind === 'boss' ? 1 : 0.3)) continue;
+        spec.damage = 45;
+        spec.point.set(zb.position.x, 1.1, zb.position.z);
+        spec.direction.set(zb.position.x - b.x, 0, zb.position.z - b.z);
+        if (spec.direction.lengthSq() < 1e-6) spec.direction.set(0, 0, 1);
+        spec.direction.normalize();
+        this.combat.apply(zb, spec);
+      }
+    }
+    void st;
   }
 
   private upgradeSummary(): { icon: string; name: string; level: number; color: string; label: string }[] {
@@ -1064,6 +1157,7 @@ export class Game {
         sp.damage = e.damage;
         const tac = e.sourceId.startsWith('tactical:');
         sp.critChance = tac ? 0 : m.critChance;
+        if (!tac && this.special.streakT > 0) sp.damage *= 1 + Math.min(10, this.special.streak) * this.upgrades.stats.streakPct;
         sp.critMultiplier = m.critMultiplier;
         sp.knockback = e.knockback;
         sp.point.copy(e.point);
@@ -1091,12 +1185,26 @@ export class Game {
       if (r.crit) this.effects.critSpark(r.spec.point);
       const boss = r.target instanceof Zombie && r.target.stats.kind === 'boss';
       if (this.settings.damageNumbers) this.damageNumbers.add(r.spec.point.x, r.spec.point.y + 0.6 + (boss ? 2 : 0), r.spec.point.z, r.dealt, r.crit ? 'crit' : boss ? 'boss' : melee ? 'melee' : 'normal', r.target);
-      if (!r.spec.sourceId.startsWith('tactical:')) this.weapons.addMastery(r.spec.kind, r.spec.sourceId, r.dealt);
+      if (!r.spec.sourceId.startsWith('tactical:') && !r.spec.sourceId.startsWith('upgrade:')) this.weapons.addMastery(r.spec.kind, r.spec.sourceId, r.dealt);
       if (r.target instanceof Zombie) this.zombies.notifyDamaged(r.target);
       if (r.killed && melee && this.weapons.meleeStats.lifesteal > 0) {
         // 흡혈: 초당 회복 상한 (근접 속도 + 흡혈 조합이 무적이 되지 않게)
         const amount = Math.min(this.weapons.meleeStats.lifesteal, this.lifestealBudget);
         if (amount > 0) { this.player.heal(amount); this.lifestealBudget -= amount; }
+      }
+      // 레벨업 특수 능력 (플레이어 총으로 맞힌 경우만: 전술 · 특수 피해는 다시 터지지 않음)
+      const playerGun = !melee && !!GUNS[r.spec.sourceId as GunId];
+      const st = this.upgrades.stats;
+      if (r.target instanceof Zombie) {
+        if (playerGun && st.chainChance > 0 && Math.random() < st.chainChance) this.pendingChains.push({ from: r.target, dmg: r.dealt * 0.4 });
+        if (r.killed && r.target.stats.kind !== 'boss' && r.spec.sourceId !== 'upgrade:blast' && st.killBlastChance > 0 && Math.random() < st.killBlastChance) this.pendingBursts.push({ x: r.target.position.x, z: r.target.position.z });
+      }
+      if (r.killed && playerGun) {
+        if (st.streakPct > 0) { this.special.streak = Math.min(10, (this.special.streakT > 0 ? this.special.streak : 0) + 1); this.special.streakT = 3; }
+        if (st.gunLifesteal > 0) {
+          const amount = Math.min(st.gunLifesteal, this.gunLeechBudget);
+          if (amount > 0) { this.player.heal(amount); this.gunLeechBudget -= amount; this.special.leeched += amount; }
+        }
       }
       if (!r.killed) {
         this.ui.flashHit(false, r.crit);
@@ -1214,6 +1322,7 @@ export class Game {
       // 웨이브 완료 보상: 다음 웨이브가 시작될 때 전술 보급품 하나
       if (params.wave > 1 && this.runId && !this.player.dead) for (let i = 0; i < TACTICAL_DROP.waveReward; i++) this.grantTactical(L(`웨이브 ${params.wave - 1} 완료`, `Wave ${params.wave - 1} cleared`));
       this.ui.showWaveBanner(params.wave);
+      if (this.upgrades.stats.waveSentry && this.runId && !this.player.dead) this.tactical.deploySentry(this.player);
       this.bosses.onWave(params.wave, this.zombies);
       // 특수 이벤트: 웨이브 3부터 일반 웨이브 시작 때 확률로. 보스가 아직 살아 있으면 폭주 · 변이는 제외
       if (this.runId) this.specials.onWave(params.wave, isBossWave(params.wave, BOSS_CONFIG.firstWave, BOSS_CONFIG.every), (k) => !(this.zombies.boss && (k === 'horde' || k === 'mutation')));

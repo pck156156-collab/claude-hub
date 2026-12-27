@@ -68,19 +68,19 @@ export const TACTICAL: Record<TacticalId, TacticalDef> = {
   drone: {
     id: 'drone', name: '전투 드론', nameEn: 'Combat Drone', short: '드론', shortEn: 'DRONE',
     desc: '한 번 띄우면 그 판이 끝날 때까지 머리 위를 따라다니며, 캐릭터에게 가까운 적(14m 안)부터 SMG 수준으로 자동 조준 사격', descEn: 'Once deployed, follows you for the rest of the run, auto-aiming SMG-class fire at the enemy closest to you (within 14m)',
-    max: 1, time: Infinity, range: 14, damage: 15, fireRate: 10, spreadDeg: 4, price: 4500, color: '#9ff0c8',
+    max: 1, time: Infinity, range: 14, damage: 15, fireRate: 10, spreadDeg: 4, price: 9000, color: '#9ff0c8',
   },
   // 자동 포탑: 조준 방향 앞에 설치 → 포탑 주변 12m 안 가장 가까운 적을 소총 수준으로 자동 사격. 25초 뒤 철수
   sentry: {
     id: 'sentry', name: '센트리건', nameEn: 'Sentry Gun', short: '포탑', shortEn: 'SENTRY',
     desc: '조준 방향 앞에 설치하는 자동 포탑. 25초 동안 포탑 주변 12m 안 가장 가까운 적을 소총 수준으로 자동 사격 (한 번에 하나)', descEn: 'Auto turret placed in front of you. For 25s it fires rifle-class rounds at the nearest enemy within 12m of it (one at a time)',
-    max: 1, range: 2.6, radius: 12, time: 25, damage: 24, fireRate: 5, spreadDeg: 2.5, price: 3500, color: '#ffb35c',
+    max: 1, range: 2.6, radius: 12, time: 25, damage: 24, fireRate: 5, spreadDeg: 2.5, price: 7000, color: '#ffb35c',
   },
   // RPG: 조준 방향으로 로켓 발사 → 처음 닿는 적 · 장애물(또는 최대 거리)에서 폭발. 가운데일수록 피해가 큼, 플레이어는 피해 없음
   rpg: {
     id: 'rpg', name: 'RPG 로켓', nameEn: 'RPG Rocket', short: 'RPG', shortEn: 'RPG',
     desc: '조준 방향으로 로켓 발사. 처음 닿는 적이나 벽에서 폭발해 반경 4m 안 적에게 큰 피해 (가운데 260 → 가장자리 절반)', descEn: 'Fires a rocket where you aim. Explodes on the first enemy or wall, dealing heavy damage within 4m (260 at the center, half at the edge)',
-    max: 2, range: 24, radius: 4, damage: 260, speed: 28, price: 2500, color: '#ff6a4a',
+    max: 2, range: 24, radius: 4, damage: 260, speed: 28, price: 5000, color: '#ff6a4a',
   },
 };
 

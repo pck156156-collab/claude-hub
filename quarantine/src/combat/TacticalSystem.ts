@@ -251,19 +251,7 @@ export class TacticalSystem {
       this.droneTarget = null;
       this.stats.drones++;
     } else if (id === 'sentry') {
-      // 조준 방향 앞 range m (장애물 앞이면 그 앞)
-      const yaw = p.bodyAimYaw, dist = def.range ?? 2.6;
-      let x1 = p.position.x + Math.sin(yaw) * dist, z1 = p.position.z + Math.cos(yaw) * dist;
-      if (this.collision.raycast(p.position.x, p.position.z, x1, z1, 0.6, this.ray)) {
-        const t = Math.max(0, this.ray.t * dist - 0.5) / dist;
-        x1 = p.position.x + (x1 - p.position.x) * t;
-        z1 = p.position.z + (z1 - p.position.z) * t;
-      }
-      Object.assign(this.sentry, { active: true, t: def.time ?? 25, x: x1, z: z1, yaw, cool: 0.5, targetId: -1, shots: 0, scanT: 0, rise: 0 });
-      this.sentryTarget = null;
-      this.v.set(x1, 0, z1);
-      this.fx.dustBurst(this.v, 0.7);
-      this.stats.sentries++;
+      this.deploySentry(p);
     } else if (id === 'rpg') {
       const r = this.rockets.find((o) => !o.active);
       if (!r) return { ok: false, reason: 'state', id };
@@ -290,6 +278,30 @@ export class TacticalSystem {
     this.onUsed?.(id);
     return { ok: true, id };
   }
+
+  /**
+   * 센트리건 설치: 조준 방향 앞 range m (장애물 앞이면 그 앞). 레벨업 '지원 포탑'도 이걸 쓴다.
+   * 이미 작동 중이면 그 자리에서 시간만 다시 채운다.
+   */
+  deploySentry(p: { readonly position: THREE.Vector3; readonly bodyAimYaw: number }): void {
+    const def = TACTICAL.sentry;
+    if (this.sentry.active) { this.sentry.t = def.time ?? 25; return; }
+    const yaw = p.bodyAimYaw, dist = def.range ?? 2.6;
+    let x1 = p.position.x + Math.sin(yaw) * dist, z1 = p.position.z + Math.cos(yaw) * dist;
+    if (this.collision.raycast(p.position.x, p.position.z, x1, z1, 0.6, this.ray)) {
+      const t = Math.max(0, this.ray.t * dist - 0.5) / dist;
+      x1 = p.position.x + (x1 - p.position.x) * t;
+      z1 = p.position.z + (z1 - p.position.z) * t;
+    }
+    Object.assign(this.sentry, { active: true, t: def.time ?? 25, x: x1, z: z1, yaw, cool: 0.5, targetId: -1, shots: 0, scanT: 0, rise: 0 });
+    this.sentryTarget = null;
+    this.v.set(x1, 0, z1);
+    this.fx.dustBurst(this.v, 0.7);
+    this.stats.sentries++;
+  }
+
+  /** 드론 발사 속도 배율 (레벨업 '드론 과급') */
+  droneRateMul = 1;
 
   step(dt: number, zombies: readonly Zombie[], player?: { readonly position: THREE.Vector3; readonly dead: boolean }): void {
     this.clock += dt;
@@ -362,7 +374,7 @@ export class TacticalSystem {
       d.cool -= dt;
       // 거의 바라볼 때만 쏨 (돌아서는 중 허공에 쏘지 않게)
       while (d.cool <= 0 && Math.abs(diff) < 0.35) {
-        d.cool += 1 / (def.fireRate ?? 10);
+        d.cool += 1 / ((def.fireRate ?? 10) * this.droneRateMul);
         this.fireDrone(tg);
       }
       if (d.cool < 0) d.cool = 0;

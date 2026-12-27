@@ -30,6 +30,15 @@ export interface PlayerStats {
   damageReduction: number;
   pickupRadius: number;
   xpMultiplier: number;
+  // ── 특수
+  killBlastChance: number;
+  chainChance: number;
+  orbitCount: number;
+  waveSentry: boolean;
+  droneRatePct: number;
+  /** 연속 처치 1회당 총기 공격력 */
+  streakPct: number;
+  gunLifesteal: number;
 }
 
 /** 능력치 상 · 하한 (무기 기본값 대비 배율) */
@@ -81,6 +90,13 @@ export function computeStats(levels: ReadonlyMap<string, number>): PlayerStats {
     damageReduction: Math.min(L.damageReductionMax, 1 - Math.pow(1 - armorPerLevel, (levels.get('armor') ?? 0))),
     pickupRadius: Math.min(basePick * L.pickupRadiusMaxMultiplier, basePick * (1 + s('pickupRadiusPct'))),
     xpMultiplier: 1 + s('xpGainPct'),
+    killBlastChance: Math.min(0.6, s('killBlast')),
+    chainChance: Math.min(0.6, s('chainShock')),
+    orbitCount: Math.min(3, Math.floor(s('orbitGuard'))),
+    waveSentry: s('waveSentry') > 0,
+    droneRatePct: s('droneRate'),
+    streakPct: s('killStreak'),
+    gunLifesteal: s('gunLifesteal'),
   };
 }
 

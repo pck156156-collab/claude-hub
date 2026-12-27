@@ -1561,7 +1561,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       setCr(0);
       out.pickLocked = g.profile.setTactical(['medkit', 'rpg']);
       out.noCredits = g.profile.buyTactical('rpg').reason;
-      setCr(7000);
+      setCr(13000);
       out.buy = g.profile.buyTactical('rpg').ok;
       out.credits1 = g.profile.data.credits;
       out.again = g.profile.buyTactical('rpg').reason;
@@ -1612,11 +1612,94 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
         dmg: Math.round(c.reduce((a, z, i) => a + chp[i] - Math.max(0, z.health), 0)), playerHurt: g.player.health < ph, at, ry: +ry.toFixed(2) };
       return out;
     });
-    const ok = r.pickLocked === false && r.noCredits === 'credits' && r.buy && r.credits1 === 4500 && r.again === 'owned' && r.pickOk &&
+    const ok = r.pickLocked === false && r.noCredits === 'credits' && r.buy && r.credits1 === 8000 && r.again === 'owned' && r.pickOk &&
       r.locked === 'drone,sentry' && r.armed && r.bought && r.lackText &&
       r.sentry.use && r.sentry.again === 'active' && r.sentry.active && r.sentry.shots >= 10 && r.sentry.dealt >= 200 && r.sentry.farDealt === 0 && r.sentry.target && r.sentry.placed < 3 && r.sentryVisible && r.sentryGone &&
       r.rpg.use && r.rpg.used === 1 && r.rpg.blasts === 1 && r.rpg.hit === 3 && r.rpg.dmg >= 300 && !r.rpg.playerHurt && errs.length === 0;
     rec('S32', '유료 전술 보급품: 사기 전 선택 불가 · 크레딧 부족 · 구매 1회 · 카드 두 번 눌러 구매 · 센트리건(12m 안 자동 사격 · 밖 무시 · 25초 뒤 철수) · RPG(처음 닿는 적에서 폭발 · 범위 피해 · 플레이어 무피해)',
+      ok, `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
+  // ══ S33. 레벨업 특수 능력: 시체 폭발 · 전격 탄 · 방어 구체 · 지원 포탑 · 드론 과급 · 연속 처치 · 흡혈 탄
+  {
+    const { ctx, p, errs } = await open(b, fileUrl);
+    await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    const r = await p.evaluate(() => {
+      const g = window.__game;
+      const out = {};
+      g.goToMenu(); g.profile.setTactical(['medkit', 'emp']);
+      g.startRun(); g.stop(); g.zombies.spawningEnabled = false; g.player.receiveAttack = () => false;
+      for (const z of g.zombies.zombies) z.alive = false;
+      const P = g.player.position;
+      const V = P.constructor;
+      const hold = (zs) => { for (const z of zs) { z.state = 'hit'; z.stunTime = 9; z.stateTime = 0; } };
+      const shoot = (z, dmg) => g.combat.apply(z, { attackId: g.combat.nextAttackId(), sourceId: 'ar12', kind: 'gun', damage: dmg, critChance: 0, critMultiplier: 1, knockback: 0,
+        point: new V(z.position.x, 1.2, z.position.z), direction: new V(0, 0, 1) });
+      const run = (n, zs) => { for (let i = 0; i < n; i++) { hold(zs); g.advance(1 / 60, false); } };
+      // 시체 폭발: 확률 1 로 고정 → 처치한 좀비 옆 2마리 피해, 폭발로 죽은 좀비는 다시 터지지 않음
+      g.upgrades.apply('kill-blast'); g.upgrades.stats.killBlastChance = 1;
+      const a = g.zombies.spawnKind('walker', P.x + 8, P.z);
+      const nb = [g.zombies.spawnKind('walker', P.x + 9.2, P.z), g.zombies.spawnKind('tank', P.x + 8, P.z + 1.3)];
+      hold([a, ...nb]);
+      const nbHp = nb.map((z) => z.health);
+      shoot(a, 9999); run(5, nb);
+      out.blast = { bursts: g.special.bursts, nbHit: nb.filter((z, i) => z.health < nbHp[i] || !z.alive).length };
+      g.upgrades.stats.killBlastChance = 0; g.zombies.reset();
+      // 전격 탄: 확률 1 → 맞은 적 주변 4m 안 2마리만 (5m 밖은 무시)
+      g.upgrades.stats.chainChance = 1;
+      const t = g.zombies.spawnKind('tank', P.x, P.z + 8);
+      const ch = [g.zombies.spawnKind('tank', P.x + 1.5, P.z + 8), g.zombies.spawnKind('tank', P.x - 2, P.z + 9), g.zombies.spawnKind('tank', P.x - 3, P.z + 10.5), g.zombies.spawnKind('tank', P.x + 6, P.z + 8)];
+      hold([t, ...ch]);
+      const chHp = ch.map((z) => z.health);
+      shoot(t, 50); run(3, [t, ...ch]);
+      out.chain = { chains: g.special.chains, dealt: ch.map((z, i) => Math.round(chHp[i] - z.health)) };
+      g.upgrades.stats.chainChance = 0; g.zombies.reset();
+      // 방어 구체: 2개 → 플레이어 옆에 붙은 좀비 피해 · 밀려남, 멀리 있는 좀비 무피해
+      g.upgrades.apply('orbit-guard'); g.upgrades.apply('orbit-guard');
+      const oz = g.zombies.spawnKind('tank', P.x + 1.9, P.z);
+      const of = g.zombies.spawnKind('walker', P.x + 7, P.z);
+      const ozHp = oz.health, ofHp = of.health;
+      run(120, [oz, of]);
+      out.orbit = { count: g.orbit.count, hits: g.orbit.hits, dealt: Math.round(ozHp - oz.health), farDealt: Math.round(ofHp - of.health) };
+      g.state = 'playing'; g.renderFrame(1 / 60, 1); g.stop();
+      out.orbVisible = g.scene.children.some((o) => o.children.length === 3 && o.children.filter((c) => c.visible).length === 2);
+      g.upgrades.reset(); g.zombies.reset();
+      out.orbAfterReset = g.orbit.count;
+      // 연속 처치: 3번 처치하면 다음 총알 피해가 늘어남, 3초 지나면 초기화
+      g.upgrades.apply('kill-streak');
+      for (let i = 0; i < 3; i++) { const z = g.zombies.spawnKind('walker', P.x + 10 + i, P.z + 10); hold([z]); shoot(z, 9999); }
+      out.streak = g.special.streak;
+      run(200, []);
+      out.streakReset = g.special.streak;
+      // 흡혈 탄: 총 처치 → 회복 (초당 10 상한)
+      g.upgrades.reset(); g.upgrades.apply('gun-leech');
+      g.player.health = 40;
+      for (let i = 0; i < 8; i++) { const z = g.zombies.spawnKind('walker', P.x + 10 + i, P.z - 10); hold([z]); shoot(z, 9999); }
+      out.leech = Math.round(g.player.health - 40);
+      // 지원 포탑: 웨이브 시작 때 센트리건 자동 설치 (구매 안 함)
+      g.upgrades.apply('wave-sentry');
+      out.ownsSentry = g.profile.ownsTactical('sentry');
+      g.waves.onWaveStart({ ...g.waves.params ?? {}, wave: 2 });
+      out.waveSentry = g.tactical.sentry.active;
+      // 드론 과급: 드론 없이 출격하면 선택지에 안 나옴
+      const ctx0 = { health: 1, maxHealth: 1, level: () => 0, tacticalSlots: g.tactical.kit.slots };
+      let seen = false;
+      for (let i = 0; i < 200; i++) if (g.upgrades.rollChoices(ctx0, 3).some((c) => c.def.id === 'drone-overclock')) seen = true;
+      out.droneOfferedWithoutDrone = seen;
+      g.upgrades.reset();
+      out.droneMul = g.tactical.droneRateMul;
+      g.upgrades.apply('drone-overclock'); g.upgrades.apply('drone-overclock');
+      out.droneMul2 = g.tactical.droneRateMul;
+      return out;
+    });
+    const ok = r.blast.bursts === 1 && r.blast.nbHit === 2 &&
+      r.chain.chains === 2 && r.chain.dealt[0] >= 15 && r.chain.dealt[1] >= 15 && r.chain.dealt[2] === 0 && r.chain.dealt[3] === 0 &&
+      r.orbit.count === 2 && r.orbit.hits >= 2 && r.orbit.dealt >= 40 && r.orbit.farDealt === 0 && r.orbVisible && r.orbAfterReset === 0 &&
+      r.streak === 3 && r.streakReset === 0 && r.leech >= 8 && r.leech <= 16 &&
+      !r.ownsSentry && r.waveSentry && !r.droneOfferedWithoutDrone && r.droneMul === 1 && Math.abs(r.droneMul2 - 1.5) < 1e-6 && errs.length === 0;
+    rec('S33', '레벨업 특수 능력: 시체 폭발(옆 적 피해 · 연쇄 없음) · 전격 탄(4m 안 2마리) · 방어 구체(붙은 적만) · 연속 처치(3초 뒤 초기화) · 흡혈 탄(초당 상한) · 지원 포탑(웨이브마다 · 구매 불필요) · 드론 과급(드론 있을 때만)',
       ok, `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();

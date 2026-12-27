@@ -31,6 +31,13 @@ addEnglish({
   강인함: 'Toughness', '최대 체력 +20, 현재 체력도 20 회복합니다.': '+20 max health and heals 20.',
   '응급 치료': 'First Aid', '체력을 30 회복합니다. 반복 획득 가능.': 'Heals 30 health. Can be taken repeatedly.',
   '방탄 장비': 'Body Armor', '받는 피해가 줄어듭니다.': 'Reduces damage taken.',
+  '시체 폭발': 'Corpse Blast', '처치한 좀비가 확률로 터져 주변 2.5m 안 적에게 45 피해 (폭발로 죽은 좀비는 다시 터지지 않음 · 보스 제외).': 'Killed infected may explode, dealing 45 damage within 2.5m (blast kills do not chain; not bosses).',
+  '전격 탄': 'Shock Rounds', '총알이 맞힌 적 주변 4m 안 2마리에게 전기가 튀어 그 피해의 40%를 줍니다.': 'Bullet hits may arc to 2 enemies within 4m for 40% of the damage.',
+  '방어 구체': 'Guardian Orbs', '몸 주위를 도는 빛 구체. 닿은 적에게 20 피해를 주고 밀쳐냅니다 (같은 적은 0.5초마다).': 'Glowing orbs circle you, dealing 20 damage and pushing back enemies they touch (each enemy every 0.5s).',
+  '지원 포탑': 'Support Turret', '웨이브가 시작될 때마다 옆에 센트리건이 자동으로 설치됩니다 (25초, 구매 여부와 무관).': 'A sentry gun deploys next to you at the start of every wave (25s, no purchase needed).',
+  '드론 과급': 'Drone Overclock', '전투 드론의 발사 속도가 빨라집니다 (드론을 들고 출격했을 때만 등장).': 'Increases combat drone fire rate (only offered when you brought the drone).',
+  '연속 처치': 'Kill Streak', '3초 안에 이어서 처치할 때마다 총기 공격력이 쌓입니다 (최대 10번, 3초 동안 처치가 없으면 초기화).': 'Each kill within 3s of the last stacks gun damage (up to 10; resets after 3s without a kill).',
+  '흡혈 탄': 'Leech Rounds', '총으로 좀비를 처치하면 체력을 회복합니다 (초당 최대 10).': 'Gun kills restore health (up to 10 per second).',
   자석: 'Magnet', '경험치 획득 범위가 넓어집니다.': 'Increases XP pickup range.',
   '경험치 증폭': 'Fast Learner', '획득 경험치가 증가합니다.': 'Increases XP gained.',
   // 무기

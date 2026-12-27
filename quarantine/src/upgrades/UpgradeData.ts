@@ -16,15 +16,19 @@ export const RARITY_INFO: Record<Rarity, { label: string; color: string; weight:
 export type EffectKind =
   | 'damagePct' | 'fireRatePct' | 'magazinePct' | 'reloadTimePct' | 'pierce' | 'critChance'
   | 'moveSpeedPct' | 'maxHealth' | 'heal' | 'damageReduction' | 'pickupRadiusPct' | 'xpGainPct'
-  | 'meleeDamagePct' | 'meleeRangePct' | 'meleeSpeedPct' | 'meleeKnockbackPct' | 'meleeLifesteal';
+  | 'meleeDamagePct' | 'meleeRangePct' | 'meleeSpeedPct' | 'meleeKnockbackPct' | 'meleeLifesteal'
+  // 특수 (판 안에서 계속 유지되는 능력)
+  | 'killBlast' | 'chainShock' | 'orbitGuard' | 'waveSentry' | 'droneRate' | 'killStreak' | 'gunLifesteal';
 
-export type UpgradeCategory = 'attack' | 'melee' | 'survival' | 'utility';
+export type UpgradeCategory = 'attack' | 'melee' | 'survival' | 'utility' | 'special';
 
 /** 선택 가능 조건 판단에 쓰는 현재 상황 */
 export interface UpgradeContext {
   health: number;
   maxHealth: number;
   level(id: string): number;
+  /** 이번 판 전술 보급품 슬롯 (드론 강화는 드론을 들고 나왔을 때만) */
+  tacticalSlots?: readonly string[];
 }
 
 export interface UpgradeDef {
@@ -128,6 +132,36 @@ export const UPGRADES: UpgradeDef[] = [
   {
     id: 'xp-boost', name: '경험치 증폭', description: '획득 경험치가 증가합니다.', icon: '✧', category: 'utility',
     rarity: 'rare', maxLevel: 5, effect: 'xpGainPct', value: 0.15, format: (l) => L(`경험치 +${pct(0.15 * l)}`, `XP +${pct(0.15 * l)}`),
+  },
+  // ── 특수 (판 안에서 계속 유지되는 능력)
+  {
+    id: 'kill-blast', name: '시체 폭발', description: '처치한 좀비가 확률로 터져 주변 2.5m 안 적에게 45 피해 (폭발로 죽은 좀비는 다시 터지지 않음 · 보스 제외).', icon: '✺', category: 'special',
+    rarity: 'rare', maxLevel: 3, effect: 'killBlast', value: 0.15, format: (l) => L(`처치 시 ${Math.round(15 * l)}% 확률 폭발`, `${Math.round(15 * l)}% chance to explode on kill`),
+  },
+  {
+    id: 'chain-shock', name: '전격 탄', description: '총알이 맞힌 적 주변 4m 안 2마리에게 전기가 튀어 그 피해의 40%를 줍니다.', icon: 'ϟ', category: 'special',
+    rarity: 'rare', maxLevel: 3, effect: 'chainShock', value: 0.15, format: (l) => L(`명중 시 ${Math.round(15 * l)}% 확률 전기`, `${Math.round(15 * l)}% chance to arc on hit`),
+  },
+  {
+    id: 'orbit-guard', name: '방어 구체', description: '몸 주위를 도는 빛 구체. 닿은 적에게 20 피해를 주고 밀쳐냅니다 (같은 적은 0.5초마다).', icon: '◎', category: 'special',
+    rarity: 'epic', maxLevel: 3, effect: 'orbitGuard', value: 1, format: (l) => L(`구체 ${l}개`, `${l} orb${l > 1 ? 's' : ''}`),
+  },
+  {
+    id: 'wave-sentry', name: '지원 포탑', description: '웨이브가 시작될 때마다 옆에 센트리건이 자동으로 설치됩니다 (25초, 구매 여부와 무관).', icon: '⊥', category: 'special',
+    rarity: 'epic', maxLevel: 1, effect: 'waveSentry', value: 1, format: () => L('웨이브마다 센트리건', 'Sentry every wave'),
+  },
+  {
+    id: 'drone-overclock', name: '드론 과급', description: '전투 드론의 발사 속도가 빨라집니다 (드론을 들고 출격했을 때만 등장).', icon: '⌖', category: 'special',
+    rarity: 'rare', maxLevel: 3, effect: 'droneRate', value: 0.25, condition: (c) => !!c.tacticalSlots?.includes('drone'),
+    format: (l) => L(`드론 발사 속도 +${pct(0.25 * l)}`, `Drone fire rate +${pct(0.25 * l)}`),
+  },
+  {
+    id: 'kill-streak', name: '연속 처치', description: '3초 안에 이어서 처치할 때마다 총기 공격력이 쌓입니다 (최대 10번, 3초 동안 처치가 없으면 초기화).', icon: '⋙', category: 'special',
+    rarity: 'rare', maxLevel: 3, effect: 'killStreak', value: 0.02, format: (l) => L(`처치당 공격력 +${pct(0.02 * l)} (최대 +${pct(0.2 * l)})`, `+${pct(0.02 * l)} damage per kill (max +${pct(0.2 * l)})`),
+  },
+  {
+    id: 'gun-leech', name: '흡혈 탄', description: '총으로 좀비를 처치하면 체력을 회복합니다 (초당 최대 10).', icon: '♡', category: 'special',
+    rarity: 'rare', maxLevel: 3, effect: 'gunLifesteal', value: 2, format: (l) => L(`총 처치 시 체력 +${2 * l}`, `+${2 * l} health per gun kill`),
   },
 ];
 

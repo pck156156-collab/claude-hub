@@ -63,6 +63,7 @@ export class Effects {
     this.flashLight = new THREE.PointLight(0xffb45c, 0, 9, 2);
     scene.add(this.flashLight);
     this.initArcs();
+    this.initBolts();
   }
 
   get particleCount(): number {
@@ -504,6 +505,38 @@ export class Effects {
     }
   }
 
+  /** 전기 줄기 (전격 탄): 지그재그 선, 짧게 번쩍 */
+  private readonly bolts: { line: THREE.Line; life: number }[] = [];
+  private boltCursor = 0;
+  private initBolts(): void {
+    for (let i = 0; i < 8; i++) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9 * 3), 3));
+      const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0x9fe6ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+      line.visible = false;
+      line.frustumCulled = false;
+      line.renderOrder = 7;
+      this.scene.add(line);
+      this.bolts.push({ line, life: 0 });
+    }
+  }
+  bolt(ax: number, ay: number, az: number, bx: number, by: number, bz: number): void {
+    const b = this.bolts[this.boltCursor];
+    this.boltCursor = (this.boltCursor + 1) % this.bolts.length;
+    const pos = b.line.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const len = Math.hypot(bx - ax, bz - az);
+    for (let i = 0; i < 9; i++) {
+      const t = i / 8;
+      const j = i === 0 || i === 8 ? 0 : (Math.random() - 0.5) * Math.min(0.7, len * 0.18);
+      pos.setXYZ(i, ax + (bx - ax) * t + j, ay + (by - ay) * t + (Math.random() - 0.5) * 0.3 * (j ? 1 : 0), az + (bz - az) * t - j);
+    }
+    pos.needsUpdate = true;
+    b.life = 0.14;
+    b.line.visible = true;
+    (b.line.material as THREE.LineBasicMaterial).opacity = 1;
+    this.electricCrackle(bx, bz);
+  }
+
   private readonly arcs: { mesh: THREE.Mesh; life: number; maxLife: number }[] = [];
   private arcCursor = 0;
   private readonly arcGeometries = new Map<number, THREE.BufferGeometry>();
@@ -538,6 +571,12 @@ export class Effects {
       this.flashLight.intensity = this.lightPeak * k * k;
       if (this.lightTimer <= 0) { this.flashLight.intensity = 0; this.flashLight.color.setHex(0xffb45c); }
     }
+    for (const b of this.bolts) {
+      if (b.life <= 0) continue;
+      b.life -= dt;
+      (b.line.material as THREE.LineBasicMaterial).opacity = Math.max(0, b.life / 0.14);
+      if (b.life <= 0) b.line.visible = false;
+    }
     for (const a of this.arcs) {
       if (a.life <= 0) continue;
       a.life -= dt;
@@ -563,6 +602,7 @@ export class Effects {
   }
 
   clear(): void {
+    for (const b of this.bolts) { b.life = 0; b.line.visible = false; }
     for (const a of this.arcs) { a.life = 0; a.mesh.visible = false; }
     for (const w of this.waves) { w.life = 0; w.mesh.visible = false; }
     this.lightTimer = 0;
