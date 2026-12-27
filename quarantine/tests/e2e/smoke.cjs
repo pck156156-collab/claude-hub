@@ -1983,7 +1983,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
           if (!pk) { out[id + (withVest ? '+v' : '')] = { missing: true }; continue; }
           const sc = pk.scale; const uniform = Math.abs(sc.x - sc.y) < 1e-6 && Math.abs(sc.y - sc.z) < 1e-6;
           // 가방 앞(+z 모델 바깥 주머니)이 캐릭터 뒤쪽을 향하는지: 모델 +Z 축의 월드 방향 · 캐릭터 정면 비교
-          const fwdOf = () => { const q = pk.getWorldQuaternion(new THREE_Q()); return new V(0, 0, 1).applyQuaternion(q); };
+          // 바깥(주머니 · 산소통) 쪽 모델 축: 대부분 +Z, 산소통 모델(pack_qrf)은 -Z (등판이 +Z)
+          const outZ = model === 'pack_qrf' ? -1 : 1;
+          const fwdOf = () => { const q = pk.getWorldQuaternion(new THREE_Q()); return new V(0, 0, outZ).applyQuaternion(q); };
           function THREE_Q() { return new g.model.root.quaternion.constructor(); }
           const faceDot = () => { const f = fwdOf(); const body = new V(0, 0, 1).applyQuaternion(torso.getWorldQuaternion(new THREE_Q())); return f.dot(body); };
           const rel = () => pk.getWorldPosition(new V()).applyMatrix4(torso.matrixWorld.clone().invert());

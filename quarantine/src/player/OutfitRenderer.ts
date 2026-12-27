@@ -148,6 +148,9 @@ export class OutfitRenderer {
     const hairCut = this.headMinY + this.headH * 0.64;
     // 모델 조끼 아래 몸통: 조끼 안쪽 면보다 바깥에 있는 셔츠 정점(어깨뼈 · 등)을 조끼 안으로 넣음 → 셔츠가 조끼 밖으로 비치지 않음
     const vestCap = looks.armor?.slot === 'armor' && gearModel(looks.armor.model) ? this.vestCap(looks.armor) : null;
+    // 모델 조끼 아래 몸통 셔츠는 조끼 색에 맞춘 어두운 전투 셔츠로 (조끼 옆 · 겨드랑이 틈으로 밝은 셔츠가 비치지 않게)
+    const under = vestCap && looks.armor?.slot === 'armor' ? new THREE.Color(looks.armor.color).lerp(new THREE.Color(0x15171a), 0.55) : null;
+    const vy1 = this.vestRange[1], tcx = (this.torsoBox.min.x + this.torsoBox.max.x) / 2, tHalf = (this.torsoBox.max.x - this.torsoBox.min.x) / 2;
     const shirt = new THREE.Color(body?.color ?? this.colors.shirt), shirt2 = new THREE.Color(body?.color2 ?? body?.color ?? this.colors.shirt);
     const pants = new THREE.Color(legs?.color ?? this.colors.pants), pants2 = new THREE.Color(legs?.color2 ?? legs?.color ?? this.colors.pants);
     const skin = new THREE.Color(this.colors.skin);
@@ -166,6 +169,7 @@ export class OutfitRenderer {
           if (hands && HAND_BONES.test(nm) && !(hands.fingerless && FINGER_BONES.test(nm))) { set(i, c1.set(hands.color)); bulk = hands.cuff ? 1 + (hands.cuff - 1) * 0.35 : 1.04; }
         } else if (r === 1) {
           set(i, pattern(body?.pattern, cx, cy, cz, shirt, shirt2, c3));
+          if (under && cy < vy1 - 0.03 && (/^(Body|Hips|Abdomen|Torso|UpperLeg[LR])$/.test(nm) || (/^Shoulder[LR]$/.test(nm) && Math.abs(B[i * 3] - tcx) < tHalf * 0.9))) set(i, under);
           bulk = body?.bulk ?? 1;
           if (hands?.cuff && /^Palm[LR]$/.test(nm)) { set(i, c1.set(hands.color)); bulk = hands.cuff; }
         } else if (r === 2) {
@@ -186,6 +190,8 @@ export class OutfitRenderer {
           set(i, y < footMinY + 0.012 ? c2.set(feet.sole ?? feet.color) : c1.set(feet.color));
           bulk = feet.bulk ?? 1;
         }
+        // 원래 색 영역(r ≥ 3)의 푸른 셔츠 자락(찢어진 밑단)도 조끼 아래에선 전투 셔츠 색으로
+        if (under && r >= 3 && /^(Hips|Abdomen|Torso|UpperLeg[LR])$/.test(nm) && B[i * 3 + 1] > this.waistY - 0.2 && (this.fixed[i * 3] + this.fixed[i * 3 + 1] + this.fixed[i * 3 + 2]) / 3 > 0.22 && this.fixed[i * 3 + 2] > this.fixed[i * 3] * 1.08) set(i, under);
         if (vestCap && bulk === 1 && /^(Body|Hips|Abdomen|Torso|Neck|Shoulder[LR])$/.test(nm)) {
           const o = vestCap(B[i * 3], B[i * 3 + 1], B[i * 3 + 2]);
           if (o) { const q = o.applyMatrix4(this.fromBody); P[i * 3] = q.x; P[i * 3 + 1] = q.y; P[i * 3 + 2] = q.z; continue; }
@@ -202,6 +208,9 @@ export class OutfitRenderer {
    * 조끼 안쪽 한계: 몸통 축(몸 공간 cx, cz) 둘레를 높이 2.5cm × 각도 32칸으로 나눠, 칸마다 조끼 정점 반지름의 최댓값 - 두께.
    * 반환 함수는 그 한계보다 바깥인 몸 정점을 한계 - 여유 로 당긴 위치(몸 공간)를, 아니면 null 을 준다. 조끼가 없는 칸(팔 구멍 · 목)은 그대로.
    */
+  /** 마지막으로 맞춘 모델 조끼의 높이 범위 (몸 공간) */
+  private vestRange: [number, number] = [0, 0];
+
   private vestCap(armor: Look): ((x: number, y: number, z: number) => THREE.Vector3 | null) | null {
     const vest = this.partsFor(armor).find((o) => (o as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh | undefined;
     if (!vest) return null;
@@ -210,10 +219,24 @@ export class OutfitRenderer {
     const v = new THREE.Vector3();
     let y0 = Infinity, y1 = -Infinity;
     const pts: number[] = [];
+    const vp: THREE.Vector3[] = [];
     for (let i = 0; i < pa.count; i++) {
       v.fromBufferAttribute(pa, i).applyMatrix4(this.toBody);
-      pts.push(v.x, v.y, v.z); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
+      vp.push(v.clone()); pts.push(v.x, v.y, v.z); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
     }
+    // 저폴리 조끼는 삼각형이 커서 정점만 보면 빈 칸이 생겨 셔츠가 뚫고 나옴 → 삼각형 면 위의 점도 뿌림
+    const ix = vest.geometry.getIndex();
+    const tri = ix ? ix.count : pa.count;
+    for (let t = 0; t + 2 < tri; t += 3) {
+      const a = vp[ix ? ix.getX(t) : t], b = vp[ix ? ix.getX(t + 1) : t + 1], c = vp[ix ? ix.getX(t + 2) : t + 2];
+      const L = Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a));
+      const N = Math.min(12, Math.ceil(L / 0.012));
+      for (let i = 0; i <= N; i++) for (let j = 0; i + j <= N; j++) {
+        const u = i / N, w = j / N, q = 1 - u - w;
+        pts.push(a.x * q + b.x * u + c.x * w, a.y * q + b.y * u + c.y * w, a.z * q + b.z * u + c.z * w);
+      }
+    }
+    this.vestRange = [y0, y1];
     const DY = 0.025, NA = 32, NY = Math.max(1, Math.ceil((y1 - y0) / DY));
     const hi = new Float32Array(NY * NA), lo = new Float32Array(NY * NA).fill(Infinity);
     const bin = (x: number, y: number, z: number): number => {
@@ -232,7 +255,7 @@ export class OutfitRenderer {
       const b = bin(x, y, z);
       if (hi[b] <= 0) return null;
       // 조끼 두께의 절반 안쪽까지 (얇은 조끼도 최소 1.2cm 안)
-      const cap = hi[b] - Math.max(0.012, (hi[b] - lo[b]) * 0.5) - 0.006;
+      const cap = hi[b] - Math.max(0.014, (hi[b] - lo[b]) * 0.5) - 0.01;
       const r = Math.hypot(x - cx, z - cz);
       if (r <= cap || r < 1e-4) return null;
       const k = cap / r;
@@ -373,7 +396,8 @@ export class OutfitRenderer {
         const gm = gearModel(look.model);
         if (gm && head) {
           // 안전모는 챙이 넓어 상자가 커야 하고, 눈을 가리지 않게 조금 위로
-          const [b0, t0, kw, kd] = look.kind === 'hardhat' ? [0.6, 1.22, 1.62, 1.62] : [0.46, 1.17, 1.42, 1.38];
+          // 격리부대 방호 헬멧: 얼굴 전체를 덮는 바이저 헬멧 → 턱 아래부터 머리 위까지
+          const [b0, t0, kw, kd] = look.kind === 'hardhat' ? [0.6, 1.22, 1.62, 1.62] : look.model === 'helmet_qrf' ? [-0.04, 1.12, 1.3, 1.34] : [0.46, 1.17, 1.42, 1.38];
           const bottom = this.headMinY + H * b0, topY = this.headMinY + H * t0;
           return [this.fitRigid(gm, head, new THREE.Vector3(this.headC.x, (bottom + topY) / 2, this.headC.z + this.headD * 0.02), new THREE.Vector3(this.headW * kw, topY - bottom, this.headD * kd), 0)];
         }
@@ -488,7 +512,7 @@ export class OutfitRenderer {
     const fit = look.model ? BACKPACK_FITS[look.model] : undefined;
     if (gm && fit) {
       const out: THREE.Object3D[] = [this.fitPack(gm, fit, torso, armor)];
-      if (fit.strap) out.push(this.packStraps(fit.strap));
+      if (fit.strap) out.push(this.packStraps(fit.strap, armor));
       return out;
     }
     // 등에 살짝 파묻히게 (자세가 바뀌어도 틈이 보이지 않도록)
@@ -652,7 +676,7 @@ export class OutfitRenderer {
    * 등(가방 윗부분 아래) → 어깨 위 → 가슴(목 - frontDrop)까지 길을 만든다. 정점마다 가장 가까운 몸 정점의 뼈 가중치를 복사 →
    * 팔 · 몸통 · 숨쉬기 움직임을 몸과 똑같이 따라가 뚫거나 뜨지 않음.
    */
-  private packStraps(st: { color: number; width: number; frontDrop: number }): THREE.Object3D {
+  private packStraps(st: { color: number; width: number; frontDrop: number }, armor?: Look): THREE.Object3D {
     const T = this.torsoBox, W = T.max.x - T.min.x, cx = (T.min.x + T.max.x) / 2, cz = (T.min.z + T.max.z) / 2;
     const B = this.base, span = this.neckY - this.waistY;
     const src = this.mesh.geometry;
@@ -669,6 +693,20 @@ export class OutfitRenderer {
         if (!/^(Torso|Abdomen|Neck|Shoulder[LR]|UpperArm[LR])$/.test(this.boneNames[this.dom[i]])) continue;
         prof.push(i);
       }
+      // 조끼를 입었으면 같은 단면의 조끼 정점도 윤곽에 넣음 → 끈이 조끼 안으로 파묻히지 않고 조끼 위로 지나감
+      const vest: [number, number][] = [];
+      if (armor) {
+        const v = new THREE.Vector3();
+        for (const o of this.partsFor(armor)) {
+          const m = o as THREE.SkinnedMesh;
+          if (!m.isSkinnedMesh) continue;
+          const pa = m.geometry.getAttribute('position');
+          for (let i = 0; i < pa.count; i++) {
+            v.fromBufferAttribute(pa, i).applyMatrix4(this.toBody);
+            if (Math.abs(v.x - sx) <= 0.025) vest.push([v.y - cy, v.z - cz]);
+          }
+        }
+      }
       // 각도: 0 = 위, -π/2 = 뒤(-z), +π/2 = 앞(+z). 뒤 아래 → 앞 아래
       // 각도별 가장 바깥 점(반지름) → 비어 있으면 이웃으로 채우고, 오목한 곳에서 띠가 들쭉날쭉하지 않게 펴기
       const angs: number[] = [], rad: number[] = [], idx: number[] = [];
@@ -681,6 +719,10 @@ export class OutfitRenderer {
           const along = y * dy + z * dz, perp = Math.abs(-y * dz + z * dy);
           if (along <= 0 || perp > 0.025) continue;
           if (along > bd) { bd = along; best = i; }
+        }
+        if (best >= 0) for (const [y, z] of vest) {
+          const along = y * dy + z * dz, perp = Math.abs(-y * dz + z * dy);
+          if (along > bd && perp <= 0.03) bd = along;
         }
         angs.push(ang); rad.push(best < 0 ? NaN : bd); idx.push(best);
       }

@@ -29,13 +29,13 @@ const BACK = Math.PI;
 
 export const BACKPACK_FITS: Record<string, BackpackFit> = {
   // 낡은 배낭: 작은 데이팩, 어깨 바로 아래부터 등 가운데까지
-  pack_old: { modelId: 'pack_old', rotation: [0.04, BACK, 0], height: 0.44, maxWidth: 0.78, top: -0.05, backContact: -0.008, offset: [0, 0, 0], strap: { color: 0x1d1b18, width: 0.05, frontDrop: 0.2 } },
+  pack_old: { modelId: 'pack_old', rotation: [0.04, BACK, 0], height: 0.42, maxWidth: 0.7, top: -0.05, backContact: -0.014, offset: [0, 0, 0], strap: { color: 0x1d1b18, width: 0.05, frontDrop: 0.2 } },
   // 등산 배낭: 몸통보다 조금 긴 배낭 (밑에 침낭) — 위가 어깨 위로 조금 올라옴
-  pack_hiking: { modelId: 'pack_hiking', rotation: [0.05, BACK, 0], height: 0.72, maxWidth: 0.82, top: 0.07, backContact: -0.01, offset: [0, 0, 0], strap: { color: 0x15181c, width: 0.06, frontDrop: 0.24 } },
+  pack_hiking: { modelId: 'pack_hiking', rotation: [0.05, BACK, 0], height: 0.6, maxWidth: 0.72, top: 0.03, backContact: -0.016, offset: [0, 0, 0], strap: { color: 0x15181c, width: 0.06, frontDrop: 0.24 } },
   // 군용 배낭: 폭 · 두께가 있는 중형
-  pack_mil: { modelId: 'pack_mil', rotation: [0.04, BACK, 0], height: 0.52, maxWidth: 0.84, top: -0.02, backContact: -0.01, offset: [0, 0, 0], strap: { color: 0x2c2f22, width: 0.06, frontDrop: 0.24 } },
+  pack_mil: { modelId: 'pack_mil', rotation: [0.04, BACK, 0], height: 0.47, maxWidth: 0.74, top: -0.03, backContact: -0.016, offset: [0, 0, 0], strap: { color: 0x2c2f22, width: 0.06, frontDrop: 0.24 } },
   // 무전 배낭: 안테나 포함 높이, 무전기 몸체는 어깨 아래
-  pack_radio: { modelId: 'pack_radio', rotation: [0.03, BACK, 0], height: 0.66, maxWidth: 0.82, top: 0.13, backContact: -0.008, offset: [0, 0, 0], strap: { color: 0x17181a, width: 0.06, frontDrop: 0.24 } },
-  // 산소 공급 장치(격리부대 대형 배낭): 실루엣 유지, 어깨 높이
-  pack_qrf: { modelId: 'pack_qrf', rotation: [0.04, BACK, 0], height: 0.6, maxWidth: 0.8, top: 0.03, backContact: -0.01, offset: [0, 0, 0], strap: { color: 0x1f2019, width: 0.065, frontDrop: 0.26 } },
+  pack_radio: { modelId: 'pack_radio', rotation: [0.03, BACK, 0], height: 0.58, maxWidth: 0.7, top: 0.09, backContact: -0.014, offset: [0, 0, 0], strap: { color: 0x17181a, width: 0.06, frontDrop: 0.24 } },
+  // 산소 공급 장치: 산소통 2개 + 등판 (모델 등판이 +Z 라 돌리지 않음), 위 밸브가 어깨 높이
+  pack_qrf: { modelId: 'pack_qrf', rotation: [0.04, 0, 0], height: 0.6, maxWidth: 0.7, top: 0.04, backContact: -0.02, offset: [0, 0, 0], strap: { color: 0x1c1d1f, width: 0.06, frontDrop: 0.24 } },
 };

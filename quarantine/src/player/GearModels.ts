@@ -32,7 +32,7 @@ let loaded = false;
 export const gearModelsDone = (): boolean => loaded;
 
 /** 높이 frac 아래로 내려가는 삼각형(정점 하나라도)을 뺀 지오메트리 */
-function cutBelow(geo: THREE.BufferGeometry, frac: number): THREE.BufferGeometry {
+export function cutBelow(geo: THREE.BufferGeometry, frac: number): THREE.BufferGeometry {
   geo.computeBoundingBox();
   const bb = geo.boundingBox!, y0 = bb.min.y + (bb.max.y - bb.min.y) * frac;
   const pos = geo.getAttribute('position');
@@ -59,8 +59,7 @@ export async function loadGearModels(loader: GLTFLoader, read: (url: string) => 
       const src = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial;
       const material = new THREE.MeshStandardMaterial({ map: src.map ?? null, color: src.map ? 0xffffff : src.color, roughness: 0.82, metalness: 0.08, side: THREE.DoubleSide });
       if (material.map) material.map.colorSpace = THREE.SRGBColorSpace;
-      // 헬멧: 얼굴을 가로지르는 턱끈(아래쪽 30%)은 잘라냄
-      models.set(name, { geometry: name === 'helmet_qrf' ? cutBelow(geo, 0.3) : geo, material });
+      models.set(name, { geometry: geo, material });
     } catch (err) {
       console.warn(`장비 모델(${name})을 불러오지 못해 예전 부품을 씁니다:`, err);
     }
