@@ -195,7 +195,7 @@ export const CASUAL_SKIN: SkinRig = {
   curl: [0.95, 1.15],
   // 굵기는 그대로 두고 허리 아래 선만 다듬음: 원래 바지는 곧은 통에 밑단이 벌어져(발목이 무릎보다 넓음) 허리에서 내려오는 선이 어색했음.
   // 엉덩이를 살짝 채우고 허벅지 → 무릎 → 발목으로 자연스럽게 좁아지게. 몸통 · 팔은 모델 그대로
-  bulk: { torso: 1, arm: 1, hand: 1, leg: 1, pelvis: 1.06, legProfile: [[0, 1.06], [0.18, 1.04], [0.5, 0.95], [0.78, 0.88], [1, 0.84]] },
+  bulk: { torso: 1, arm: 1, hand: 1, leg: 1, pelvis: 1.06, legProfile: [[0, 1.06], [0.2, 1.05], [0.5, 1.0], [0.8, 0.95], [1, 0.93]] },
 };
 
 /** Mixamo 표준 뼈대 (접두어 없는 이름 · 손가락 4개 × 3마디) */
@@ -302,6 +302,7 @@ const _e = new THREE.Vector3();
 const _f = new THREE.Vector3();
 const _st0 = new THREE.Vector3(), _st1 = new THREE.Vector3(), _st2 = new THREE.Vector3(), _st3 = new THREE.Vector3(), _st4 = new THREE.Vector3(), _st5 = new THREE.Vector3(), _st6 = new THREE.Vector3(), _st7 = new THREE.Vector3();
 const _st8 = new THREE.Quaternion();
+const _lgR = new THREE.Quaternion(), _lgI = new THREE.Quaternion(), _lgD = new THREE.Vector3();
 const _g1 = new THREE.Vector3();
 const _g2 = new THREE.Vector3();
 const _g3 = new THREE.Vector3();
@@ -1019,7 +1020,14 @@ export class PlayerSkin {
       _hm2.makeBasis(dirA, n, _hx.crossVectors(dirA, n));
       _q.setFromRotationMatrix(_hm2.multiply(_hm1.transpose()));
       setWorld(L.a, _q.multiply(L.restQA), null);
-    } else setWorld(L.a, _q.setFromUnitVectors(L.restDirA, dirA).multiply(L.restQA), null);
+    } else {
+      // 다리: 골반이 휴식 자세에서 돈 만큼 휴식 방향 · 자세를 같이 돌린 뒤 최단 회전.
+      // (세계 기준 휴식 자세에서 바로 돌리면 캐릭터가 뒤로 돌아선 동안(메뉴 · 남쪽 이동) 허벅지 · 정강이가 180° 비틀려
+      //  다리 앞면이 뒤를 보고 골반 · 사타구니가 꼬여 가늘고 어색해 보였다)
+      this.root.getWorldQuaternion(_lgR).multiply(_lgI.copy(this.restRootQ).invert());
+      const rd = _lgD.copy(L.restDirA).applyQuaternion(_lgR);
+      setWorld(L.a, _q.setFromUnitVectors(rd, dirA).multiply(_lgR).multiply(L.restQA), null);
+    }
     // 아래 뼈 → 손 (실제 팔꿈치 위치에서)
     const E = L.b.getWorldPosition(_a);
     const dirB = _s.subVectors(T, E);
@@ -1126,6 +1134,8 @@ export class PlayerSkin {
     const si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight');
     const names = mesh.skeleton.bones.map((b) => b.name);
     // 정점: 휴식 자세 월드 위치 · 가장 큰 가중치 뼈
+    // 뼈 행렬을 먼저 갱신 (첫 그리기 전이면 뼈 행렬이 0이라 모든 정점이 몸 중심 한 점으로 모여, 칼집이 다리 사이에 달렸음)
+    mesh.skeleton.update();
     const n = g.getAttribute('position').count;
     const P = new Float32Array(n * 3);
     const dom: string[] = new Array(n);
@@ -1157,7 +1167,7 @@ export class PlayerSkin {
     // 칼: 허벅지 위쪽 1/4 높이에 손잡이, 칼집 두께만큼 띄움
     const ky = hipR.y - thighLen * 0.18;
     const k = outer(ky - thighLen * 0.25, ky + 0.02, -1, legR);
-    if (k) spots.push(['knife', get(R.leg[1][0]), new THREE.Vector3(k.x - 0.022, ky, k.z + 0.01), new THREE.Euler(Math.PI + 0.04, 0, 0.06)]);
+    if (k) spots.push(['knife', get(R.leg[1][0]), new THREE.Vector3(k.x + 0.016, ky, k.z + 0.01), new THREE.Euler(Math.PI + 0.04, 0, 0.06)]);
     // 마체테: 허리띠 높이 왼쪽에 손잡이, 날은 허벅지 바깥을 따라 아래 · 살짝 뒤로
     const my = hipL.y + 0.02;
     const m = outer(my - thighLen * 0.45, my + 0.03, 1, legL);
