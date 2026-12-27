@@ -1,5 +1,5 @@
 /* QUARANTINE 서비스 워커 (빌드 때 vite.config.ts 가 버전 · 파일 목록을 채워 dist/sw.js 로 만든다) */
-const VERSION = '1.0.0-7f7353f7e7';
+const VERSION = '1.0.0-073c7ec9c8';
 const CACHE = `quarantine-${VERSION}`;
 const PRECACHE = [
   "./",
@@ -39,14 +39,14 @@ const PRECACHE = [
   "./assets/guns-vJB3SKhe.glb",
   "./assets/helmet_hard-iHOv3acO.glb",
   "./assets/helmet_nvg-DJOZa_fZ.glb",
-  "./assets/helmet_qrf-CSV2ZlSE.glb",
+  "./assets/helmet_qrf-CqvNiztv.glb",
   "./assets/helmet_tac-BnPzqn-a.glb",
   "./assets/hero-B9n_nGvq.glb",
   "./assets/hero-anims-BFC4H6Uw.glb",
   "./assets/hero-anims-hf-PIAyi4co.glb",
   "./assets/hero-hf-DmjkSI8L.glb",
   "./assets/hurt-BlkzTIB3.mp3",
-  "./assets/index-CMWU6YXr.js",
+  "./assets/index-BpShvdLD.js",
   "./assets/index-CwyFZmRu.css",
   "./assets/level_up-BV1D77Ur.mp3",
   "./assets/melee_hit-CqxHQPcM.mp3",
@@ -55,7 +55,7 @@ const PRECACHE = [
   "./assets/pack_hiking-c2fBmJU2.glb",
   "./assets/pack_mil-BM70Ar0q.glb",
   "./assets/pack_old-DgOsyDxw.glb",
-  "./assets/pack_qrf-rDLLbuuv.glb",
+  "./assets/pack_qrf-B3zxpCJr.glb",
   "./assets/pack_radio-DXah_NEe.glb",
   "./assets/pickup-CkCEKVnY.mp3",
   "./assets/plague-BPj9haE6.glb",
@@ -94,8 +94,8 @@ const PRECACHE = [
   "./assets/vest_police-C0I0cPQO.glb",
   "./assets/vest_qrf-D0ey2ls0.glb",
   "./assets/weapon_switch-BZzIAbyI.mp3",
-  "./assets/web-CbFwd3TG.js",
-  "./assets/web-CrCJDcpM.js",
+  "./assets/web-BGMfCVCz.js",
+  "./assets/web-CXiSp7GF.js",
   "./assets/zombie-DuwIH2DJ.glb",
   "./icons/apple-touch-icon.png",
   "./icons/icon-192.png",
