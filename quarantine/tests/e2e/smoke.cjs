@@ -1541,8 +1541,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     // 1.5초(약 15발) 동안: 한 발 15, 치명타 없음 → 피해는 15의 배수 근처 · 초당 8~11발
     const ok = r.slots.join() === 'medkit,drone' && r.count === 1 && r.fire.use && r.fire.again === 'active' && r.fire.active &&
       r.fire.shots >= 12 && r.fire.shots <= 22 && r.fire.dealt >= 120 && r.fire.farDealt === 0 && r.fire.target && r.fire.follow < 2.5 && r.fire.h > 1.8 &&
-      r.visible && r.follow2 < 2.5 && r.mastery && r.after.active && r.after.visible && r.after.again === 'active' && r.moving.dealt >= 150 && r.moving.hitAny >= 2 && !r.newRun.active && r.newRun.count === 1 && r.cards === 8 && r.droneCard && errs.length === 0;
-    rec('S31', '전투 드론: 시작 1개 · 띄우면 따라감(높이 약 2.3 m) · 14m 안 적만 자동 사격(초당 약 10발 · 한 발 15) · 걸어오는 좀비 실제 명중 · 작동 중 재사용 불가 · 판 끝까지 유지(새 판은 꺼짐) · 숙련도 영향 없음 · 업적 탭 카드 8종',
+      r.visible && r.follow2 < 2.5 && r.mastery && r.after.active && r.after.visible && r.after.again === 'active' && r.moving.dealt >= 150 && r.moving.hitAny >= 2 && !r.newRun.active && r.newRun.count === 1 && r.cards === 14 && r.droneCard && errs.length === 0;
+    rec('S31', '전투 드론: 시작 1개 · 띄우면 따라감(높이 약 2.3 m) · 14m 안 적만 자동 사격(초당 약 10발 · 한 발 15) · 걸어오는 좀비 실제 명중 · 작동 중 재사용 불가 · 판 끝까지 유지(새 판은 꺼짐) · 숙련도 영향 없음 · 업적 탭 카드 14종',
       ok, `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();
@@ -1613,7 +1613,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       return out;
     });
     const ok = r.pickLocked === false && r.noCredits === 'credits' && r.buy && r.credits1 === 8000 && r.again === 'owned' && r.pickOk &&
-      r.locked === 'drone,sentry' && r.armed && r.bought && r.lackText &&
+      r.locked === 'airstrike,drone,flamer,sentry' && r.armed && r.bought && r.lackText &&
       r.sentry.use && r.sentry.again === 'active' && r.sentry.active && r.sentry.shots >= 10 && r.sentry.dealt >= 200 && r.sentry.farDealt === 0 && r.sentry.target && r.sentry.placed < 3 && r.sentryVisible && r.sentryGone &&
       r.rpg.use && r.rpg.used === 1 && r.rpg.blasts === 1 && r.rpg.hit === 3 && r.rpg.dmg >= 300 && !r.rpg.playerHurt && errs.length === 0;
     rec('S32', '유료 전술 보급품: 사기 전 선택 불가 · 크레딧 부족 · 구매 1회 · 카드 두 번 눌러 구매 · 센트리건(12m 안 자동 사격 · 밖 무시 · 25초 뒤 철수) · RPG(처음 닿는 적에서 폭발 · 범위 피해 · 플레이어 무피해)',
@@ -1700,6 +1700,106 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       r.streak === 3 && r.streakReset === 0 && r.leech >= 8 && r.leech <= 16 &&
       !r.ownsSentry && r.waveSentry && !r.droneOfferedWithoutDrone && r.droneMul === 1 && Math.abs(r.droneMul2 - 1.5) < 1e-6 && errs.length === 0;
     rec('S33', '레벨업 특수 능력: 시체 폭발(옆 적 피해 · 연쇄 없음) · 전격 탄(4m 안 2마리) · 방어 구체(붙은 적만) · 연속 처치(3초 뒤 초기화) · 흡혈 탄(초당 상한) · 지원 포탑(웨이브마다 · 구매 불필요) · 드론 과급(드론 있을 때만)',
+      ok, `${JSON.stringify(r)} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
+  // ══ S34. 5차 전술 보급품: 클레이모어 · 바리케이드 · 아드레날린 · 연막탄 · 화염방사기 · 포격 요청
+  {
+    const { ctx, p, errs } = await open(b, fileUrl);
+    await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    const r = await p.evaluate(() => {
+      const g = window.__game;
+      const out = {};
+      const k = 'quarantine.profile.v1'; const raw = localStorage.getItem(k); if (raw) { const d = JSON.parse(raw); d.credits = 99999; localStorage.setItem(k, JSON.stringify(d)); } g.profile.data.credits = 99999;
+      g.goToMenu();
+      out.buyFlamer = g.profile.buyTactical('flamer').ok;
+      out.buyStrike = g.profile.buyTactical('airstrike').ok;
+      const start = (a, b2) => { g.profile.setTactical([a, b2]); g.startRun(); g.stop(); g.zombies.spawningEnabled = false; g.player.receiveAttack = () => false; for (const z of g.zombies.zombies) z.alive = false; };
+      const hold = (zs) => { for (const z of zs) if (z.alive) { z.state = 'hit'; z.stunTime = 9; z.stateTime = 0; } };
+      const run = (n, zs) => { for (let i = 0; i < n; i++) { if (zs) hold(zs); g.advance(1 / 60, false); } };
+      const ahead = (d, side = 0) => { const P = g.player.position, y = g.player.bodyAimYaw; return [P.x + Math.sin(y) * d + Math.cos(y) * side, P.z + Math.cos(y) * d - Math.sin(y) * side]; };
+      const T = g.tactical, X = T.extra;
+      // 클레이모어 + 바리케이드
+      start('claymore', 'barricade');
+      const u1 = T.use(0, g.player);
+      run(60);
+      const c = X.claymores[0];
+      const at = (d, side = 0) => [c.x + Math.sin(c.yaw) * d + Math.cos(c.yaw) * side, c.z + Math.cos(c.yaw) * d - Math.sin(c.yaw) * side];
+      const far = g.zombies.spawnKind('walker', ...at(9));
+      run(30, [far]);
+      out.mineWaits = c.active;
+      const near = [g.zombies.spawnKind('walker', ...at(2.2)), g.zombies.spawnKind('walker', ...at(4, 0.8))];
+      const behind = g.zombies.spawnKind('walker', ...at(-4));
+      hold([...near, behind]);
+      const nh = near.map((z) => z.health), bh = behind.health;
+      run(20, [...near, behind, far]);
+      out.mine = { use: u1.ok, blasts: X.stats.claymoreBlasts, nearHit: near.filter((z, i) => !z.alive || z.health < nh[i]).length, behindDealt: Math.round(bh - behind.health), gone: !c.active };
+      g.zombies.reset();
+      const u2 = T.use(1, g.player);
+      const B = X.barricade;
+      // 바리케이드 뒤 5m 에서 플레이어 쪽으로 걸어오는 좀비 → 막힘
+      const bz = g.zombies.spawnKind('walker', B.x + Math.sin(B.yaw) * 5, B.z + Math.cos(B.yaw) * 5);
+      g.player.position.x -= Math.sin(B.yaw) * 2; g.player.position.z -= Math.cos(B.yaw) * 2;
+      run(60 * 6);
+      const along = (bz.position.x - B.x) * Math.sin(B.yaw) + (bz.position.z - B.z) * Math.cos(B.yaw);
+      out.wall = { use: u2.ok, active: B.active, blocked: X.stats.barricadeBlocked > 0, zombieAhead: along > 0, hpLost: Math.round(600 - B.hp) };
+      g.zombies.reset();
+      // 아드레날린 + 연막탄
+      start('adrenaline', 'smoke');
+      const sp0 = g.player.moveSpeed, fr0 = g.weapon.stats.fireRate;
+      T.kit.counts.adrenaline = 2;
+      const u3 = T.use(0, g.player);
+      run(2);
+      const again = T.use(0, g.player);
+      out.adr = { use: u3.ok, speed: +(g.player.moveSpeed / sp0).toFixed(2), fire: +(g.weapon.stats.fireRate / fr0).toFixed(2) };
+      run(60 * 8);
+      out.adr.after = +(g.player.moveSpeed / sp0).toFixed(2); out.adr.again = again.reason;
+      g.player.aimDistance = 6;
+      const u4 = T.use(1, g.player);
+      run(40);
+      const sm = X.smokes.find((s) => s.active);
+      const inZ = sm ? g.zombies.spawnKind('walker', sm.x + 1, sm.z) : null;
+      run(5);
+      out.smoke = { use: u4.ok, active: !!sm, slowed: inZ ? inZ.slowT > 0 && inZ.slowMul < 0.6 : false, playerIn: sm ? X.inSmoke(g.player.position.x, g.player.position.z) : null,
+        canSpitOutside: null };
+      if (sm) { g.player.position.set(sm.x, 0, sm.z); out.smoke.hidden = X.inSmoke(sm.x, sm.z); }
+      g.zombies.reset();
+      // 화염방사기 + 포격
+      start('flamer', 'airstrike');
+      run(20);
+      const fz = [g.zombies.spawnKind('tank', ...ahead(3.5)), g.zombies.spawnKind('tank', ...ahead(4.5, 0.8))];
+      const fside = g.zombies.spawnKind('tank', ...ahead(0, 7.5));
+      hold([...fz, fside]);
+      const fh = fz.map((z) => z.health), sh = fside.health;
+      const u5 = T.use(0, g.player);
+      run(60 * 3, [...fz, fside]);
+      out.fdbg = { ticks: X.stats.flamerTicks, yaw: +g.player.bodyAimYaw.toFixed(2), rel: fz.map((z) => [+(z.position.x - g.player.position.x).toFixed(1), +(z.position.z - g.player.position.z).toFixed(1)]), alive: fz.map((z) => z.alive) };
+      out.flamer = { use: u5.ok, active: X.flamer.active, dealt: fz.map((z, i) => Math.round(fh[i] - z.health)), sideDealt: Math.round(sh - fside.health) };
+      run(60 * 3.2, [...fz, fside]);
+      out.flamer.over = !X.flamer.active;
+      g.zombies.reset();
+      g.player.aimDistance = 12;
+      const [ax, az] = ahead(12);
+      const sz = [g.zombies.spawnKind('tank', ax, az), g.zombies.spawnKind('walker', ax + 1.2, az)];
+      hold(sz);
+      const szh = sz.map((z) => z.health), ph = g.player.health;
+      const u6 = T.use(1, g.player);
+      run(60, sz);
+      out.strike = { use: u6.ok, early: X.stats.shells };
+      run(120, sz);
+      out.strike.shells = X.stats.shells; out.strike.hit = sz.filter((z, i) => !z.alive || z.health < szh[i]).length; out.strike.playerHurt = g.player.health < ph; out.strike.done = !X.strike.active;
+      return out;
+    });
+    const ok = r.buyFlamer && r.buyStrike &&
+      r.mine.use && r.mineWaits && r.mine.blasts === 1 && r.mine.nearHit === 2 && r.mine.behindDealt === 0 && r.mine.gone &&
+      r.wall.use && r.wall.blocked && r.wall.zombieAhead && r.wall.hpLost > 0 &&
+      r.adr.use && r.adr.speed === 1.3 && r.adr.fire > 1.15 && r.adr.again === 'active' && r.adr.after === 1 &&
+      r.smoke.use && r.smoke.active && r.smoke.slowed && r.smoke.hidden &&
+      r.flamer.use && r.flamer.active && r.flamer.dealt[0] >= 150 && r.flamer.dealt[1] >= 100 && r.flamer.sideDealt === 0 && r.flamer.over &&
+      r.strike.use && r.strike.early === 0 && r.strike.shells === 3 && r.strike.hit === 2 && !r.strike.playerHurt && r.strike.done && errs.length === 0;
+    rec('S34', '5차 전술 보급품: 클레이모어(앞쪽만 · 1회) · 바리케이드(좀비 막음 · 내구도) · 아드레날린(8초 +30%) · 연막(감속 · 숨기) · 화염방사기(앞 부채꼴 · 6초) · 포격(1.8초 뒤 3발 · 무피해)',
       ok, `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();

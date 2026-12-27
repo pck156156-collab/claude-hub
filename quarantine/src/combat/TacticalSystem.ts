@@ -3,6 +3,7 @@ import { CollisionWorld, RayHit } from '../world/Collision';
 import { TACTICAL, TacticalId, TacticalKit, UseResult } from '../meta/Tactical';
 import type { GroundHazards } from './GroundHazards';
 import type { Zombie } from '../enemies/Zombie';
+import { ExtraFx, ExtraPlayer, TacticalExtra } from './TacticalExtra';
 
 /**
  * 전술 보급품 사용 (판 안). 수량 · 사용 가능 판정은 TacticalKit, 효과 · 투척 · 표시는 여기.
@@ -22,7 +23,7 @@ export interface TacticalPlayer {
   aimDistance: number;
   heal(n: number): number;
 }
-export interface TacticalFx {
+export interface TacticalFx extends ExtraFx {
   shockwave(x: number, z: number, radius: number, color: number, life?: number, alpha?: number): void;
   explosion(center: THREE.Vector3, radius: number): void;
   dustBurst(center: THREE.Vector3, scale: number): void;
@@ -42,6 +43,8 @@ type DroneTarget = Pick<Zombie, 'alive' | 'position' | 'id'> & { stats: { kind: 
 
 export class TacticalSystem {
   readonly kit = new TacticalKit();
+  /** 5차 추가 보급품 (지뢰 · 방벽 · 아드레날린 · 연막 · 화염방사기 · 포격) */
+  readonly extra: TacticalExtra;
   private readonly flights: Flight[] = [];
   /** 날아가는 물건 (슬롯마다 EMP · 소이탄 · 유인 장치 모델 중 하나만 보임) */
   private readonly flightMeshes: THREE.Group[] = [];
@@ -102,6 +105,9 @@ export class TacticalSystem {
     const empPin = g(new THREE.TorusGeometry(0.028, 0.008, 6, 12).translate(0.05, 0.13, 0));
     const fireBody = cyl(0.06, 0.07, 0.2, -0.01), fireNeck = cyl(0.03, 0.05, 0.06, 0.12, 8), fireTip = g(new THREE.SphereGeometry(0.035, 8, 6).translate(0, 0.17, 0));
     const dcBody = g(new THREE.BoxGeometry(0.16, 0.08, 0.12)), dcLens = g(new THREE.SphereGeometry(0.045, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.04, 0));
+    this.extra = new TacticalExtra(scene, collision, fx);
+    const smokeBody = cyl(0.06, 0.06, 0.2, 0), smokeCap = cyl(0.04, 0.05, 0.05, 0.12, 8);
+    const smokeMat = m(new THREE.MeshStandardMaterial({ color: 0x7c8a6a, roughness: 0.7 }));
     const build = (parts: [THREE.BufferGeometry, THREE.Material][]): THREE.Group => {
       const grp = new THREE.Group();
       for (const [geo, mat] of parts) { const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; grp.add(mesh); }
@@ -113,8 +119,9 @@ export class TacticalSystem {
       const emp = build([[empBody, metal], [empBand, empGlow], [empCap, dark], [empPin, metal]]);
       const fire = build([[fireBody, red], [fireNeck, dark], [fireTip, fireGlow]]);
       const dec = build([[dcBody, dark], [dcLens, decoyGlow]]);
-      emp.name = 'emp'; fire.name = 'incendiary'; dec.name = 'decoy';
-      slot.add(emp, fire, dec);
+      const smk = build([[smokeBody, smokeMat], [smokeCap, dark]]);
+      emp.name = 'emp'; fire.name = 'incendiary'; dec.name = 'decoy'; smk.name = 'smoke';
+      slot.add(emp, fire, dec, smk);
       slot.scale.setScalar(1.6);
       slot.visible = false;
       scene.add(slot);
@@ -227,6 +234,7 @@ export class TacticalSystem {
     this.sentry.active = false;
     this.sentryTarget = null;
     for (const r of this.rockets) r.active = false;
+    this.extra.reset();
     this.render(1);
   }
 
@@ -236,6 +244,8 @@ export class TacticalSystem {
     // 드론은 작동 중이면 수량과 관계없이 '작동 중' (보호막과 같은 규칙)
     if (id === 'drone' && this.drone.active && !p.dead) return { ok: false, reason: 'active', id };
     if (id === 'sentry' && this.sentry.active && !p.dead) return { ok: false, reason: 'active', id };
+    const blk = p.dead ? null : this.extra.blocked(id);
+    if (blk && this.kit.counts[id] > 0) return { ok: false, reason: blk, id };
     const r = this.kit.check(id, p);
     if (!r.ok) return { ...r, id };
     const def = TACTICAL[id];
@@ -252,6 +262,8 @@ export class TacticalSystem {
       this.stats.drones++;
     } else if (id === 'sentry') {
       this.deploySentry(p);
+    } else if (id === 'claymore' || id === 'barricade' || id === 'adrenaline' || id === 'flamer' || id === 'airstrike') {
+      this.extra.use(id, p);
     } else if (id === 'rpg') {
       const r = this.rockets.find((o) => !o.active);
       if (!r) return { ok: false, reason: 'state', id };
@@ -303,8 +315,9 @@ export class TacticalSystem {
   /** 드론 발사 속도 배율 (레벨업 '드론 과급') */
   droneRateMul = 1;
 
-  step(dt: number, zombies: readonly Zombie[], player?: { readonly position: THREE.Vector3; readonly dead: boolean }): void {
+  step(dt: number, zombies: readonly Zombie[], player?: ExtraPlayer): void {
     this.clock += dt;
+    if (player) this.extra.step(dt, zombies, player);
     if (this.drone.active) this.stepDrone(dt, zombies, player);
     if (this.sentry.active) this.stepSentry(dt, zombies);
     for (const r of this.rockets) if (r.active) this.stepRocket(r, dt, zombies);
@@ -503,6 +516,8 @@ export class TacticalSystem {
       this.hazards.spawnFire(x, z, def.radius ?? 3, def.time ?? 5, def.dps ?? 30);
       this.fx.explosion(this.v, (def.radius ?? 3) * 0.6);
       this.stats.fires++;
+    } else if (id === 'smoke') {
+      this.extra.landSmoke(x, z);
     } else if (id === 'decoy') {
       Object.assign(this.decoy, { active: true, x, z, t: def.time ?? 6, pulse: 0 });
       this.fx.dustBurst(this.v, 0.6);
@@ -511,6 +526,7 @@ export class TacticalSystem {
   }
 
   render(_alpha: number, dt = 0): void {
+    this.extra.render();
     const dr = this.drone;
     this.droneMesh.visible = dr.active;
     if (dr.active) {
@@ -557,6 +573,7 @@ export class TacticalSystem {
   }
 
   dispose(): void {
+    this.extra.dispose();
     for (const m of this.flightMeshes) this.scene.remove(m);
     this.scene.remove(this.beacon, this.droneMesh, this.sentryMesh, ...this.rocketMeshes);
     for (const x of this.kitRes.geos) x.dispose();

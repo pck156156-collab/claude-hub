@@ -5,8 +5,9 @@
  * - 판이 끝나면 남은 수량은 사라진다 (저장하지 않음). 장비 보급 상자(가챠)에서는 나오지 않는다
  * 확률 · 수량 · 효과 수치는 모두 이 파일의 데이터로 조정한다.
  */
-export type TacticalId = 'emp' | 'medkit' | 'shield' | 'decoy' | 'incendiary' | 'drone' | 'sentry' | 'rpg';
-export const TACTICAL_IDS: TacticalId[] = ['emp', 'medkit', 'shield', 'decoy', 'incendiary', 'rpg', 'sentry', 'drone'];
+export type TacticalId = 'emp' | 'medkit' | 'shield' | 'decoy' | 'incendiary' | 'drone' | 'sentry' | 'rpg'
+  | 'claymore' | 'barricade' | 'adrenaline' | 'smoke' | 'flamer' | 'airstrike';
+export const TACTICAL_IDS: TacticalId[] = ['emp', 'medkit', 'shield', 'decoy', 'incendiary', 'claymore', 'barricade', 'adrenaline', 'smoke', 'rpg', 'flamer', 'sentry', 'airstrike', 'drone'];
 
 export interface TacticalDef {
   id: TacticalId;
@@ -33,6 +34,14 @@ export interface TacticalDef {
   damage?: number; fireRate?: number; spreadDeg?: number;
   /** 로켓 비행 속도 (m/s) */
   speed?: number;
+  /** 바리케이드 내구도 */
+  hp?: number;
+  /** 아드레날린: 이동 · 연사 보너스 */
+  boost?: number;
+  /** 포격: 포탄 수 · 첫 탄까지 시간 */
+  shells?: number; delay?: number;
+  /** 화염방사기 · 클레이모어: 부채꼴 반각(도) */
+  arcDeg?: number;
   /** 상점에서 크레딧으로 한 번 사야 고를 수 있음 (없으면 기본 지급) */
   price?: number;
   color: string;
@@ -82,6 +91,37 @@ export const TACTICAL: Record<TacticalId, TacticalDef> = {
     desc: '조준 방향으로 로켓 발사. 처음 닿는 적이나 벽에서 폭발해 반경 4m 안 적에게 큰 피해 (가운데 260 → 가장자리 절반)', descEn: 'Fires a rocket where you aim. Explodes on the first enemy or wall, dealing heavy damage within 4m (260 at the center, half at the edge)',
     max: 2, range: 24, radius: 4, damage: 260, speed: 28, price: 5000, color: '#ff6a4a',
   },
+  // ── 5차 추가
+  claymore: {
+    id: 'claymore', name: '클레이모어 지뢰', nameEn: 'Claymore Mine', short: '지뢰', shortEn: 'MINE',
+    desc: '조준 방향 앞 바닥에 설치. 앞쪽 부채꼴 3m 안에 적이 들어오면 터져 앞으로 6m 안 적에게 큰 피해 (가까울수록 220 → 110, 동시에 2개까지)', descEn: 'Placed on the ground ahead. When an enemy enters the 3m cone in front, it blasts forward, hitting enemies within 6m hard (220 up close → 110)',
+    max: 3, range: 1.6, radius: 6, damage: 220, arcDeg: 55, color: '#b8c46a',
+  },
+  barricade: {
+    id: 'barricade', name: '바리케이드', nameEn: 'Barricade', short: '방벽', shortEn: 'WALL',
+    desc: '조준 방향 앞에 폭 3.2m 방벽을 세움. 좀비는 지나가지 못하고 때려서 부숨 (내구도 600 · 40초, 플레이어 · 총알은 통과)', descEn: 'Raises a 3.2m wall ahead. Infected cannot pass and must smash it (600 HP · 40s; you and your bullets pass through)',
+    max: 2, range: 2.4, hp: 600, time: 40, color: '#c9a46a',
+  },
+  adrenaline: {
+    id: 'adrenaline', name: '아드레날린 주사', nameEn: 'Adrenaline Shot', short: '각성', shortEn: 'RUSH',
+    desc: '8초 동안 이동 속도 · 발사 속도 +30% (지속 중에는 다시 쓸 수 없음)', descEn: '+30% move speed and fire rate for 8s (cannot stack while active)',
+    max: 2, time: 8, boost: 0.3, color: '#ff5d8f',
+  },
+  smoke: {
+    id: 'smoke', name: '연막탄', nameEn: 'Smoke Grenade', short: '연막', shortEn: 'SMOKE',
+    desc: '조준 방향으로 던짐. 8초 동안 반경 4.5m 연막: 안의 좀비 이동 -45%, 플레이어가 안에 있으면 원거리 좀비가 조준하지 못함', descEn: 'Thrown where you aim. 8s smoke (4.5m): infected inside move 45% slower; ranged infected cannot target you while you are inside',
+    max: 3, range: 11, radius: 4.5, time: 8, color: '#b9c2cc',
+  },
+  flamer: {
+    id: 'flamer', name: '화염방사기', nameEn: 'Flamethrower', short: '화염', shortEn: 'FLAME',
+    desc: '6초 동안 조준 방향 앞 5.5m 부채꼴에 불길을 뿜음 (초당 90 피해, 사격과 같이 쓸 수 있음)', descEn: 'Sprays fire in a 5.5m cone where you aim for 6s (90 damage per second; works while you shoot)',
+    max: 2, range: 5.5, time: 6, dps: 90, arcDeg: 24, price: 12000, color: '#ff7a2a',
+  },
+  airstrike: {
+    id: 'airstrike', name: '포격 요청', nameEn: 'Artillery Strike', short: '포격', shortEn: 'STRIKE',
+    desc: '조준 지점(최대 18m)을 표시하면 1.8초 뒤 포탄 3발이 떨어짐 (한 발 반경 3.5m · 200 피해, 플레이어 무피해)', descEn: 'Marks the aim point (up to 18m); 1.8s later 3 shells land (3.5m radius · 200 damage each; you take no damage)',
+    max: 1, range: 18, radius: 3.5, damage: 200, shells: 3, delay: 1.8, price: 15000, color: '#ff4040',
+  },
 };
 
 /** 획득 규칙 (확률 · 수량) */
@@ -129,7 +169,7 @@ export type UseResult = { ok: true } | { ok: false; reason: 'empty' | 'dead' | '
  */
 export class TacticalKit {
   slots: [TacticalId, TacticalId] = [...DEFAULT_TACTICAL];
-  readonly counts: Record<TacticalId, number> = { emp: 0, medkit: 0, shield: 0, decoy: 0, incendiary: 0, drone: 0, sentry: 0, rpg: 0 };
+  readonly counts: Record<TacticalId, number> = { emp: 0, medkit: 0, shield: 0, decoy: 0, incendiary: 0, drone: 0, sentry: 0, rpg: 0, claymore: 0, barricade: 0, adrenaline: 0, smoke: 0, flamer: 0, airstrike: 0 };
   /** 통계 (테스트 · 업적 확장) */
   used = 0;
   gained = 0;

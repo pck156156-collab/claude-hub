@@ -32,3 +32,21 @@ describe('레벨업 특수 능력', () => {
     expect(m.isAvailable(UPGRADE_BY_ID['wave-sentry'], { health: 1, maxHealth: 1, level: (id) => m.level(id) })).toBe(false);
   });
 });
+
+import { TACTICAL, TACTICAL_IDS, TacticalKit, normalizeLoadout } from '../../src/meta/Tactical';
+describe('5차 전술 보급품', () => {
+  it('14종 · 새 무료 4종 · 유료 화염방사기 · 포격 (가장 비쌈)', () => {
+    expect(TACTICAL_IDS.length).toBe(14);
+    for (const id of ['claymore', 'barricade', 'adrenaline', 'smoke'] as const) expect(TACTICAL[id].price ?? 0).toBe(0);
+    expect(TACTICAL.airstrike.price!).toBeGreaterThan(TACTICAL.flamer.price!);
+    expect(TACTICAL.flamer.price!).toBeGreaterThan(TACTICAL.drone.price!);
+    expect(normalizeLoadout(['flamer', 'smoke'])).toEqual(['smoke', 'medkit']);
+    expect(normalizeLoadout(['flamer', 'smoke'], ['flamer'])).toEqual(['flamer', 'smoke']);
+  });
+  it('킷 수량에 새 종류가 모두 있음', () => {
+    const k = new TacticalKit();
+    k.reset(['claymore', 'airstrike']);
+    expect(k.counts.claymore).toBe(1);
+    expect(k.counts.airstrike).toBe(1);
+  });
+});

@@ -49,7 +49,7 @@ export class Effects {
       new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.9 }),
     );
     this.smoke = new ParticlePool(160, new THREE.PlaneGeometry(1, 1), smokeMaterial(), { billboard: true });
-    this.fire = new ParticlePool(60, new THREE.PlaneGeometry(1, 1), smokeMaterial(true), { billboard: true });
+    this.fire = new ParticlePool(180, new THREE.PlaneGeometry(1, 1), smokeMaterial(true), { billboard: true });
     scene.add(this.fire.mesh);
     this.fire.mesh.renderOrder = 5;
     for (const p of [this.debris, this.casings, this.smoke, this.sparks]) scene.add(p.mesh);
@@ -483,6 +483,40 @@ export class Effects {
       life: 0.7 + Math.random() * 0.3, size: 0.28, endScale: 3.2, drag: 2, spin: 0.8, color: tmpColor.setRGB(0.62, 0.6, 0.57),
     });
     this.fire.spawn({ x, y, z, vx: 0, vy: 0, vz: 0, life: 0.08, size: 0.3, endScale: 1.4, color: tmpColor.setRGB(1, 0.5, 0.15) });
+  }
+
+  /** 화염방사기 불길: 노즐에서 앞으로 퍼지며 커지는 불덩이 (한 프레임 분량) */
+  flameJet(x: number, y: number, z: number, dx: number, dz: number, len: number): void {
+    // 줄기 전체에 고르게: 노즐 쪽은 작고 밝게, 끝으로 갈수록 크고 붉게 · 위로 피어오름
+    for (let i = 0; i < 4; i++) {
+      const t = Math.pow(Math.random(), 0.8);
+      const side = (Math.random() - 0.5) * (0.15 + t * 1.1);
+      const sp = 3 + Math.random() * 3;
+      this.fire.spawn({
+        x: x + dx * len * t - dz * side, y: y - 0.1 + t * 0.25 + Math.random() * 0.2, z: z + dz * len * t + dx * side,
+        vx: dx * sp, vy: 0.6 + t * 1.2, vz: dz * sp,
+        life: 0.12 + Math.random() * 0.1, size: 0.25 + t * 0.6, endScale: 2.2, drag: 1.5, spin: 3,
+        color: tmpColor.setRGB(1, 0.62 - t * 0.3, 0.18 - t * 0.12),
+      });
+    }
+    if (Math.random() < 0.35) {
+      this.smoke.spawn({
+        x: x + dx * len * 0.9, y: y + 0.4, z: z + dz * len * 0.9, vx: dx * 0.8, vy: 1, vz: dz * 0.8,
+        life: 0.9, size: 0.6, endScale: 3, drag: 1.5, spin: 0.6, color: tmpColor.setRGB(0.16, 0.14, 0.13),
+      });
+    }
+  }
+
+  /** 연막: 넓게 깔리는 회색 연기 (여러 번 불러 유지) */
+  smokeCloud(x: number, z: number, radius: number): void {
+    for (let i = 0; i < 5; i++) {
+      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * radius * 0.85;
+      this.smoke.spawn({
+        x: x + Math.cos(a) * r, y: 0.5 + Math.random() * 0.9, z: z + Math.sin(a) * r,
+        vx: Math.cos(a) * 0.25, vy: 0.12, vz: Math.sin(a) * 0.25,
+        life: 2.2 + Math.random() * 0.8, size: 1.6, endScale: 2.2, drag: 0.8, spin: 0.3, color: tmpColor.setRGB(0.72, 0.74, 0.76),
+      });
+    }
   }
 
   /** 달릴 때 발밑 흙먼지 (작고 낮게) */

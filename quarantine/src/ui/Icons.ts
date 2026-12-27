@@ -24,6 +24,18 @@ const TAC: Record<TacticalId, string> = {
   // 불꽃
   // 위에서 본 쿼드콥터: 몸통 + 팔 4개 + 프로펠러 원 4개
   drone: '<rect x="19" y="19" width="10" height="10" rx="2.5"/><path d="M19 19l-6-6M29 19l6-6M19 29l-6 6M29 29l6 6"/><circle cx="12" cy="12" r="5.5" stroke-width="2.4"/><circle cx="36" cy="12" r="5.5" stroke-width="2.4"/><circle cx="12" cy="36" r="5.5" stroke-width="2.4"/><circle cx="36" cy="36" r="5.5" stroke-width="2.4"/><circle cx="24" cy="24" r="2" fill="currentColor"/>',
+  // 휘어진 지뢰 몸통 + 다리 + 앞쪽 부채꼴
+  claymore: '<path d="M12 22q12-6 24 0v8q-12-5-24 0z"/><path d="M16 28l-2 8M32 28l2 8"/><path d="M18 14l-4-5M24 13V7M30 14l4-5" stroke-width="2.4"/>',
+  // 철판 3장 + 모래주머니
+  barricade: '<path d="M8 12h10v20H8zM19 10h10v22H19zM30 12h10v20H30z"/><path d="M6 38q6-5 12 0q6-5 12 0q6-5 12 0"/>',
+  // 주사기
+  adrenaline: '<path d="M30 8l10 10M35 13l-17 17-6-6 17-17"/><path d="M15 27l-6 6M9 33l-3 3 6 6 3-3M20 22l4 4M24 18l4 4" stroke-width="2.4"/>',
+  // 수류탄 + 연기 구름
+  smoke: '<path d="M14 26h10v14H14z"/><path d="M16 22h6v4h-6z"/><path d="M26 20a6 6 0 0 1 10-4a6 6 0 0 1 6 8a5 5 0 0 1-4 8h-6"/><path d="M22 14a5 5 0 0 1 8-4" stroke-width="2.4"/>',
+  // 노즐 + 연료통 + 불길
+  flamer: '<path d="M6 30h18v6H6z"/><path d="M10 30v-6h8v6"/><path d="M24 32h6"/><path d="M30 33c4-3 8-2 12-6-1 5-3 6-1 10-4-1-6 1-11-1z" fill="currentColor" stroke-width="2"/>',
+  // 조준점 + 떨어지는 포탄
+  airstrike: '<circle cx="24" cy="32" r="9"/><path d="M24 20v5M24 39v5M12 32h5M31 32h5"/><path d="M34 4l-6 12M28 16l-3-1 2-4" stroke-width="2.6"/><circle cx="24" cy="32" r="2" fill="currentColor"/>',
   incendiary: '<path d="M24 5c2 7 11 11 11 22a11 11 0 0 1-22 0c0-6 3-9 5-12 1 4 3 5 4 5 0-6-1-10 2-15z"/><path d="M24 43a5 5 0 0 1-5-5c0-4 5-7 5-11 1 3 5 6 5 11a5 5 0 0 1-5 5z" fill="currentColor" stroke-width="2"/>',
 };
 

@@ -155,6 +155,7 @@ export class Game {
   private readonly pendingBursts: { x: number; z: number }[] = [];
   private readonly pendingChains: { from: Zombie; dmg: number }[] = [];
   private lastBurstSound = -10;
+  private adrenalineOn = false;
   private readonly v3 = new THREE.Vector3();
   private readonly upSpec: AttackSpec = {
     attackId: 0, sourceId: 'upgrade:blast', kind: 'gun', damage: 0, critChance: 0, critMultiplier: 1, knockback: 4,
@@ -359,6 +360,28 @@ export class Game {
     const blastSpec: AttackSpec = {
       attackId: 0, sourceId: 'tactical:rpg', kind: 'gun', damage: 0, critChance: 0, critMultiplier: 1, knockback: 7,
       point: new THREE.Vector3(), direction: new THREE.Vector3(),
+    };
+    this.tactical.extra.onBlast = (x, z, radius, damage, source) => { blastSpec.sourceId = source; this.tactical.onBlast?.(x, z, radius, damage); blastSpec.sourceId = 'tactical:rpg'; };
+    this.tactical.extra.onBoom = (x, z) => {
+      this.audio.explosion();
+      const near = Math.max(0, 1 - Math.hypot(this.player.position.x - x, this.player.position.z - z) / 24);
+      this.gameCamera.shake(0.25 * near);
+    };
+    this.tactical.extra.onBarricadeBroken = () => { this.ui.toast(L('바리케이드가 부서졌다', 'Barricade destroyed')); this.audio.thud(0.8); };
+    const extraSpec: AttackSpec = {
+      attackId: 0, sourceId: 'tactical:claymore', kind: 'gun', damage: 0, critChance: 0, critMultiplier: 1, knockback: 0,
+      point: new THREE.Vector3(), direction: new THREE.Vector3(),
+    };
+    this.tactical.extra.onHit = (zb, damage, source, dx, dz, knockback) => {
+      extraSpec.attackId = this.combat.nextAttackId();
+      extraSpec.sourceId = source;
+      extraSpec.damage = damage;
+      extraSpec.knockback = knockback;
+      extraSpec.point.set(zb.position.x, 1.1, zb.position.z);
+      extraSpec.direction.set(dx, 0, dz);
+      if (extraSpec.direction.lengthSq() < 1e-6) extraSpec.direction.set(0, 0, 1);
+      extraSpec.direction.normalize();
+      this.combat.apply(zb, extraSpec);
     };
     this.tactical.onBlast = (x, z, radius, damage) => {
       blastSpec.attackId = this.combat.nextAttackId();
@@ -874,8 +897,11 @@ export class Game {
 
   /** 강화 보정값 → 실제 시스템에 반영 (무기 최종 능력치는 무기 기본값에서 다시 계산) */
   private applyStats(st: PlayerStats): void {
-    this.weapons.setMods(st);
-    this.player.moveSpeed = st.moveSpeed * (1 + this.gear.move);
+    // 아드레날린 (전술 보급품): 지속 중 이동 · 발사 속도 보너스
+    const adr = this.tactical.extra.adrenaline.active ? (TACTICAL.adrenaline.boost ?? 0.3) : 0;
+    this.adrenalineOn = adr > 0;
+    this.weapons.setMods(adr ? { ...st, fireRatePct: st.fireRatePct + adr } : st);
+    this.player.moveSpeed = st.moveSpeed * (1 + this.gear.move) * (1 + adr);
     this.player.setMaxHealth(st.maxHealth + this.gear.maxHp);
     this.player.damageReduction = st.damageReduction;
     this.experience.multiplier = st.xpMultiplier;
@@ -886,6 +912,7 @@ export class Game {
   /** 레벨업 특수 능력 진행 (고정 스텝마다) */
   private stepSpecials(dt: number): void {
     const st = this.upgrades.stats;
+    if (this.tactical.extra.adrenaline.active !== this.adrenalineOn) this.applyStats(st);
     const sp = this.special;
     if (sp.streakT > 0) { sp.streakT -= dt; if (sp.streakT <= 0) sp.streak = 0; }
     this.gunLeechBudget = Math.min(10, this.gunLeechBudget + 10 * dt);
@@ -1268,7 +1295,7 @@ export class Game {
       this.gameCamera.shake(0.25);
     };
     this.zombies.events = {
-      canSpit: () => this.enemyShots.canFire(),
+      canSpit: () => this.enemyShots.canFire() && !this.tactical.extra.inSmoke(this.player.position.x, this.player.position.z),
       spit: (z, x, y, zz, dx, dz, speed, radius, damage) => {
         if (this.enemyShots.fire(x, y, zz, dx, dz, speed, radius, damage, (z.stats.ranged?.range ?? 12) + 2, `zombie:${z.stats.id}`)) this.audio.spit();
       },
@@ -2037,13 +2064,16 @@ export class Game {
     const r = this.tactical.use(slot, this.player);
     const d = TACTICAL[r.id as TacticalId];
     if (!r.ok) {
-      const why = r.reason === 'empty' ? L('남은 수량 없음', 'none left') : r.reason === 'full' ? L('체력이 가득함', 'health is full') : r.reason === 'active' ? (r.id === 'drone' ? L('드론 작동 중', 'drone already active') : r.id === 'sentry' ? L('센트리건 작동 중', 'sentry already deployed') : L('보호막 작동 중', 'shield already active')) : L('지금은 쓸 수 없음', 'cannot use now');
+      const why = r.reason === 'empty' ? L('남은 수량 없음', 'none left') : r.reason === 'full' ? L('체력이 가득함', 'health is full') : r.reason === 'active' ? (r.id === 'drone' ? L('드론 작동 중', 'drone already active') : r.id === 'sentry' ? L('센트리건 작동 중', 'sentry already deployed') : r.id === 'shield' ? L('보호막 작동 중', 'shield already active') : L('이미 작동 중', 'already active')) : r.reason === 'state' && r.id === 'claymore' ? L('지뢰는 동시에 2개까지', 'up to 2 mines at once') : L('지금은 쓸 수 없음', 'cannot use now');
       this.ui.toast(`${L(d.name, d.nameEn)} — ${why}`);
       return;
     }
     if (r.id === 'medkit') { this.audio.pickup(); this.effects.shockwave(this.player.position.x, this.player.position.z, 1.6, 0x6dff8e, 0.4, 0.7); }
     else if (r.id === 'rpg') { this.audio.gunshot('rpg'); this.gameCamera.shake(0.08); }
-    else if (r.id === 'sentry') this.audio.weaponSwitch();
+    else if (r.id === 'sentry' || r.id === 'barricade' || r.id === 'claymore') this.audio.weaponSwitch();
+    else if (r.id === 'adrenaline') { this.audio.pickup(); this.applyStats(this.upgrades.stats); this.ui.toast(L('아드레날린! 8초 동안 이동 · 발사 속도 +30%', 'Adrenaline! +30% speed and fire rate for 8s')); }
+    else if (r.id === 'flamer') this.audio.gunshot('rpg');
+    else if (r.id === 'airstrike') { this.audio.eliteStinger(); this.ui.toast(L('포격 요청 — 표시 지점에서 벗어나 있지 않아도 됩니다', 'Strike inbound')); }
     else if (r.id === 'drone') { this.audio.pickup(); this.effects.shockwave(this.player.position.x, this.player.position.z, 1.4, 0x9ff0c8, 0.4, 0.6); }
     else if (r.id === 'shield') { this.audio.pickup(); this.effects.shockwave(this.player.position.x, this.player.position.z, 1.8, 0x8fb4ff, 0.5, 0.8); }
     else this.audio.weaponSwitch();
