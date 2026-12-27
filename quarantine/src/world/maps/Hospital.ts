@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { World } from '../World';
+import { groundScatter } from '../scatter';
 import { clutter, deco, ground, lampPost, paint, paintMaterial, perimeter, solid, stains, tallStructure } from './common';
 
 /**
@@ -146,6 +147,7 @@ export function buildHospital(w: World): void {
 
   stains(w, 30, ['stain', 'blood', 'stain']);
   clutter(w, 45);
+  groundScatter(w, { litter: 700, edge: 3200, clusters: 240, puddles: 18, oil: 8, grime: 110, crackWeeds: 240 });
   w.buildSkyline();
 }
 

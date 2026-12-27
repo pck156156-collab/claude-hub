@@ -3,6 +3,7 @@ import { RENDER_CONFIG, WORLD_CONFIG } from '../config/GameConfig';
 import { Random } from '../core/random';
 import { CollisionWorld } from './Collision';
 import { PropFactory } from './props';
+import { groundScatter } from './scatter';
 import { MAPS, MapDef } from './maps/MapDefs';
 import { buildFactory } from './maps/Factory';
 import { buildHospital } from './maps/Hospital';
@@ -85,6 +86,7 @@ export class World {
       this.buildStreetFurniture();
       this.buildObstacles();
       this.buildDecals();
+      groundScatter(this, { litter: 760, edge: 3200, clusters: 300, puddles: 16, oil: 12, grime: 110, crackWeeds: 260 });
       this.buildSkyline();
     } else if (def.id === 'factory') {
       buildFactory(this);

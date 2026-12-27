@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { World } from '../World';
+import { groundScatter } from '../scatter';
 import { clutter, deco, ground, lampPost, paint, paintMaterial, perimeter, rustMat, solid, stains, tallStructure } from './common';
 
 /**
@@ -157,5 +158,6 @@ export function buildFactory(w: World): void {
   // ── 바닥 얼룩 · 잔해
   stains(w, 26, ['stain', 'stain', 'scorch']);
   clutter(w, 40);
+  groundScatter(w, { litter: 560, edge: 3200, clusters: 260, puddles: 10, oil: 24, grime: 120, crackWeeds: 160, dryWeeds: true });
   w.buildSkyline();
 }

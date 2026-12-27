@@ -240,6 +240,23 @@ export function rustTexture(seed: number, base: string): THREE.CanvasTexture {
   return toTexture(c);
 }
 
+/** 차량 도장: 단색 위 옅은 때 · 잔 긁힘 · 작은 녹 점 (rustTexture 는 얼룩이 커서 위장 무늬처럼 보였음) */
+export function carPaintTexture(seed: number): THREE.CanvasTexture {
+  const S = 128;
+  const [c, ctx] = canvas(S, S);
+  const rng = new Random(seed);
+  ctx.fillStyle = '#d4d4d4';
+  ctx.fillRect(0, 0, S, S);
+  blotches(ctx, S, S, rng, 10, 'rgba(70,60,50,0.12)', 10, 30);
+  blotches(ctx, S, S, rng, 6, 'rgba(110,60,25,0.35)', 1, 4);
+  speckle(ctx, S, S, rng, 500, 'rgba(255,255,255,0.08)', 'rgba(30,25,20,0.12)');
+  // 가는 긁힘
+  ctx.strokeStyle = 'rgba(235,235,235,0.18)';
+  ctx.lineWidth = 0.6;
+  for (let i = 0; i < 8; i++) { const x = rng.range(0, S), y = rng.range(0, S); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + rng.range(-20, 20), y + rng.range(-4, 4)); ctx.stroke(); }
+  return toTexture(c);
+}
+
 /** 바닥 데칼 (핏자국 · 기름 얼룩 · 탄 자국) */
 export function decalTexture(kind: 'stain' | 'scorch' | 'blood'): THREE.CanvasTexture {
   const S = 128;
@@ -282,4 +299,9 @@ export function hazardTexture(): THREE.CanvasTexture {
   const rng = new Random(4);
   speckle(ctx, S, S, rng, 600, 'rgba(255,255,255,0.1)', 'rgba(0,0,0,0.3)');
   return toTexture(c);
+}
+
+/** 다른 모듈에서 만든 텍스처도 이 맵 정리 목록에 넣음 */
+export function setTextureSinkPush(t: THREE.Texture): void {
+  textureSink?.push(t);
 }

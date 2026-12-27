@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Random } from '../core/random';
 import { StaticBatch } from './StaticBatch';
 import { CollisionWorld } from './Collision';
-import { crateTexture, hazardTexture, rustTexture } from './textures';
+import { carPaintTexture, crateTexture, hazardTexture, rustTexture } from './textures';
 
 /**
  * 폐허 도시 소품: 버려진 차량, 콘크리트 장애물, 드럼통, 상자, 가로등, 잔해.
@@ -35,9 +35,14 @@ export class PropFactory {
       cone: new THREE.MeshStandardMaterial({ color: 0xc8541c, roughness: 0.7 }),
       sandbag: new THREE.MeshStandardMaterial({ color: 0x8a7a55, roughness: 1 }),
       wood: new THREE.MeshStandardMaterial({ color: 0x6b5135, roughness: 0.9 }),
+      hub: new THREE.MeshStandardMaterial({ color: 0x8a8d90, roughness: 0.4, metalness: 0.7 }),
+      underbody: new THREE.MeshStandardMaterial({ color: 0x1a1816, roughness: 1 }),
+      grille: new THREE.MeshStandardMaterial({ color: 0x0f1011, roughness: 0.6, metalness: 0.4 }),
+      plate: new THREE.MeshStandardMaterial({ color: 0xc9c6b8, roughness: 0.6 }),
+      seam: new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: 0.9 }),
     };
     this.carPaints = [0x6d1f1c, 0x2c3e50, 0x8c8c84, 0x3f4f2a, 0xa08a52, 0x1f1f22, 0x5b6770].map(
-      (c, i) => new THREE.MeshStandardMaterial({ color: c, map: rustTexture(60 + i, '#b8b8b8'), roughness: 0.6, metalness: 0.45 }),
+      (c, i) => new THREE.MeshStandardMaterial({ color: c, map: carPaintTexture(60 + i), roughness: 0.55, metalness: 0.4 }),
     );
     this.geo = {
       box: new THREE.BoxGeometry(1, 1, 1),
@@ -46,6 +51,7 @@ export class PropFactory {
       drum: new THREE.CylinderGeometry(0.3, 0.3, 0.9, 16),
       drumRing: new THREE.CylinderGeometry(0.31, 0.31, 0.05, 16),
       wheel: new THREE.CylinderGeometry(0.36, 0.36, 0.26, 14).rotateX(Math.PI / 2),
+      hub: new THREE.CylinderGeometry(0.2, 0.2, 0.02, 10).rotateX(Math.PI / 2),
       tire: new THREE.TorusGeometry(0.3, 0.12, 8, 14).rotateX(Math.PI / 2),
       rock: new THREE.DodecahedronGeometry(0.5, 0),
       bag: new THREE.DodecahedronGeometry(0.4, 1),
@@ -96,6 +102,19 @@ export class PropFactory {
     for (const [wx, wz] of [[1.3, 0.82], [1.3, -0.82], [-1.35, 0.82], [-1.35, -0.82]]) {
       if (wrecked && r.chance(0.3)) continue;
       part(this.geo.wheel, this.mats.rubber, wx, 0.36, wz);
+      // 휠 (바깥 면)
+      part(this.geo.hub, this.mats.hub, wx, 0.36, wz + Math.sign(wz) * 0.135);
+    }
+    // 차체 아래 때 · 바퀴 자리 어두움, 그릴 · 번호판 · 사이드미러 · 문틈
+    part(this.geo.box, this.mats.underbody, 0, 0.3, 0, 4.3, 0.1, 1.84);
+    part(this.geo.box, this.mats.grille, 2.2, 0.62, 0, 0.05, 0.2, 0.9);
+    part(this.geo.box, this.mats.plate, 2.23, 0.42, 0, 0.03, 0.12, 0.42);
+    part(this.geo.box, this.mats.plate, -2.23, 0.6, 0, 0.03, 0.12, 0.42);
+    for (const s of [1, -1]) {
+      part(this.geo.box, paint, 0.72, 1.02, s * 0.98, 0.12, 0.08, 0.16);
+      part(this.geo.box, this.mats.grille, 0.72, 1.02, s * 1.03, 0.1, 0.06, 0.04);
+      for (const sx of [0.32, -0.95]) part(this.geo.box, this.mats.seam, sx, 0.64, s * 0.951, 0.02, 0.62, 0.01);
+      part(this.geo.box, this.mats.seam, -0.3, 0.86, s * 0.951, 0.22, 0.03, 0.01);
     }
     // 전조등 · 후미등 · 범퍼
     for (const s of [1, -1]) {
