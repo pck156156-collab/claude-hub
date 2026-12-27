@@ -18,6 +18,8 @@ const TAC: Record<TacticalId, string> = {
   // 바닥 장치 + 퍼지는 신호
   decoy: '<path d="M19 42h10l-2-14h-6z"/><circle cx="24" cy="23" r="4" fill="currentColor"/><path d="M15.5 14.5a12 12 0 0 1 17 0M11 10a18 18 0 0 1 26 0" stroke-width="2.6"/><path d="M15.5 31.5a12 12 0 0 1-1.5-2M32.5 31.5a12 12 0 0 0 1.5-2" stroke-width="2.6"/>',
   // 불꽃
+  // 위에서 본 쿼드콥터: 몸통 + 팔 4개 + 프로펠러 원 4개
+  drone: '<rect x="19" y="19" width="10" height="10" rx="2.5"/><path d="M19 19l-6-6M29 19l6-6M19 29l-6 6M29 29l6 6"/><circle cx="12" cy="12" r="5.5" stroke-width="2.4"/><circle cx="36" cy="12" r="5.5" stroke-width="2.4"/><circle cx="12" cy="36" r="5.5" stroke-width="2.4"/><circle cx="36" cy="36" r="5.5" stroke-width="2.4"/><circle cx="24" cy="24" r="2" fill="currentColor"/>',
   incendiary: '<path d="M24 5c2 7 11 11 11 22a11 11 0 0 1-22 0c0-6 3-9 5-12 1 4 3 5 4 5 0-6-1-10 2-15z"/><path d="M24 43a5 5 0 0 1-5-5c0-4 5-7 5-11 1 3 5 6 5 11a5 5 0 0 1-5 5z" fill="currentColor" stroke-width="2"/>',
 };
 

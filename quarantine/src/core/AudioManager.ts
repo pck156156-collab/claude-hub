@@ -701,6 +701,8 @@ export class AudioManager {
 /** 총기별 총성 재료 */
 const GUN_SOUNDS: Record<string, { len: number; crackFreq: number; crack: number; snapFreq: number; snap: number; thump: number; body: number; tail: number; mech: number; minGap: number; maxSame: number }> = {
   p9: { len: 0.09, crackFreq: 3400, crack: 0.75, snapFreq: 7000, snap: 0.45, thump: 210, body: 0.35, tail: 0, mech: 0.12, minGap: 0.03, maxSame: 3 },
+  // 전투 드론 (전술 보급품): SMG 보다 작고 가벼운 소리
+  drone: { len: 0.045, crackFreq: 3600, crack: 0.3, snapFreq: 8200, snap: 0.18, thump: 300, body: 0.1, tail: 0, mech: 0.05, minGap: 0.05, maxSame: 2 },
   viper: { len: 0.06, crackFreq: 3000, crack: 0.55, snapFreq: 7500, snap: 0.3, thump: 230, body: 0.22, tail: 0, mech: 0.08, minGap: 0.03, maxSame: 4 },
   ar12: { len: 0.12, crackFreq: 2400, crack: 0.9, snapFreq: 6000, snap: 0.35, thump: 150, body: 0.7, tail: 0.12, mech: 0.1, minGap: 0.03, maxSame: 4 },
   bulldog: { len: 0.22, crackFreq: 1500, crack: 1.1, snapFreq: 4200, snap: 0.3, thump: 95, body: 1.15, tail: 0.5, mech: 0, minGap: 0.05, maxSame: 2 },

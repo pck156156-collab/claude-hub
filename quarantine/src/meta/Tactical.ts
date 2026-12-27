@@ -1,12 +1,12 @@
 /**
  * 4차: 전술 보급품 (판 안에서만 쓰는 소모품). 영구 장비 · 가방 능력과 별개.
- * - 출격 전에 5종 중 2종을 골라 슬롯 2칸에 넣는다 (Profile.tactical 에 저장)
+ * - 출격 전에 6종(드론 추가) 중 2종을 골라 슬롯 2칸에 넣는다 (Profile.tactical 에 저장)
  * - 판 시작 때 각 슬롯 startCount 개, 판 중 획득은 고른 2종에만 (일반 처치 낮은 확률 · 엘리트 추가 확률 · 웨이브 완료 · 보급품 이벤트)
  * - 판이 끝나면 남은 수량은 사라진다 (저장하지 않음). 장비 보급 상자(가챠)에서는 나오지 않는다
  * 확률 · 수량 · 효과 수치는 모두 이 파일의 데이터로 조정한다.
  */
-export type TacticalId = 'emp' | 'medkit' | 'shield' | 'decoy' | 'incendiary';
-export const TACTICAL_IDS: TacticalId[] = ['emp', 'medkit', 'shield', 'decoy', 'incendiary'];
+export type TacticalId = 'emp' | 'medkit' | 'shield' | 'decoy' | 'incendiary' | 'drone';
+export const TACTICAL_IDS: TacticalId[] = ['emp', 'medkit', 'shield', 'decoy', 'incendiary', 'drone'];
 
 export interface TacticalDef {
   id: TacticalId;
@@ -29,6 +29,8 @@ export interface TacticalDef {
   reduction?: number;
   /** 화염: 초당 피해 */
   dps?: number;
+  /** 드론: 한 발 피해 · 초당 발수 · 사거리 · 퍼짐(도) */
+  damage?: number; fireRate?: number; spreadDeg?: number;
   color: string;
 }
 
@@ -57,6 +59,12 @@ export const TACTICAL: Record<TacticalId, TacticalDef> = {
     id: 'incendiary', name: '소이탄', nameEn: 'Incendiary Grenade', short: '소이탄', shortEn: 'FIRE',
     desc: '조준 방향으로 던짐. 5초 동안 화염 지대 (안의 적에게 지속 피해)', descEn: 'Thrown where you aim. 5s fire zone that burns enemies inside',
     max: 3, range: 11, radius: 3.2, time: 5, dps: 34, color: '#ff8a3a',
+  },
+  // 사격 성능은 Viper SMG 기본값과 비슷하게 (한 발 15 · 초당 10발 ≈ 초당 150, Viper 는 17 × 12). 치명타 · 숙련도 · 무기 강화는 받지 않음
+  drone: {
+    id: 'drone', name: '전투 드론', nameEn: 'Combat Drone', short: '드론', shortEn: 'DRONE',
+    desc: '15초 동안 머리 위를 따라다니며 가까운 적(14m 안)에게 SMG 수준으로 자동 사격 (지속 중에는 다시 쓸 수 없음)', descEn: 'Follows you for 15s, auto-firing SMG-class rounds at the nearest enemy within 14m (cannot stack while active)',
+    max: 2, time: 15, range: 14, damage: 15, fireRate: 10, spreadDeg: 4, color: '#9ff0c8',
   },
 };
 
@@ -95,7 +103,7 @@ export type UseResult = { ok: true } | { ok: false; reason: 'empty' | 'dead' | '
  */
 export class TacticalKit {
   slots: [TacticalId, TacticalId] = [...DEFAULT_TACTICAL];
-  readonly counts: Record<TacticalId, number> = { emp: 0, medkit: 0, shield: 0, decoy: 0, incendiary: 0 };
+  readonly counts: Record<TacticalId, number> = { emp: 0, medkit: 0, shield: 0, decoy: 0, incendiary: 0, drone: 0 };
   /** 통계 (테스트 · 업적 확장) */
   used = 0;
   gained = 0;

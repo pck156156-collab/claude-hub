@@ -88,8 +88,11 @@ export interface SkinRig {
   /** 이 체형이 든 총의 총구 - 기본 총구 (옆 · 높이 · 앞, m). 소총 동작 사격 자세에서 잰 평균 */
   muzzleAdjust: [number, number, number];
   /** 몸 굵기 배율 (없으면 1 = 모델 그대로) */
-  bulk?: { torso: number; arm: number; leg: number; hand: number };
+  bulk?: BodyBulk;
 }
+
+/** 몸 굵기 배율. pelvis: 골반(Body · Hips) — 없으면 torso 와 같음 */
+export interface BodyBulk { torso: number; arm: number; leg: number; hand: number; pelvis?: number }
 
 /** Quaternius Animated Men (정점 색 · 손가락 한 덩어리 · IK 발) */
 /** 몸 굵기 (1 = Animated Men 원래 체형). 좀비(Polyart)와 체격을 맞추려고 몸통 · 팔 · 다리를 함께 넓힌다 */
@@ -100,7 +103,8 @@ export const BODY_BULK = { torso: 1.2, arm: 1.22, leg: 1.2, hand: 1.06 };
  * 정점마다 스킨 가중치(최대 4개 뼈)로 각 뼈의 결과를 섞어 이음매 없이 이어지게 한다. 머리 · 손 · 발은 거의 그대로.
  * 다리: 허리 · 엉덩이는 골반 세로축, 허벅지부터는 다리 축 기준으로 자연스럽게 넘어간다.
  */
-function bulkBody(g: THREE.BufferGeometry, mesh: THREE.SkinnedMesh, rig: SkinRig, k: { torso: number; arm: number; leg: number; hand: number }): void {
+function bulkBody(g: THREE.BufferGeometry, mesh: THREE.SkinnedMesh, rig: SkinRig, k: BodyBulk): void {
+  const kp = k.pelvis ?? k.torso;
   const src = g.getAttribute('position') as THREE.BufferAttribute;
   const pos = new THREE.BufferAttribute(new Float32Array(src.array as ArrayLike<number>), 3);
   const si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight');
@@ -118,7 +122,7 @@ function bulkBody(g: THREE.BufferGeometry, mesh: THREE.SkinnedMesh, rig: SkinRig
   // 팔 뼈 → 다음 관절 (축)
   const next: Record<string, string> = {};
   for (const s of ['L', 'R']) Object.assign(next, { [`Shoulder${s}`]: `UpperArm${s}`, [`UpperArm${s}`]: `LowerArm${s}`, [`LowerArm${s}`]: `Palm${s}`, [`Palm${s}`]: `MiddleHand${s}` });
-  const kind = names.map((n) => /^(Body|Hips|Abdomen|Torso)$/.test(n) ? 'torso' : /^(Shoulder|UpperArm|LowerArm)[LR]$/.test(n) ? 'arm' : /^(UpperLeg|LowerLeg)[LR]$/.test(n) ? 'leg' : /^(Palm|MiddleHand|Fingers|Thumb1|Thumb2)[LR]$/.test(n) ? 'hand' : 'none');
+  const kind = names.map((n) => /^(Body|Hips)$/.test(n) ? 'pelvis' : /^(Abdomen|Torso)$/.test(n) ? 'torso' : /^(Shoulder|UpperArm|LowerArm)[LR]$/.test(n) ? 'arm' : /^(UpperLeg|LowerLeg)[LR]$/.test(n) ? 'leg' : /^(Palm|MiddleHand|Fingers|Thumb1|Thumb2)[LR]$/.test(n) ? 'hand' : 'none');
   const sstep = (e0: number, e1: number, x: number) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
   const v = new THREE.Vector3(), out = new THREE.Vector3(), acc = new THREE.Vector3(), tmp = new THREE.Vector3(), ax = new THREE.Vector3(), dir = new THREE.Vector3(), d = new THREE.Vector3(), a = new THREE.Vector3();
   // 축 ax · 방향 dir 에서 수직 성분만 f 배
@@ -132,9 +136,9 @@ function bulkBody(g: THREE.BufferGeometry, mesh: THREE.SkinnedMesh, rig: SkinRig
       if (w <= 0) continue;
       const b = si.getComponent(i, c);
       const kd = kind[b];
-      if (kd === 'torso') {
+      if (kd === 'torso' || kd === 'pelvis') {
         ax.copy(hipC); dir.copy(up);
-        widen(k.torso);
+        widen(kd === 'pelvis' ? kp : k.torso);
       } else if (kd === 'arm' || kd === 'hand') {
         const n2 = next[names[b]];
         const j = n2 ? names.indexOf(n2) : -1;
@@ -150,7 +154,7 @@ function bulkBody(g: THREE.BufferGeometry, mesh: THREE.SkinnedMesh, rig: SkinRig
         const h = tmp.subVectors(v, hipC).dot(up);
         ax.copy(hipC).addScaledVector(up, h).lerp(a, s);
         dir.copy(up).lerp(d, s).normalize();
-        widen(1 + (k.leg - 1) * (1 - 0.4 * sstep(0.82, 1.0, t)) + (k.torso - k.leg) * (1 - s));
+        widen(1 + (k.leg - 1) * (1 - 0.4 * sstep(0.82, 1.0, t)) + (kp - k.leg) * (1 - s));
       } else {
         out.copy(v);
       }
@@ -181,8 +185,8 @@ export const CASUAL_SKIN: SkinRig = {
   ...MEN_SKIN,
   hand: (['L', 'R'] as const).map((s) => ({ clav: `Shoulder${s}`, fingers: [[`MiddleHand${s}`, `Fingers${s}`]], thumb: [`Thumb1${s}`, `Thumb2${s}`], base: `MiddleHand${s}` })) as [HandSpec, HandSpec],
   curl: [0.95, 1.15],
-  // 모델 체형 그대로 (굵기 변형 없음)
-  bulk: undefined,
+  // 골반 · 다리만 굵게 (상체 · 팔은 모델 그대로): 원래 체형은 상체에 비해 골반 · 다리가 너무 가늘어 보였음
+  bulk: { torso: 1, arm: 1, hand: 1, pelvis: 1.18, leg: 1.25 },
 };
 
 /** Mixamo 표준 뼈대 (접두어 없는 이름 · 손가락 4개 × 3마디) */
@@ -287,6 +291,8 @@ const _m = new THREE.Matrix4();
 const _t = new THREE.Vector3();
 const _e = new THREE.Vector3();
 const _f = new THREE.Vector3();
+const _st0 = new THREE.Vector3(), _st1 = new THREE.Vector3(), _st2 = new THREE.Vector3(), _st3 = new THREE.Vector3(), _st4 = new THREE.Vector3(), _st5 = new THREE.Vector3(), _st6 = new THREE.Vector3(), _st7 = new THREE.Vector3();
+const _st8 = new THREE.Quaternion();
 const _g1 = new THREE.Vector3();
 const _g2 = new THREE.Vector3();
 const _g3 = new THREE.Vector3();
@@ -342,6 +348,8 @@ export class PlayerSkin {
   private readonly procBodyP = new THREE.Vector3();
   private restFootY = 0;
   private legW = 0;
+  /** 메뉴 서 있는 자세 다듬기 정도 (0~1) */
+  private stance = 0;
   private upW = 0;
   private readonly procTorsoW = new THREE.Quaternion();
   /** 걷다 멈춤 · 총 올리기 동작 남은 시간 */
@@ -834,6 +842,11 @@ export class PlayerSkin {
         setWorld(L.c, _q2, _f);
       }
     }
+    // 메뉴 · 상점(서 있는 기본 자세): 동작 원본은 두 발을 붙이고 다리를 곧게 펴서 바지가 한 덩어리처럼 보였다.
+    // 발을 엉덩이 폭보다 조금 넓게 벌리고, 골반을 한쪽 다리로 살짝 옮겨 짝다리(체중 한쪽)로 선 자세로 다듬는다. 모델 모양은 그대로
+    const wantStance = a.plant === false && a.speed < 0.6 && !a.dead ? 1 : 0;
+    this.stance += (wantStance - this.stance) * (1 - Math.exp(-6 * a.dt));
+    if (this.stance > 0.01 && this.legW > 0.5) this.applyStance(this.stance);
     const kp = (1 - this.upW) * this.legW;
     if (kp > 0.01) {
       this.torso.getWorldQuaternion(_q2).slerp(this.procTorsoW, kp);
@@ -935,6 +948,40 @@ export class PlayerSkin {
   // ── 내부
 
   /** 2관절 IK: 목표 T, 꺾이는 쪽 힌트 pole. 닿지 못한 거리를 돌려준다 */
+  /** 서 있는 자세 다듬기 (0~1): 발 벌리기 · 짝다리 */
+  private applyStance(k: number): void {
+    const [L0, L1] = this.legs;
+    const h0 = L0.a.getWorldPosition(_st0), h1 = L1.a.getWorldPosition(_st1);
+    const side = _st2.subVectors(h1, h0).setY(0);
+    const hipW = side.length();
+    if (hipW < 1e-3) return;
+    side.multiplyScalar(1 / hipW);
+    // 지금 발목(발) 위치와 무릎 (무릎은 굽는 방향 기준으로 씀)
+    const f0 = this.tipPos(L0, _st3).clone(), f1 = this.tipPos(L1, _st4).clone();
+    const k0 = L0.b.getWorldPosition(_st5).clone(), k1 = L1.b.getWorldPosition(_st6).clone();
+    // 짝다리: 골반을 1번 다리 쪽으로 옮기고(엉덩이 폭의 18%) 살짝 낮춤 → 디딘 다리는 곧게, 반대 다리 무릎은 굽음
+    this.root.getWorldPosition(_st7);
+    _st7.addScaledVector(side, hipW * 0.18 * k);
+    _st7.y -= 0.012 * k;
+    this.root.getWorldQuaternion(_q2);
+    setWorld(this.root, _q2, _st7);
+    this.model.updateMatrixWorld(true);
+    // 발 간격: 엉덩이 폭의 1.35배가 되도록 바깥쪽으로 (이미 넓으면 그대로)
+    const cur = Math.abs(_st2.subVectors(f1, f0).dot(side));
+    const add = Math.max(0, hipW * 1.35 - cur) * 0.5 * k;
+    f0.addScaledVector(side, -add);
+    f1.addScaledVector(side, add);
+    // 굽힌 다리(0번) 발은 조금 앞 · 뒤 대신 살짝 안쪽 무릎 방향으로: 무릎 쪽(앞)으로 4 cm
+    const fwd0 = _st2.subVectors(k0, h0).setY(0);
+    if (fwd0.lengthSq() > 1e-6) f0.addScaledVector(fwd0.normalize(), 0.04 * k);
+    for (const [L, f, kn] of [[L0, f0, k0], [L1, f1, k1]] as const) {
+      L.c.getWorldQuaternion(_st8);
+      this.solve(L, f, kn.addScaledVector(side, 0));
+      this.tipPos(L, _st7);
+      setWorld(L.c, _st8, _st7);
+    }
+  }
+
   private solve(L: Limb, T: THREE.Vector3, pole: THREE.Vector3): number {
     const S = L.a.getWorldPosition(_a);
     const toT = _b.subVectors(T, S);

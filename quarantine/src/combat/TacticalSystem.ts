@@ -9,6 +9,7 @@ import type { Zombie } from '../enemies/Zombie';
  * - 던지는 물건(EMP · 소이탄 · 유인 장치): 조준 방향으로, 조준 거리(최대 range)까지. 장애물에 막히면 그 앞에 떨어짐
  *   0.45초 포물선 비행 뒤 효과 (비행체 · 유인 장치는 미리 만든 메시를 다시 씀)
  * - 메디킷 · 보호막: 즉시
+ * - 드론: 즉시 띄움. time 초 동안 플레이어 머리 위를 따라다니며 가까운 적에게 자동 사격 (총알은 Game 의 onDroneFire 가 쏨)
  */
 export interface TacticalPlayer {
   readonly position: THREE.Vector3;
@@ -29,7 +30,13 @@ export interface TacticalFx {
 
 interface Flight { active: boolean; id: TacticalId; x0: number; z0: number; x1: number; z1: number; t: number }
 
+const UP = new THREE.Vector3(0, 1, 0);
 const FLIGHT_TIME = 0.45;
+/** 드론 비행 높이 · 플레이어 뒤쪽 거리 · 따라가는 빠르기 */
+const DRONE_H = 2.3, DRONE_BACK = 1.1, DRONE_FOLLOW = 5;
+
+/** 드론이 노리는 적 (Zombie 의 일부) */
+type DroneTarget = Pick<Zombie, 'alive' | 'position' | 'id'> & { stats: { kind: string } };
 
 export class TacticalSystem {
   readonly kit = new TacticalKit();
@@ -44,8 +51,21 @@ export class TacticalSystem {
   /** 유인 장치 (한 번에 하나) */
   readonly decoy = { active: false, x: 0, z: 0, t: 0, pulse: 0 };
   private clock = 0;
+  /** 전투 드론 (한 번에 하나) */
+  readonly drone = { active: false, t: 0, x: 0, y: 0, z: 0, yaw: 0, cool: 0, targetId: -1, shots: 0, scanT: 0 };
+  private droneTarget: DroneTarget | null = null;
+  private readonly droneMesh: THREE.Group;
+  private readonly rotors: THREE.Object3D[] = [];
+  private readonly droneLight: THREE.Mesh;
+  private readonly droneFlash: THREE.Mesh;
+  private flashT = 0;
+  private readonly shotOrigin = new THREE.Vector3();
+  private readonly shotDir = new THREE.Vector3();
+  /** 드론 한 발 (Game 이 총알 시스템으로 쏨): 출발점 · 방향(정규화) */
+  onDroneFire: ((origin: THREE.Vector3, dir: THREE.Vector3) => void) | null = null;
+  random: () => number = Math.random;
   /** 통계 (테스트) */
-  stats = { thrown: 0, empStunned: 0, empBossSlowed: 0, lured: 0, fires: 0, healed: 0, shields: 0 };
+  stats = { thrown: 0, empStunned: 0, empBossSlowed: 0, lured: 0, fires: 0, healed: 0, shields: 0, drones: 0, droneShots: 0 };
   /** 사용 · 실패 알림 (HUD 토스트 · 소리) */
   onUsed: ((id: TacticalId) => void) | null = null;
   onLanded: ((id: TacticalId, x: number, z: number) => void) | null = null;
@@ -95,19 +115,57 @@ export class TacticalSystem {
     this.beacon.traverse((o) => { o.frustumCulled = false; });
     this.beacon.visible = false;
     scene.add(this.beacon);
+
+    // 전투 드론: 쿼드콥터 (몸통 · 팔 4 · 모터 · 회전 날개 · 아래 총열 · 상태 등)
+    this.droneMesh = new THREE.Group();
+    const olive = m(new THREE.MeshStandardMaterial({ color: 0x8c9a86, roughness: 0.5, metalness: 0.25 }));
+    const droneGlow = glow(0x9ff0c8);
+    const blade = m(new THREE.MeshBasicMaterial({ color: 0x15181a, transparent: true, opacity: 0.55, depthWrite: false }));
+    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D = this.droneMesh) => { const x = new THREE.Mesh(geo, mat); x.castShadow = mat !== blade; parent.add(x); return x; };
+    add(g(new THREE.BoxGeometry(0.34, 0.12, 0.42)), olive);
+    add(g(new THREE.BoxGeometry(0.24, 0.06, 0.3).translate(0, 0.09, -0.02)), dark);
+    add(g(new THREE.CylinderGeometry(0.025, 0.025, 0.3, 8).rotateX(Math.PI / 2).translate(0, -0.1, 0.18)), metal);
+    add(g(new THREE.BoxGeometry(0.1, 0.08, 0.14).translate(0, -0.08, 0.02)), dark);
+    const armGeo = g(new THREE.BoxGeometry(0.05, 0.035, 0.42).translate(0, 0, 0.21));
+    const motorGeo = cyl(0.045, 0.05, 0.07, 0, 8);
+    const bladeGeo = g(new THREE.CylinderGeometry(0.2, 0.2, 0.006, 16));
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI / 4 + (i * Math.PI) / 2;
+      const arm = add(armGeo, olive);
+      arm.rotation.y = a;
+      const mx = Math.sin(a) * 0.4, mz = Math.cos(a) * 0.4;
+      add(motorGeo, dark).position.set(mx, 0.03, mz);
+      const r = add(bladeGeo, blade);
+      r.position.set(mx, 0.08, mz);
+      this.rotors.push(r);
+    }
+    this.droneLight = add(g(new THREE.SphereGeometry(0.03, 8, 6).translate(0, 0.02, -0.22)), droneGlow);
+    this.droneFlash = add(g(new THREE.SphereGeometry(0.07, 8, 6)), m(new THREE.MeshBasicMaterial({ color: 0xfff0b0, toneMapped: false })));
+    this.droneFlash.position.set(0, -0.1, 0.36);
+    // 쿼터뷰에서 어두운 바닥 위에도 잘 보이게: 아래쪽 빛 고리
+    const ring = add(g(new THREE.TorusGeometry(0.3, 0.018, 6, 24).rotateX(Math.PI / 2).translate(0, -0.03, 0)), droneGlow);
+    ring.castShadow = false;
+    this.droneMesh.scale.setScalar(1.4);
+    this.droneMesh.traverse((o) => { o.frustumCulled = false; });
+    this.droneMesh.visible = false;
+    scene.add(this.droneMesh);
   }
 
   reset(loadout: [TacticalId, TacticalId]): void {
     this.kit.reset(loadout);
     for (const f of this.flights) f.active = false;
     this.decoy.active = false;
-    this.stats = { thrown: 0, empStunned: 0, empBossSlowed: 0, lured: 0, fires: 0, healed: 0, shields: 0 };
+    this.drone.active = false;
+    this.droneTarget = null;
+    this.stats = { thrown: 0, empStunned: 0, empBossSlowed: 0, lured: 0, fires: 0, healed: 0, shields: 0, drones: 0, droneShots: 0 };
     this.render(1);
   }
 
   /** 슬롯 사용 (0 · 1) */
   use(slot: 0 | 1, p: TacticalPlayer): UseResult & { id: TacticalId } {
     const id = this.kit.slots[slot];
+    // 드론은 작동 중이면 수량과 관계없이 '작동 중' (보호막과 같은 규칙)
+    if (id === 'drone' && this.drone.active && !p.dead) return { ok: false, reason: 'active', id };
     const r = this.kit.check(id, p);
     if (!r.ok) return { ...r, id };
     const def = TACTICAL[id];
@@ -117,6 +175,11 @@ export class TacticalSystem {
       p.shieldTime = def.time ?? 5;
       p.shieldReduction = def.reduction ?? 0.3;
       this.stats.shields++;
+    } else if (id === 'drone') {
+      const d = this.drone;
+      Object.assign(d, { active: true, t: def.time ?? 15, x: p.position.x, y: 0.6, z: p.position.z, yaw: p.bodyAimYaw, cool: 0.35, targetId: -1, shots: 0, scanT: 0 });
+      this.droneTarget = null;
+      this.stats.drones++;
     } else {
       const f = this.flights.find((o) => !o.active);
       if (!f) return { ok: false, reason: 'state', id };
@@ -138,8 +201,9 @@ export class TacticalSystem {
     return { ok: true, id };
   }
 
-  step(dt: number, zombies: readonly Zombie[]): void {
+  step(dt: number, zombies: readonly Zombie[], player?: { readonly position: THREE.Vector3; readonly dead: boolean }): void {
     this.clock += dt;
+    if (this.drone.active) this.stepDrone(dt, zombies, player);
     for (const f of this.flights) {
       if (!f.active) continue;
       f.t += dt;
@@ -164,6 +228,71 @@ export class TacticalSystem {
     }
   }
 
+  /** 드론: 플레이어 뒤 위쪽으로 따라가며, 사거리 안 가장 가까운(장애물에 가리지 않은) 적을 향해 돌고 쏜다 */
+  private stepDrone(dt: number, zombies: readonly DroneTarget[], player?: { readonly position: THREE.Vector3; readonly dead: boolean }): void {
+    const d = this.drone;
+    const def = TACTICAL.drone;
+    d.t -= dt;
+    if (d.t <= 0 || !player || player.dead) { d.active = false; this.droneTarget = null; return; }
+    const P = player.position;
+    // 따라갈 자리: 플레이어 뒤쪽(드론이 바라보는 반대쪽) · 위로, 천천히 좌우로 흔들림
+    const sway = Math.sin(this.clock * 1.3) * 0.6;
+    const tx = P.x - Math.sin(d.yaw) * DRONE_BACK + Math.cos(d.yaw) * sway;
+    const tz = P.z - Math.cos(d.yaw) * DRONE_BACK - Math.sin(d.yaw) * sway;
+    const k = 1 - Math.exp(-DRONE_FOLLOW * dt);
+    d.x += (tx - d.x) * k;
+    d.z += (tz - d.z) * k;
+    d.y += (DRONE_H + Math.sin(this.clock * 2.1) * 0.08 - d.y) * k;
+    // 표적 고르기 (0.2초마다, 자동 조준): 캐릭터에게서 사거리 안, 장애물에 가리지 않은 적 중 캐릭터에게 가장 가까운 적부터
+    const range = def.range ?? 14;
+    d.scanT -= dt;
+    let tg = this.droneTarget;
+    if (tg && (!tg.alive || Math.hypot(tg.position.x - P.x, tg.position.z - P.z) > range + 1)) tg = null;
+    if (!tg || d.scanT <= 0) {
+      d.scanT = 0.2;
+      let best: DroneTarget | null = null, bestD = range;
+      for (const z of zombies) {
+        if (!z.alive) continue;
+        const dist = Math.hypot(z.position.x - P.x, z.position.z - P.z);
+        if (dist >= bestD) continue;
+        if (this.collision.raycast(d.x, d.z, z.position.x, z.position.z, 1.0, this.ray) && this.ray.t < 0.98) continue;
+        best = z; bestD = dist;
+      }
+      tg = best;
+    }
+    this.droneTarget = tg;
+    d.targetId = tg ? tg.id : -1;
+    if (tg) {
+      const want = Math.atan2(tg.position.x - d.x, tg.position.z - d.z);
+      let diff = want - d.yaw;
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      d.yaw += diff * (1 - Math.exp(-12 * dt));
+      d.cool -= dt;
+      // 거의 바라볼 때만 쏨 (돌아서는 중 허공에 쏘지 않게)
+      while (d.cool <= 0 && Math.abs(diff) < 0.35) {
+        d.cool += 1 / (def.fireRate ?? 10);
+        this.fireDrone(tg);
+      }
+      if (d.cool < 0) d.cool = 0;
+    } else {
+      d.cool = Math.max(0, d.cool - dt);
+    }
+  }
+
+  private fireDrone(tg: DroneTarget): void {
+    const d = this.drone;
+    const sp = THREE.MathUtils.degToRad(TACTICAL.drone.spreadDeg ?? 4);
+    this.shotOrigin.set(d.x + Math.sin(d.yaw) * 0.4, d.y - 0.1, d.z + Math.cos(d.yaw) * 0.4);
+    // 가슴 높이를 겨눔 (보스는 더 높이)
+    const aimY = tg.stats.kind === 'boss' ? 1.6 : 1.1;
+    this.shotDir.set(tg.position.x - this.shotOrigin.x, aimY - this.shotOrigin.y, tg.position.z - this.shotOrigin.z).normalize();
+    this.shotDir.applyAxisAngle(UP, (this.random() * 2 - 1) * sp);
+    d.shots++;
+    this.stats.droneShots++;
+    this.flashT = 0.04;
+    this.onDroneFire?.(this.shotOrigin, this.shotDir);
+  }
+
   private land(id: TacticalId, x: number, z: number, zombies: readonly Zombie[]): void {
     const def = TACTICAL[id];
     this.v.set(x, 0, z);
@@ -186,7 +315,18 @@ export class TacticalSystem {
     this.onLanded?.(id, x, z);
   }
 
-  render(_alpha: number): void {
+  render(_alpha: number, dt = 0): void {
+    const dr = this.drone;
+    this.droneMesh.visible = dr.active;
+    if (dr.active) {
+      this.droneMesh.position.set(dr.x, dr.y, dr.z);
+      this.droneMesh.rotation.set(this.droneTarget ? 0.12 : 0.04, dr.yaw, Math.sin(this.clock * 1.3) * 0.08);
+      for (let i = 0; i < this.rotors.length; i++) this.rotors[i].rotation.y = this.clock * (i % 2 ? -60 : 60);
+      // 남은 시간 3초부터 상태 등이 깜빡임
+      this.droneLight.visible = dr.t > 3 || Math.sin(this.clock * 14) > 0;
+      this.flashT -= dt;
+      this.droneFlash.visible = this.flashT > 0;
+    }
     for (let i = 0; i < this.flights.length; i++) {
       const f = this.flights[i];
       const m = this.flightMeshes[i];
@@ -208,7 +348,7 @@ export class TacticalSystem {
 
   dispose(): void {
     for (const m of this.flightMeshes) this.scene.remove(m);
-    this.scene.remove(this.beacon);
+    this.scene.remove(this.beacon, this.droneMesh);
     for (const x of this.kitRes.geos) x.dispose();
     for (const x of this.kitRes.mats) x.dispose();
   }

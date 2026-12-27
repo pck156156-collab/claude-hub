@@ -35,7 +35,7 @@ import { DIFFICULTIES } from '../config/GameConfig';
 import { slamRadius } from '../enemies/EnemyBehaviors';
 import { DebugPanel } from '../ui/DebugPanel';
 import { GameUI, LoadoutSlot } from '../ui/GameUI';
-import { ProjectileSystem } from '../weapons/Projectile';
+import { ProjectileSystem, type BulletSpec } from '../weapons/Projectile';
 import { Weapon } from '../weapons/Weapon';
 import { GunShooter } from '../weapons/GunShooter';
 import { MeleeSystem } from '../weapons/MeleeSystem';
@@ -312,6 +312,18 @@ export class Game {
     this.telegraphs = new EnemyTelegraphs(this.scene);
     this.hazards = new GroundHazards(this.scene);
     this.tactical = new TacticalSystem(this.scene, this.world.collision, this.hazards, this.effects);
+    // 전투 드론 한 발: 플레이어 총과 같은 총알 시스템 (장애물 · 명중 판정 · 피해 숫자 동일). 치명타 · 숙련도 · 무기 강화 없음
+    const droneSpec: BulletSpec = {
+      origin: new THREE.Vector3(), direction: new THREE.Vector3(), speed: 60, range: 18, damage: TACTICAL.drone.damage ?? 15, pierce: 0, sourceId: 'tactical:drone', attackId: 0,
+      knockback: 0.8, falloffStart: 10, falloffEnd: 18, minFalloff: 0.7, tracerColor: 0x9ff0c8, tracerWidth: 0.04, tracerLength: 1.2, elapsed: 0,
+    };
+    this.tactical.onDroneFire = (o, d) => {
+      droneSpec.origin.copy(o);
+      droneSpec.direction.copy(d);
+      droneSpec.attackId = this.combat.nextAttackId();
+      this.projectiles.spawn(droneSpec);
+      this.audio.gunshot('drone');
+    };
     this.damageNumbers = new DamageNumbers(document.getElementById('app') ?? document.body);
     this.threats = new ThreatIndicators(document.getElementById('app') ?? document.body);
     this.orbs = new ExperienceOrbs(this.scene);
@@ -481,7 +493,7 @@ export class Game {
         this.env.step(step, this.envTargets);
         this.specials.step(step);
         this.enemyShots.step(step);
-        this.tactical.step(step, this.zombies.zombies);
+        this.tactical.step(step, this.zombies.zombies, this.player);
         this.hazards.step(step, this.player, this.zombies.zombies, (z) => this.zombies.notifyDamaged(z as Zombie));
         this.bosses.step(step, this.zombies, this.gameCamera.camera, !this.player.dead);
         // 경험치 결정 흡수 → 경험치 (레벨업은 아래에서 상태 전환)
@@ -1010,7 +1022,8 @@ export class Game {
         sp.attackId = e.attackId;
         sp.sourceId = e.sourceId;
         sp.damage = e.damage;
-        sp.critChance = m.critChance;
+        const tac = e.sourceId.startsWith('tactical:');
+        sp.critChance = tac ? 0 : m.critChance;
         sp.critMultiplier = m.critMultiplier;
         sp.knockback = e.knockback;
         sp.point.copy(e.point);
@@ -1038,7 +1051,7 @@ export class Game {
       if (r.crit) this.effects.critSpark(r.spec.point);
       const boss = r.target instanceof Zombie && r.target.stats.kind === 'boss';
       if (this.settings.damageNumbers) this.damageNumbers.add(r.spec.point.x, r.spec.point.y + 0.6 + (boss ? 2 : 0), r.spec.point.z, r.dealt, r.crit ? 'crit' : boss ? 'boss' : melee ? 'melee' : 'normal', r.target);
-      this.weapons.addMastery(r.spec.kind, r.spec.sourceId, r.dealt);
+      if (!r.spec.sourceId.startsWith('tactical:')) this.weapons.addMastery(r.spec.kind, r.spec.sourceId, r.dealt);
       if (r.target instanceof Zombie) this.zombies.notifyDamaged(r.target);
       if (r.killed && melee && this.weapons.meleeStats.lifesteal > 0) {
         // 흡혈: 초당 회복 상한 (근접 속도 + 흡혈 조합이 무적이 되지 않게)
@@ -1875,11 +1888,12 @@ export class Game {
     const r = this.tactical.use(slot, this.player);
     const d = TACTICAL[r.id as TacticalId];
     if (!r.ok) {
-      const why = r.reason === 'empty' ? L('남은 수량 없음', 'none left') : r.reason === 'full' ? L('체력이 가득함', 'health is full') : r.reason === 'active' ? L('보호막 작동 중', 'shield already active') : L('지금은 쓸 수 없음', 'cannot use now');
+      const why = r.reason === 'empty' ? L('남은 수량 없음', 'none left') : r.reason === 'full' ? L('체력이 가득함', 'health is full') : r.reason === 'active' ? (r.id === 'drone' ? L('드론 작동 중', 'drone already active') : L('보호막 작동 중', 'shield already active')) : L('지금은 쓸 수 없음', 'cannot use now');
       this.ui.toast(`${L(d.name, d.nameEn)} — ${why}`);
       return;
     }
     if (r.id === 'medkit') { this.audio.pickup(); this.effects.shockwave(this.player.position.x, this.player.position.z, 1.6, 0x6dff8e, 0.4, 0.7); }
+    else if (r.id === 'drone') { this.audio.pickup(); this.effects.shockwave(this.player.position.x, this.player.position.z, 1.4, 0x9ff0c8, 0.4, 0.6); }
     else if (r.id === 'shield') { this.audio.pickup(); this.effects.shockwave(this.player.position.x, this.player.position.z, 1.8, 0x8fb4ff, 0.5, 0.8); }
     else this.audio.weaponSwitch();
   }
@@ -1999,7 +2013,7 @@ export class Game {
     this.env.activeZone(this.envZones);
     this.hazards.zones(this.envZones);
     this.hazards.render();
-    this.tactical.render(alpha);
+    this.tactical.render(alpha, dt);
     this.tacHud.update(this.tactical.kit.slots, this.tactical.kit.counts, this.player.shieldTime, this.state === 'playing' || this.state === 'paused' || this.state === 'levelup');
     this.telegraphs.update(dt, this.zombies.zombies, this.zombies.context, this.envZones);
     const boss = this.zombies.boss;

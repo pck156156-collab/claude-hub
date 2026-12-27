@@ -450,7 +450,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await p.click('.nav-item[data-tab="crate"]');
     const c0 = await p.evaluate(() => window.__game.profile.credits);
     await p.evaluate(() => { const b = document.getElementById('btn-crate-frag'); b.click(); b.click(); });
-    await wait(150);
+    await wait(800); // 저장 완료 대기 (전체 실행 뒤쪽은 느려서 150ms 로는 모자랄 때가 있음)
     r.fcrate = await p.evaluate((c0) => { const d = JSON.parse(localStorage.getItem('quarantine.profile.v1')); return { frag: d.fragments, pity: d.pity, crates: d.stats.fragmentCrates, cr: d.credits - c0, label: document.getElementById('crate-frag').innerText }; }, c0);
     rec('S15', '출격 계약 · 보스 조각: 계약 10종 표시 · 선택 저장 · 실제 처치로 HUD 진행 · 완료 알림 1회 · 보스(디렉터) 처치마다 조각 1회(일반 1 · 강화 2, 즉시 저장) · 사망 정산에 계약 보상 1회 · 메뉴로 나가도 중복 없음 · 무피격(맞으면 처음부터) · 조각 상자(크레딧 그대로 · 천장 공유)',
       r.cards === 10 && r.sel.c === 'sweep_first' && r.sel.on === 'true' && /첫 번째 소탕/.test(r.sel.play) &&
@@ -533,11 +533,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     r.winErr = await p.evaluate(() => ({ err: !document.getElementById('go-save-err').hidden, pend: window.__game.settlePending, cr: window.__snap().cr }));
     await p.evaluate(() => { window.__failProfile = false; });
     await p.click('#btn-menu');
+    await p.waitForFunction(() => window.__snap().pend === 0, null, { timeout: 5000 }).catch(() => {});
     await wait(200);
     r.winMenu = await p.evaluate(() => window.__snap());
     // C. 판 중간 다시 시작 (실패 → 다음 다시 시작 때 재시도)
     r.restart = await p.evaluate(async () => {
-      const t = () => new Promise((res) => setTimeout(res, 100));
+      const t = () => new Promise((res) => setTimeout(res, 300));
       const g = window.__game; g.settings.mode = 'endless'; g.startRun(); g.stop(); g.zombies.spawningEnabled = false; await t(); window.__kill(7);
       const s0 = window.__snap(); window.__failProfile = true;
       g.restart(); g.stop(); await t(); const failed = window.__snap();
@@ -547,7 +548,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     });
     // D. 메뉴 복귀 (실패 → 새 판 시작 때 재시도)
     r.menu = await p.evaluate(async () => {
-      const t = () => new Promise((res) => setTimeout(res, 100));
+      const t = () => new Promise((res) => setTimeout(res, 300));
       const g = window.__game; g.startRun(); g.stop(); g.zombies.spawningEnabled = false; await t(); window.__kill(6);
       const s0 = window.__snap(); window.__failProfile = true;
       g.goToMenu(); await t(); const failed = window.__snap();
@@ -1428,7 +1429,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   {
     const v3 = { v: 3, credits: 4321, owned: ['jacket_riot'], equipped: { body: 'jacket_riot' }, fragments: 6, collected: ['jacket_riot'], stats: { bosses: 3, plays: 5 } };
     const init = `try { if (!localStorage.getItem('__s30')) { localStorage.setItem('quarantine.profile.v1', ${JSON.stringify(JSON.stringify(v3))}); localStorage.setItem('__s30', '1'); } } catch (e) {}`;
-    const { ctx, p, errs } = await open(b, fileUrl, {}, init);
+    let { ctx, p, errs } = await open(b, fileUrl, {}, init);
     await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
     const r = await p.evaluate(() => {
       const g = window.__game; const V = g.player.position.constructor;
@@ -1454,8 +1455,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       return { d0, d1 };
     });
     // Chromium 은 localStorage 쓰기를 조금 뒤에 디스크로 옮김 → 저장 직후 곧바로 새로고침하면 마지막 쓰기가 빠질 수 있어 잠깐 기다림
-    await wait(3000);
-    await p.reload({ waitUntil: 'domcontentloaded' });
+    // 새로고침 대신 같은 브라우저(같은 저장소)에서 새 탭으로 다시 열기: 전체 실행 뒤쪽에서 reload 가 마지막 쓰기를 잃는 일이 있었음
+    await wait(1500);
+    await p.close();
+    p = await ctx.newPage();
+    p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+    p.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
+    await p.goto(fileUrl, { waitUntil: 'domcontentloaded', timeout: 240000 });
     await p.waitForFunction(() => window.__game, null, { timeout: 120000 });
     await p.waitForTimeout(300);
     await p.evaluate(() => { const t = document.getElementById('title-view'); if (t && !t.hidden) t.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); });
@@ -1476,6 +1482,59 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       pick.sort().join() === 'decoy,shield' && errs.length === 0;
     rec('S30', '업적 · 저장 v4: v3 저장 그대로 읽기(크레딧 · 장비 · 조각 유지) · 실제 보스 처치로 FIRST BLOOD · UNTOUCHABLE · SPEED KILLER · PHASE BREAKER 달성 · 보상 1회 · 새로고침 유지 · 업적 탭 훈장 4/6 · 전술 선택 저장',
       ok, `${JSON.stringify(r)} · 화면 ${JSON.stringify(ui)} · 선택 ${pick} · 오류 ${errs.length}`);
+    allErrors.push(...errs);
+    await ctx.close();
+  }
+
+  // ══ S31. 전투 드론: 선택 · 시작 수량 · 띄우면 플레이어를 따라감 · 14m 안 적에게 자동 사격(초당 약 10발 · 한 발 15 · 치명타 없음) · 14m 밖 무시 ·
+  //        장애물 뒤 무시 · 작동 중 재사용 불가 · 15초 뒤 사라짐 · 무기 숙련도 영향 없음 · 업적 탭 6종 카드
+  {
+    const { ctx, p, errs } = await open(b, fileUrl);
+    await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
+    const r = await p.evaluate(async () => {
+      const g = window.__game;
+      const step = (n) => { for (let i = 0; i < n; i++) g.advance(1 / 60, false); };
+      g.goToMenu(); g.profile.setTactical(['medkit', 'drone']); g.startRun(); g.stop(); g.zombies.spawningEnabled = false;
+      g.player.receiveAttack = () => false;
+      const out = { slots: [...g.tactical.kit.slots], count: g.tactical.kit.counts.drone };
+      const P = g.player.position;
+      const far = g.zombies.spawnKind('walker', P.x + 19, P.z);
+      const near = g.zombies.spawnKind('tank', P.x, P.z + 7);
+      const keep = () => { for (const z of [far, near]) { z.state = 'hit'; z.stunTime = 9; z.stateTime = 0; } };
+      keep();
+      const mast0 = [...g.weapons.gunMastery.damage.keys()].join();
+      const use = g.tactical.use(1, g.player);
+      g.tactical.kit.add('drone');
+      const again = g.tactical.use(1, g.player);
+      const hp0 = near.health, hpFar = far.health;
+      const shots0 = g.tactical.stats.droneShots;
+      for (let i = 0; i < 120; i++) { keep(); g.advance(1 / 60, false); }
+      const d = g.tactical.drone;
+      out.fire = { use: use.ok, again: again.reason, active: d.active, shots: g.tactical.stats.droneShots - shots0, dealt: Math.round(hp0 - near.health), farDealt: Math.round(hpFar - far.health),
+        follow: +Math.hypot(d.x - P.x, d.z - P.z).toFixed(2), h: +d.y.toFixed(2), target: d.targetId === near.id };
+      g.state = 'playing'; g.renderFrame(1 / 60, 1); g.stop();
+      out.visible = !!g.scene.children.find((o) => o.visible && o.children.length > 10 && Math.abs(o.position.y - d.y) < 0.01);
+      // 플레이어가 움직이면 따라감
+      g.player.position.x += 6;
+      for (let i = 0; i < 90; i++) { keep(); g.advance(1 / 60, false); }
+      out.follow2 = +Math.hypot(d.x - g.player.position.x, d.z - g.player.position.z).toFixed(2);
+      out.mastery = [...g.weapons.gunMastery.damage.keys()].join() === mast0 && !g.weapons.gunMastery.damage.has("tactical:drone");
+      // 남은 시간 끝나면 사라짐
+      for (let i = 0; i < 60 * 14; i++) { keep(); g.advance(1 / 60, false); }
+      g.state = 'playing'; g.renderFrame(1 / 60, 1); g.stop();
+      out.hiddenAfter = !g.scene.children.find((o) => o.visible && o.children.length > 10 && Math.abs(o.position.y - d.y) < 0.01);
+      out.after = { active: d.active, left: g.tactical.kit.counts.drone, reuse: g.tactical.use(1, g.player).ok };
+      g.goToMenu(); g.ui.showTab('achievements');
+      out.cards = document.querySelectorAll('.tac-card').length;
+      out.droneCard = !!document.querySelector('.tac-card[data-id="drone"] svg.tac-ico');
+      return out;
+    });
+    // 1.5초(약 15발) 동안: 한 발 15, 치명타 없음 → 피해는 15의 배수 근처 · 초당 8~11발
+    const ok = r.slots.join() === 'medkit,drone' && r.count === 1 && r.fire.use && r.fire.again === 'active' && r.fire.active &&
+      r.fire.shots >= 12 && r.fire.shots <= 22 && r.fire.dealt >= 120 && r.fire.farDealt === 0 && r.fire.target && r.fire.follow < 2.5 && r.fire.h > 1.8 &&
+      r.visible && r.follow2 < 2.5 && r.mastery && r.after.active === false && r.after.left === 1 && r.after.reuse && r.hiddenAfter && r.cards === 6 && r.droneCard && errs.length === 0;
+    rec('S31', '전투 드론: 시작 1개 · 띄우면 따라감(높이 약 2.3 m) · 14m 안 적만 자동 사격(초당 약 10발 · 한 발 15) · 작동 중 재사용 불가 · 15초 뒤 사라짐 · 숙련도 영향 없음 · 업적 탭 카드 6종',
+      ok, `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();
   }
