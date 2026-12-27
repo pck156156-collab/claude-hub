@@ -761,7 +761,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       return { handled, holder, spawn, anims, rag, head: +head.toFixed(2), after: g.zombieModels.count };
     });
     rec('S12', '보스 모델: 텍스처 모델 · 등장 포효 · 패턴별 동작(새 할퀴기 · 지면 강타 · 돌진 준비) · 사망 시 래그돌로 바닥에 누움 · 다시 시작 후 정리',
-      r.handled && r.holder && r.spawn === 'BossScream' && r.anims.melee === 'BossSwipeHF' && (r.anims.slam === 'BossSlam' || r.anims.slam === 'BossScream') && r.anims.chargePrep === 'BossGrab' && r.rag && r.head >= 0 && r.head < 0.9 && r.after === 0 && errs.length === 0,
+      r.handled && r.holder && r.spawn === 'BossScream' && r.anims.melee === 'BossSwipeHF' && (r.anims.slam === 'BossSlam' || r.anims.slam === 'BossScream') && (r.anims.chargePrep === 'BossChargePrep' || r.anims.chargePrep === 'BossGrab') && r.rag && r.head >= 0 && r.head < 0.9 && r.after === 0 && errs.length === 0,
       `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();
@@ -782,7 +782,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
         step(200); // 등장 끝
         z.state = 'chase'; z.stateTime = 9;
         z.setSpecial('melee'); z.hitDone = false;
-        let hitT = -1, peakT = -1, peak = -1e9, name = '', hip0 = null, hipMax = 0;
+        let hitT = -1, peakT = -1, peak = -1e9, name = '', hip0 = null, hipMax = 0, prevH = null, vmax = 0, vT = -1;
         for (let i = 0; i < 150; i++) {
           step(1);
           const t = (i + 1) / 60;
@@ -796,6 +796,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
           const dir = new V().subVectors(P, z.position).setY(0).normalize();
           const reach = new V().subVectors(hand, z.position).setY(0).dot(dir);
           if (I.curName === name && reach > peak) { peak = reach; peakT = t; }
+          // 가장 빠르게 휘두르는 순간 (옆으로 쓸어 치는 모델은 앞으로 가장 뻗는 순간이 없음)
+          if (prevH && I.curName === name && t > 0.3) { const v = hand.distanceTo(prevH) * 60; if (v > vmax) { vmax = v; vT = t; } }
+          prevH = hand.clone();
           const hz = new V().subVectors(hip, z.position).setY(0);
           if (!hip0) hip0 = hz.clone(); else hipMax = Math.max(hipMax, hz.distanceTo(hip0));
         }
@@ -803,15 +806,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
         const w = g.zombies.spawnKind('walker', P.x + 1.2, P.z);
         step(90); w.state = 'attack'; w.stateTime = 0; step(3);
         const wName = g.zombieModels.live.get(w.id)?.curName;
-        return { name, hitT: +hitT.toFixed(3), peakT: +peakT.toFixed(3), peak: +peak.toFixed(2), hipMax: +hipMax.toFixed(3), wName };
+        return { name, hitT: +hitT.toFixed(3), peakT: +peakT.toFixed(3), vT: +vT.toFixed(3), peak: +peak.toFixed(2), hipMax: +hipMax.toFixed(3), wName };
       });
       await ctx.close();
       return { r, errs };
     };
     const A = await probe(fileUrl);
     const B = await probe(fileUrl + '?bossswipe=old');
-    rec('S21', '보스 새 할퀴기: 근접 패턴만 새 동작 · 왼손이 가장 앞으로 뻗는 순간과 공격 판정 차이 0.12초 이내 · 제자리 · 일반 좀비는 예전 동작 · ?bossswipe=old 는 예전 동작',
-      A.r.name === 'BossSwipeHF' && A.r.hitT > 0 && Math.abs(A.r.peakT - A.r.hitT) <= 0.12 && A.r.hipMax < 0.35 && A.r.wName === 'BossSwipe' &&
+    rec('S21', '보스 새 할퀴기: 근접 패턴만 새 동작 · 왼손이 가장 앞으로 뻗는(또는 가장 빠르게 휘두르는) 순간과 공격 판정 차이 0.12초 이내 · 제자리 · 일반 좀비는 예전 동작 · ?bossswipe=old 는 예전 동작',
+      A.r.name === 'BossSwipeHF' && A.r.hitT > 0 && (Math.abs(A.r.peakT - A.r.hitT) <= 0.12 || Math.abs(A.r.vT - A.r.hitT) <= 0.12) && A.r.hipMax < 0.35 && A.r.wName === 'BossSwipe' &&
       B.r.name === 'BossSwipe' && A.errs.length === 0 && B.errs.length === 0,
       `새 ${JSON.stringify(A.r)} · 예전 ${JSON.stringify(B.r)} · 오류 ${A.errs.length + B.errs.length}`);
     allErrors.push(...A.errs, ...B.errs);
@@ -1866,7 +1869,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await ctx.close();
   }
 
-  // ══ S36. Higgsfield 에셋: 보스 모델 2종 · 보스 동작 8종 · 녹음 효과음 15종 · 게임오버 곡, 타격 시각이 공격 판정에 맞음
+  // ══ S36. Higgsfield 에셋: 보스 모델 2종 · 보스 동작 8종 · 녹음 효과음 33종 · 게임오버 곡, 타격 시각이 공격 판정에 맞음
   {
     const { ctx, p, errs } = await open(b, fileUrl);
     await p.waitForFunction(() => window.__game.zombieModels?.ready, null, { timeout: 60000 });
@@ -1882,7 +1885,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       // 보스 유형별 공격: 새 동작이 재생되고, 공격 판정 순간의 동작 시각 ≈ 동작의 타격 시각 (배속 반영)
       g.startRun(); g.stop(); g.zombies.spawningEnabled = false; g.player.receiveAttack = () => false;
       out.atk = {};
-      for (const [type, sp, clip] of [['brute', 'slam', 'BossSlam'], ['reaper', 'slash1', 'ReaperSlash1'], ['plague', 'spitPrep', 'PlagueSpit']]) {
+      for (const [type, sp, clip] of [['brute', 'slam', 'BossSlam'], ['brute', 'chargePrep', 'BossChargePrep'], ['reaper', 'slash1', 'ReaperSlash1'], ['reaper', 'leapPrep', 'ReaperLeapPrep'], ['plague', 'spitPrep', 'PlagueSpit']]) {
         g.goToMenu(); g.startRun(); g.stop(); g.zombies.spawningEnabled = false; g.player.receiveAttack = () => false;
         const P = g.player.position; const z = g.zombies.spawnKind('boss', P.x, P.z + 5, { bossType: type });
         for (let i = 0; i < 200; i++) { g.advance(1 / 60, false); g.renderFrame(1 / 60, 1); }
@@ -1891,13 +1894,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
         for (let i = 0; i < 90; i++) { g.advance(1 / 60, false); g.renderFrame(1 / 60, 1);
           const inst = [...g.zombieModels.live.values()].find((x) => x.curName === clip); if (inst) seen = true;
           for (const x of g.zombieModels.live.values()) x.root?.traverse?.((o) => { if (o.isBone && !Number.isFinite(o.quaternion.x)) nan = true; }); }
-        out.atk[type] = { seen, nan };
+        out.atk[type + ':' + sp] = { seen, nan };
       }
       return out;
     });
-    const ok = r.b4.models.join(',') === 'reaper,plague' && r.b4.clips.length === 8 && r.sfx === 15 && r.play === true && r.gameover &&
+    const ok = r.b4.models.join(',') === 'brute,reaper,plague' && r.b4.clips.length === 12 && r.sfx === 33 && r.play === true && r.gameover &&
       Object.values(r.atk).every((a) => a.seen && !a.nan) && errs.length === 0;
-    rec('S36', 'Higgsfield 에셋: 보스 모델(REAPER·PLAGUE) · 보스 동작 8종 재생 · 녹음 효과음 15종 · 게임오버 곡 · 뼈 NaN 없음',
+    rec('S36', 'Higgsfield 에셋: 보스 모델 3종(BRUTE·REAPER·PLAGUE) · 보스 동작 12종 재생 · 녹음 효과음 33종 · 게임오버 곡 · 뼈 NaN 없음',
       ok, `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();

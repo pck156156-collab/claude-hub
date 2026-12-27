@@ -18,6 +18,8 @@ export type MusicMood = 'calm' | 'combat' | 'boss' | 'gameover';
 
 const SETTINGS_KEY = 'project-dead-zone.audio';
 
+const GROANS = ['groan', 'groan2', 'groan3'];
+
 /** 총기 → 녹음 총성 [파일 이름, 볼륨, 재생 속도, 최대 길이 초(연사 무기는 꼬리를 줄여 소리가 뭉개지지 않게)] */
 const GUN_SAMPLES: Record<string, [string, number, number?, number?]> = {
   p9: ['gun_p9', 0.5],
@@ -223,6 +225,7 @@ export class AudioManager {
   click(pitch = 1): void {
     const c = this.gate('click', 0.05, 0.06, 2);
     if (!c) return;
+    if (this.smp('dry_click', 0.35, pitch)) return;
     this.noiseBurst(c.currentTime, 0.03, 3000 * pitch, 0.5, 'bandpass', 3);
   }
 
@@ -247,6 +250,7 @@ export class AudioManager {
     const w = MELEE_SOUNDS[id] ?? MELEE_SOUNDS.knife;
     const c = this.gate('swing', w.swingLen, 0.08, 2, true);
     if (!c) return;
+    if (this.smp('swing', 0.18, (w.thump > 0 ? 0.8 : 1.15) * (0.95 + Math.random() * 0.1), 0, c.currentTime + w.swingDelay)) return;
     const t = c.currentTime;
     // 휙: 밴드패스 주파수가 위로 쓸려 올라감
     const src = this.noiseSource(c);
@@ -281,6 +285,7 @@ export class AudioManager {
   weaponSwitch(): void {
     const c = this.gate('switch', 0.1, 0.08, 1);
     if (!c) return;
+    if (this.smp('weapon_switch', 0.3)) return;
     this.noiseBurst(c.currentTime, 0.03, 2400, 0.45, 'bandpass', 3);
     this.noiseBurst(c.currentTime + 0.07, 0.03, 1700, 0.35, 'bandpass', 3);
   }
@@ -289,6 +294,7 @@ export class AudioManager {
   hit(crit = false): void {
     const c = this.gate('hit', 0.08, 0.035, 3);
     if (!c) return;
+    if (this.smp('flesh_hit', 0.2, 0.9 + Math.random() * 0.25)) { if (crit) this.tone(c.currentTime, 'square', 1800, 1300, 0.05, 0.08); return; }
     const t = c.currentTime;
     this.noiseBurst(t, 0.06, 900, 0.5, 'bandpass', 1.5);
     if (crit) this.tone(t, 'square', 1800, 1300, 0.05, 0.08);
@@ -298,6 +304,7 @@ export class AudioManager {
   ricochet(): void {
     const c = this.gate('ricochet', 0.12, 0.09, 2);
     if (!c) return;
+    if (this.smp('ricochet', 0.16, 0.85 + Math.random() * 0.3)) return;
     const t = c.currentTime;
     this.noiseBurst(t, 0.04, 2600, 0.18, 'bandpass', 2);
     if (Math.random() < 0.3) this.tone(t, 'sine', 2400 + Math.random() * 1500, 900, 0.025, 0.14);
@@ -307,6 +314,7 @@ export class AudioManager {
   bodyFall(): void {
     const c = this.gate('bodyFall', 0.5, 0.06, 3);
     if (!c) return;
+    if (this.smp('body_fall', 0.32, 0.9 + Math.random() * 0.2)) return;
     const t = c.currentTime;
     this.noiseBurst(t + 0.15, 0.3, 400, 0.8, 'lowpass', 0.8);
     this.noiseBurst(t, 0.25, 900, 0.3, 'bandpass', 1.5);
@@ -316,6 +324,7 @@ export class AudioManager {
   hurt(): void {
     const c = this.gate('hurt', 0.25, 0.12, 1, true);
     if (!c) return;
+    if (this.smp('hurt', 0.4, 0.95 + Math.random() * 0.1)) return;
     const t = c.currentTime;
     this.tone(t, 'sawtooth', 180, 70, 0.35, 0.22);
     this.noiseBurst(t, 0.12, 600, 0.6, 'lowpass', 1);
@@ -325,6 +334,7 @@ export class AudioManager {
   pickup(): void {
     const c = this.gate('pickup', 0.08, 0.05, 2);
     if (!c) return;
+    if (this.smp('pickup', 0.13, 1 + ((this.stats.played.pickup ?? 0) % 5) * 0.06)) return;
     const n = (this.stats.played.pickup ?? 0) % 5;
     this.tone(c.currentTime, 'sine', 1200 + n * 90, 1700 + n * 90, 0.05, 0.07);
   }
@@ -333,6 +343,7 @@ export class AudioManager {
   levelUp(): void {
     const c = this.gate('levelUp', 0.6, 0.3, 1, true);
     if (!c) return;
+    if (this.smp('level_up', 0.22)) return;
     const t = c.currentTime;
     [523, 659, 784, 1047].forEach((f, i) => this.tone(t + i * 0.07, 'triangle', f, f, 0.08, 0.35));
   }
@@ -343,7 +354,8 @@ export class AudioManager {
   zombieGroan(pitch = 1, near = 1): void {
     const c = this.gate('groan', 1.2, 1.6, 2);
     if (!c) return;
-    if (this.smp('groan', 0.05 + 0.17 * near, pitch * (0.85 + Math.random() * 0.3))) return;
+    // 울음 3종 중 하나 (반복감 줄이기)
+    if (this.smp(GROANS[Math.floor(Math.random() * GROANS.length)], 0.05 + 0.17 * near, pitch * (0.85 + Math.random() * 0.3))) return;
     const t = c.currentTime;
     const f = (85 + Math.random() * 40) * pitch;
     const len = 0.7 + Math.random() * 0.5;
@@ -387,6 +399,7 @@ export class AudioManager {
   tankStep(near: number): void {
     const c = this.gate('tankStep', 0.25, 0.3, 2);
     if (!c) return;
+    if (this.smp('tank_step', 0.36 * near, 0.9 + Math.random() * 0.15)) return;
     const t = c.currentTime;
     this.tone(t, 'sine', 62, 38, 0.25 * near, 0.22);
     this.noiseBurst(t, 0.12, 240, 0.2 * near, 'lowpass', 0.7);
@@ -396,6 +409,7 @@ export class AudioManager {
   spitterCharge(): void {
     const c = this.gate('spitCharge', 0.6, 0.25, 2);
     if (!c) return;
+    if (this.smp('spit_charge', 0.28, 0.95 + Math.random() * 0.1)) return;
     const t = c.currentTime;
     this.tone(t, 'sine', 140, 420, 0.06, 0.55);
     for (let i = 0; i < 4; i++) this.noiseBurst(t + i * 0.12, 0.05, 700 + i * 200, 0.1, 'bandpass', 6);
@@ -405,6 +419,7 @@ export class AudioManager {
   spit(): void {
     const c = this.gate('spit', 0.2, 0.15, 2, true);
     if (!c) return;
+    if (this.smp('spit', 0.3, 0.9 + Math.random() * 0.2)) return;
     const t = c.currentTime;
     this.noiseBurst(t, 0.18, 1400, 0.45, 'bandpass', 3);
     this.tone(t, 'triangle', 420, 160, 0.15, 0.16);
@@ -414,6 +429,7 @@ export class AudioManager {
   primeWarning(duration: number): void {
     const c = this.gate('prime', duration, 0.2, 2, true);
     if (!c) return;
+    if (this.samples && this.samples.duration('fuse') > 0) { const d = this.samples.duration('fuse'); if (this.smp('fuse', 0.4, Math.min(1.6, Math.max(0.8, d / Math.max(0.3, duration))), duration)) return; }
     const t = c.currentTime;
     let at = 0;
     let gap = 0.28;
@@ -439,6 +455,7 @@ export class AudioManager {
   eliteStinger(): void {
     const c = this.gate('elite', 0.8, 0.5, 1, true);
     if (!c) return;
+    if (this.smp('stinger', 0.2)) return;
     const t = c.currentTime;
     this.tone(t, 'sawtooth', 220, 440, 0.07, 0.5, 1800);
     this.tone(t + 0.05, 'sawtooth', 277, 554, 0.05, 0.5, 1800);
@@ -460,6 +477,7 @@ export class AudioManager {
   thud(weight = 1): void {
     const c = this.gate('thud', 0.45, 0.06, 3, true);
     if (!c) return;
+    if (this.smp('thud', 0.9 * weight, 1.15 - weight * 0.15)) return;
     const t = c.currentTime;
     this.tone(t, 'sine', 70 * (1.2 - weight * 0.2), 28, 0.9 * weight, 0.45);
     this.noiseBurst(t, 0.35, 300, 0.7 * weight, 'lowpass', 0.8);
@@ -490,6 +508,7 @@ export class AudioManager {
   bossChargePrep(duration: number): void {
     const c = this.gate('chargePrep', duration, 0.5, 1, true);
     if (!c) return;
+    if (this.smp('groan3', 0.22, 0.6, duration)) return;
     const t = c.currentTime;
     this.tone(t, 'sawtooth', 70, 160, 0.16, duration, 700);
     for (let i = 0; i < 3; i++) this.noiseBurst(t + 0.15 + i * 0.3, 0.12, 600, 0.25, 'lowpass', 1);
@@ -529,6 +548,7 @@ export class AudioManager {
   sparkZap(): void {
     const c = this.gate('zap', 0.4, 0.2, 1, true);
     if (!c) return;
+    if (this.smp('spark', 1.0, 0.9 + Math.random() * 0.2)) return;
     const t = c.currentTime;
     this.noiseBurst(t, 0.3, 5000, 0.7, 'highpass', 0.5);
     this.tone(t, 'sawtooth', 120, 40, 0.3, 0.3);

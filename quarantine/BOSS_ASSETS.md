@@ -12,13 +12,13 @@ Mixamo 원본 FBX 는 저장소에 넣지 않고, 변환한 동작 데이터(GLB
 | BRUTE 모델 | 돌진형 보스 | 보유 (기존 `boss.glb` 그대로) | 선택 (체형 구분을 더 원하면) | GLB (스킨 · 텍스처 1~2장) | 낮음 |
 | REAPER 모델 | 근접 연속 공격형 보스 | **적용** — Higgsfield 생성 (낫 팔 · 보랏빛, `boss4/reaper.glb`) | **필요** | GLB, 같은 Mixamo 뼈대(23 관절)면 동작 그대로 사용 | 높음 |
 | PLAGUE 모델 | 독성 원거리형 보스 | **적용** — Higgsfield 생성 (녹색 독주머니, `boss4/plague.glb`) | **필요** | GLB, 같은 뼈대 권장 | 높음 |
-| 돌진 준비 동작 | BRUTE 돌진 전 몸을 숙이고 방향 잡기 | **임시** — `BossGrab` | 필요 | Mixamo FBX → GLB (제자리) | 중간 |
+| 돌진 준비 동작 | BRUTE 돌진 전 몸을 숙이고 방향 잡기 | **적용** — Crouch_Charge_and_Throw | 필요 | Mixamo FBX → GLB (제자리) | 중간 |
 | 돌진 동작 | BRUTE 직선 돌진 | 보유 — `BossRun` (배속 조정) | 선택 | — | 낮음 |
 | 지면 강타 동작 | BRUTE 양팔 들어 내려치기 | **적용** — Higgsfield 동작 Charged_Ground_Slam (`BossSlam`) | **필요** | Mixamo FBX → GLB, 타격 프레임 표시 | 높음 |
 | 연속 베기 1 · 2 · 3 | REAPER 좌 · 우 · 정면 강타 | **적용** — Left_Slash · Reaping_Swing · Sword_Judgment | **필요** (3동작 또는 3타 콤보 1개) | Mixamo FBX → GLB | 높음 |
-| 도약 준비 동작 | REAPER 웅크림 | **임시** — `BossGrab` 느리게 | 필요 | Mixamo FBX → GLB | 중간 |
+| 도약 준비 동작 | REAPER 웅크림 | **적용** — Jump_and_Slam_Back_Down 앞 구간 | 필요 | Mixamo FBX → GLB | 중간 |
 | 도약 · 공중 동작 | REAPER 점프 | **적용** — Jump_and_Slam_Back_Down 공중 구간 + 코드 포물선 | 필요 | Mixamo FBX → GLB (루트 높이는 게임이 정함) | 중간 |
-| 착지 동작 | REAPER 착지 충격 · 빈틈 | **임시** — `BossIdle` | 필요 | Mixamo FBX → GLB | 중간 |
+| 착지 동작 | REAPER 착지 충격 · 빈틈 | **적용** — Jump_and_Slam_Back_Down 뒤 구간 | 필요 | Mixamo FBX → GLB | 중간 |
 | 독성 공격 동작 | PLAGUE 독 뱉기 | **적용** — Charged_Spell_Cast (`PlagueSpit`) | 필요 | Mixamo FBX → GLB | 중간 |
 | 독 장판 생성 동작 | PLAGUE 몸 부풀리기 | **적용** — mage_soell_cast (`PlaguePool`) | 선택 | Mixamo FBX → GLB | 낮음 |
 | 2페이즈 분노 동작 | 페이즈 전환 포효 | 보유 — `BossScream` 재사용 | 선택 | — | 낮음 |
@@ -91,4 +91,5 @@ Mixamo 원본 FBX 는 저장소에 넣지 않고, 변환한 동작 데이터(GLB
 
 - 모델: 콘셉트 이미지(Seedream) → 이미지→저폴리 3D(약 9,500 삼각형, Mixamo 뼈대, 2.4 m) → `mixamorig:` 접두어 제거 · 텍스처 1024 JPEG 로 줄임
 - 동작: 3D 리깅 + 동작 라이브러리(id 127 · 88 · 97 · 99 · 102 · 382 · 125 · 129) GLB → `scripts/convert-boss4-anims.mjs` (GLB 입력 · Meshy 척추 이름 · 구간 자르기 지원) → `boss4/anims.glb`. 구간 · 타격 시각은 손 속도 · 높이 분석으로 정함 (BossSlam 0.88 · ReaperSlash1 0.6 · ReaperSlash2 0.6 · ReaperSlash3 1.05 · PlagueSpit 0.65 · PlaguePool 0.65 초)
-- 아직 임시: 돌진 준비 · 돌진 회복 · 도약 준비 · 착지 동작, BRUTE 모델(원래 `boss.glb`)
+- 추가: BRUTE 모델(갑옷 · 붉은 피부, `boss4/brute.glb`), 돌진 준비 Crouch_Charge_and_Throw(398) · 돌진 회복 Mummy_Stagger_inplace(650) · 도약 준비 / 착지 = 도약 동작(382)의 앞 · 뒤 구간. 보스 동작 12종 모두 새 동작
+- 되돌리기: `boss4/brute.glb` 를 지우면 BRUTE 는 원래 `boss.glb`
