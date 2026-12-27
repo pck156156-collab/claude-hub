@@ -46,6 +46,11 @@ for (const spec of specs) {
   const [file, parts0 = 'LU'] = rest.split(':');
   const parts = /[LU]/.test(parts0) ? parts0 : parts0 + 'LU';
   const HALF = parts.includes('H');
+  // S: 첫 자세를 그대로 두고 숨쉬기만 (대기 자세 만들기)
+  const STILL = parts.includes('S');
+  // Y각도: 다리(허벅지 · 정강이 · 발)만 그 각도로 돌려 같은 달리기를 대각선 · 옆으로 (골반 · 상체는 정면 그대로)
+  const ym = parts0.match(/Y(-?\d+)/);
+  const legRot = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), ym ? (+ym[1] * Math.PI) / 180 : 0);
   const MIR = parts.includes('M'), FWD = parts.includes('F'), TURN = parts.includes('T'), REV = parts.includes('R');
   const srcOf = (m) => SRC.get(MIR ? opp(m) : m);
   const src = await new GLTFLoader().parseAsync(buf(file), '');
@@ -78,7 +83,8 @@ for (const spec of specs) {
     }
     if (cnt) gv.divideScalar(cnt * dt);
   }
-  if (travel.length() < 0.05 * clip.duration) { travel.copy(gv).multiplyScalar(clip.duration); pEnd.copy(pStart); }
+  if (STILL) { travel.set(0, 0, 0); gv.set(0, 0, 0); pEnd.copy(pStart); }
+  else if (travel.length() < 0.05 * clip.duration) { travel.copy(gv).multiplyScalar(clip.duration); pEnd.copy(pStart); }
   const dist = travel.length();
   const inPlace = pEnd.equals(pStart);
   // 진행 방향이 원본 +Z 가 아니면 그만큼 돌려 주인공 정면(+Z)으로
@@ -106,7 +112,7 @@ for (const spec of specs) {
   for (let i = 0; i < n; i++) {
     const t = t0 + ((((t1 - t0) * i) / (n - 1) + shift) % (t1 - t0 + 1e-9));
     times[i] = ((t1 - t0) * i) / (n - 1);
-    at(t);
+    at(STILL ? t0 : t);
     world.clear();
     let unYaw = null;
     if (TURN) { let y = hipYaw() - yaw0; y = Math.atan2(Math.sin(y), Math.cos(y)); totalYaw = y; unYaw = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), -y); }
@@ -120,6 +126,7 @@ for (const spec of specs) {
       // H: 골반(몸) 기울기를 절반으로 (뒤로 달리기에서 앞으로 숙인 몸이 어색해서)
       if (HALF && (m === 'Body' || m === 'Hips')) delta.slerp(new T.Quaternion(), 0.5);
       const qw = delta.multiply(off.get(m)).multiply(restH.get(m).q);
+      if (ym && /^(UpperLeg|LowerLeg|Foot)/.test(m)) qw.premultiply(legRot);
       world.set(m, qw);
       const par = hb(m).parent;
       const pq = world.get(par.name) ?? par.getWorldQuaternion(new T.Quaternion());
@@ -132,6 +139,8 @@ for (const spec of specs) {
     hp.applyQuaternion(fix).multiplyScalar(ratio);
     if (MIR) hp.x = -hp.x;
     if (TURN) { hp.x = 0; hp.z = 0; }
+    if (STILL) hp.y += (-0.006 * (1 - Math.cos((2 * Math.PI * i) / (n - 1)))) / 2 / ratio;
+    if (ym) { const y0 = hp.y; hp.y = 0; hp.applyQuaternion(legRot); hp.y = y0; }
     const body = hb('Body');
     const bw = restH.get('Body').p.clone().add(hp);
     body.parent.worldToLocal(bw);

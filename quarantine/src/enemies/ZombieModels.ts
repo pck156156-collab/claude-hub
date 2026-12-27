@@ -29,9 +29,9 @@ import heroAnimsUrl from '../assets/models/hero-anims.glb?url';
 // Higgsfield 리깅 동작을 주인공 뼈대로 옮긴 것 (scripts/convert-hero-anim-hf.mjs). 기본으로 같은 이름 동작의 다리를 대신함 (?anim=old 면 예전 동작)
 import heroAnimsHfUrl from '../assets/models/hero-anims-hf.glb?url';
 /** Higgsfield 동작별 원본 이동 속도 (m/s, 변환 보고값) */
-// 제자리 동작(fl/fr/bl/br)은 디딘 발 속도 추정값 × 1.25 (루트 이동이 있는 달리기에서 맞춘 보정)
+// 달리기는 모든 방향을 같은 Rifle_Charge 로 (다리만 진행 방향으로 돌림 · 뒤는 거꾸로) → 방향이 바뀌어도 한 가지 달리기
 const HF_CLIP_SPEED: Record<string, number> = {
-  run2: 6.08, runFire: 6.08, b: 6.08, bRun: 6.08, walkFire2: 1.05, walkBack: 1.21, fl: 6.3, fr: 6.3, bl: 2.95, br: 2.95,
+  run2: 6.08, runFire: 6.08, fl: 6.08, fr: 6.08, l: 6.08, r: 6.08, b: 6.08, bRun: 6.08, bl: 6.08, br: 6.08, walkFire2: 1.05, walkBack: 1.21,
 };
 const HF_ANIM = typeof location === 'undefined' || new URLSearchParams(location.search).get('anim') !== 'old';
 import bossAnimsUrl from '../assets/models/boss-anims.glb?url';
