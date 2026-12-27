@@ -7,7 +7,7 @@ import { Effects } from '../effects/Effects';
 import { Player } from '../player/Player';
 import { PlayerController } from '../player/PlayerController';
 import { PlayerModel } from '../player/PlayerModel';
-import { CASUAL_SKIN } from '../player/PlayerSkin';
+import { CASUAL_SKIN, HF_HERO_SKIN } from '../player/PlayerSkin';
 import { Zombie, ZombieState } from '../enemies/Zombie';
 import { ZombieManager } from '../enemies/ZombieManager';
 import { ZombieRenderer } from '../enemies/ZombieRenderer';
@@ -321,7 +321,7 @@ export class Game {
       if (!tpl) return;
       this.model.setGunModels((id) => this.zombieModels.gunMesh(id));
       try {
-        if (hero) { this.model.setSkin(hero, CASUAL_SKIN); this.model.setSkinClips(this.zombieModels.heroClips); }
+        if (hero) { this.model.setSkin(hero, hero.shade ? HF_HERO_SKIN : CASUAL_SKIN); this.model.setSkinClips(this.zombieModels.heroClips); }
         else { this.model.setSkin(tpl); this.model.setSkinClips(this.zombieModels.playerClips); }
       } catch (err) { console.warn('주인공 모델을 붙이지 못해 기본 모델로 표시합니다:', err); }
       this.model.setSkinEnabled(this.zombieModels.enabled);

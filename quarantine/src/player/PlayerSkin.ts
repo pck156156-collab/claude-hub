@@ -198,6 +198,9 @@ export const CASUAL_SKIN: SkinRig = {
   bulk: { torso: 1, arm: 1, hand: 1, leg: 1, pelvis: 1.06, legProfile: [[0, 1.06], [0.2, 1.05], [0.5, 1.0], [0.8, 0.95], [1, 0.93]] },
 };
 
+/** 5차 Higgsfield 주인공: 손가락 뼈 없이 손 메시를 두 마디로 나눈 것이라 덜 굽어 보임 → 더 감아서 총몸 · 총열 덮개를 쥐게 */
+export const HF_HERO_SKIN: SkinRig = { ...CASUAL_SKIN, curl: [1.6, 1.8] };
+
 /** Mixamo 표준 뼈대 (접두어 없는 이름 · 손가락 4개 × 3마디) */
 export const MIXAMO_SKIN: SkinRig = {
   root: 'Hips', torso: 'Spine2', head: 'Head',
