@@ -316,6 +316,8 @@ export class Game {
     void this.zombieModels.load().then(() => {
       // 5차 환경 소품 모델 (맵은 모델보다 먼저 만들어짐)
       this.world.attachHfProps();
+      // 전술 보급품 Higgsfield 모델 (수류탄 · 드론 · 센트리건 · 유인 장치 · 로켓 · 지뢰 · 바리케이드)
+      this.tactical.applyModels();
       // 맵이 모델보다 먼저 만들어져 차 · 구급차 · 컨테이너가 상자 부품이면, 게임 중이 아닐 때 한 번 다시 만든다
       if (this.world.props.usedFallback && this.state !== 'playing') this.loadMap(this.world.def.id, true);
       const hero = this.zombieModels.heroTpl;
@@ -2123,7 +2125,7 @@ export class Game {
         this.gameCamera.shake(0.45 * near);
         break;
       case 'bossSwing':
-        this.effects.shockwave(z.position.x + Math.sin(z.yaw) * 2, z.position.z + Math.cos(z.yaw) * 2, 2.2, 0xffa060, 0.3, 0.6);
+        this.effects.groundSlash(z.position.x + Math.sin(z.yaw) * 2, z.position.z + Math.cos(z.yaw) * 2, z.yaw, 2.2, 0xffa060, 0.3);
         this.audio.thud(0.6);
         this.gameCamera.shake((value ? 0.3 : 0.15) * near);
         break;
@@ -2133,12 +2135,13 @@ export class Game {
       case 'chargeWall':
         this.effects.dustBurst(z.position, z.stats.radius * 2);
         this.effects.shockwave(z.position.x, z.position.z, 3, 0xffc080, 0.35, 0.5);
+        this.effects.decals.add('crack', z.position.x + Math.sin(z.yaw) * 1.5, z.position.z + Math.cos(z.yaw) * 1.5, 3, 12, 0.06);
         this.audio.thud(1);
         this.gameCamera.shake(0.3 * near);
         break;
       case 'slash':
         // REAPER 베기: value = 단계(0~2) + 명중 시 10
-        this.effects.shockwave(z.position.x + Math.sin(z.yaw) * 2.2, z.position.z + Math.cos(z.yaw) * 2.2, (value % 10) === 2 ? 3 : 2, 0xc0a0ff, 0.28, 0.45);
+        this.effects.groundSlash(z.position.x + Math.sin(z.yaw) * 2.2, z.position.z + Math.cos(z.yaw) * 2.2, z.yaw + ((value % 10) === 1 ? Math.PI * 0.15 : (value % 10) === 0 ? -Math.PI * 0.15 : 0), (value % 10) === 2 ? 3 : 2, 0xc0a0ff, 0.28);
         this.audio.thud((value % 10) === 2 ? 0.9 : 0.5);
         this.gameCamera.shake(((value % 10) === 2 ? 0.25 : 0.12) * near);
         break;

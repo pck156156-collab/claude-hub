@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { gearModelsDone, kitMesh } from '../player/GearModels';
 import { CollisionWorld, RayHit } from '../world/Collision';
 import { TACTICAL, TacticalId, TacticalKit, UseResult } from '../meta/Tactical';
 import type { GroundHazards } from './GroundHazards';
@@ -222,6 +223,53 @@ export class TacticalSystem {
       this.rocketMeshes.push(rk);
       this.rockets.push({ active: false, x: 0, z: 0, dx: 0, dz: 1, traveled: 0, puff: 0 });
     }
+    // 맵을 다시 만들 때 새로 생기므로, 모델을 이미 불러왔으면 바로 바꿈
+    if (gearModelsDone()) this.applyModels();
+  }
+
+  /**
+   * Higgsfield 모델로 바꾸기 (모델을 불러온 뒤 Game 이 부름). 빛나는 부분(상태 등 · 섬광 · 꼬리 불꽃 · 날개 회전판)은 그대로 둠.
+   * 모델이 없거나 ?kit=old 면 아무것도 안 함 (예전 도형 그대로)
+   */
+  private modelsApplied = false;
+  applyModels(): void {
+    if (this.modelsApplied) return;
+    const hideExcept = (grp: THREE.Object3D, keep: THREE.Object3D[]) => { for (const c of grp.children) if (!keep.includes(c)) c.visible = false; };
+    const Q = Math.PI / 2;
+    // 던지는 수류탄 3종 (유인 장치 몸통은 그대로)
+    for (const slot of this.flightMeshes) {
+      for (const [nm, file, h] of [['emp', 'kit_emp', 0.28], ['incendiary', 'kit_fire', 0.3], ['smoke', 'kit_smoke', 0.3]] as const) {
+        const grp = slot.getObjectByName(nm);
+        const mesh = grp && kitMesh(file, h, 'y');
+        if (!grp || !mesh) continue;
+        hideExcept(grp, []);
+        grp.add(mesh);
+      }
+    }
+    const bc = kitMesh('kit_beacon', 0.98, 'y', true);
+    if (bc) { hideExcept(this.beacon, [this.beaconLight]); this.beaconLight.position.y = 0.1; this.beaconLight.scale.setScalar(0.8); this.beacon.add(bc); }
+    const dr = kitMesh('kit_drone', 1.1, 'z', false, [0, Q, 0]);
+    if (dr) {
+      hideExcept(this.droneMesh, [this.droneLight, this.droneFlash, ...this.rotors, ...this.droneMesh.children.filter((c) => (c as THREE.Mesh).geometry?.type === 'TorusGeometry')]);
+      for (const r of this.rotors) { r.scale.setScalar(0.85); r.position.y = 0.11; }
+      this.droneMesh.add(dr);
+    }
+    const se = kitMesh('kit_sentry', 0.95, 'z', false, [0, Q, 0]);
+    if (se) {
+      hideExcept(this.sentryHead, [this.sentryLight, this.sentryFlash]);
+      se.position.set(0, 0.02, 0.15);
+      this.sentryFlash.position.z = -0.12;
+      this.sentryHead.add(se);
+    }
+    for (const rk of this.rocketMeshes) {
+      const m = kitMesh('kit_rocket', 0.95, 'z', false, [0, Q, 0]);
+      if (!m) break;
+      const tail = rk.children[2];
+      hideExcept(rk, [tail]);
+      rk.add(m);
+    }
+    this.extra.applyModels();
+    this.modelsApplied = true;
   }
 
   reset(loadout: [TacticalId, TacticalId]): void {

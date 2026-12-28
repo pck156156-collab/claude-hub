@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { kitMesh } from '../player/GearModels';
 import { CollisionWorld, RayHit } from '../world/Collision';
 import { TACTICAL, TacticalId } from '../meta/Tactical';
 import type { Zombie } from '../enemies/Zombie';
@@ -102,6 +103,26 @@ export class TacticalExtra {
     this.markMesh.visible = false;
     this.markMesh.renderOrder = 4;
     scene.add(this.markMesh);
+  }
+
+  /** Higgsfield 모델로 바꾸기 (클레이모어 · 바리케이드). 빨간 불은 그대로 */
+  private wallModel: THREE.Mesh | null = null;
+  applyModels(): void {
+    for (const grp of this.mineMeshes) {
+      const m = kitMesh('kit_claymore', 0.46, 'x', true);
+      if (!m) break;
+      const led = grp.getObjectByName('led')!;
+      for (const c of grp.children) if (c !== led) c.visible = false;
+      led.position.set(-0.12, 0.08, 0);
+      grp.add(m);
+    }
+    const w = kitMesh('kit_barricade', 3.1, 'x', true, [0, Math.PI, 0]);
+    if (w) {
+      for (const c of this.wallMesh.children) c.visible = false;
+      w.scale.y = 0.8;
+      this.wallMesh.add(w);
+      this.wallModel = w;
+    }
   }
 
   reset(): void {
@@ -333,6 +354,7 @@ export class TacticalExtra {
       // 내구도가 줄면 철판이 기울어짐
       const k = 1 - Math.max(0, b.hp) / (TACTICAL.barricade.hp ?? 600);
       for (let i = 0; i < this.wallPanels.length; i++) this.wallPanels[i].rotation.x = k * (i === 1 ? 0.25 : 0.14) * (i % 2 ? 1 : -1);
+      if (this.wallModel) this.wallModel.rotation.x = -k * 0.08;
     }
     const st = this.strike;
     this.markMesh.visible = st.active;

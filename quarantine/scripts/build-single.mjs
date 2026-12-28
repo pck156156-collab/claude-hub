@@ -28,7 +28,7 @@ html = html.replace(/\s*<link rel="manifest"[^>]*>/, '').replace(/\s*<link rel="
 html = html.replace(/<link rel="icon" type="image\/svg\+xml" href="([^"]+)"/, (_, href) =>
   `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,${readFileSync(file(href)).toString('base64')}"`);
 // (4차 보스 에셋 칸: import.meta.glob 의 키 "../assets/models/boss4/<이름>.glb" 는 파일 이름일 뿐 참조가 아님)
-if (/\.glb"/.test(html.replace(/data:model[^"]*/g, '').replace(/"\.\.\/assets\/models\/(boss4|gear|props)\/[a-z0-9_-]+\.glb"/g, ''))) throw new Error('인라인되지 않은 모델 참조가 남아 있습니다');
+if (/\.glb"/.test(html.replace(/data:model[^"]*/g, '').replace(/"\.\.\/assets\/models\/(boss4|gear|props|kit)\/[a-z0-9_-]+\.glb"/g, ''))) throw new Error('인라인되지 않은 모델 참조가 남아 있습니다');
 if (/\.(m4a|mp3)"/.test(html.replace(/data:audio[^"]*/g, '').replace(/"\.\.\/assets\/(audio|sfx)\/[a-z0-9_-]+\.(m4a|mp3)"/g, ''))) throw new Error('인라인되지 않은 소리 참조가 남아 있습니다');
 if (/\.(jpg|webp)"/.test(html.replace(/data:image[^"]*/g, '').replace(/"\.\.\/assets\/icons\/[a-z0-9_-]+\.webp"/g, ''))) throw new Error('인라인되지 않은 이미지 참조가 남아 있습니다');
 if (/(?:src|href)="\.\/(?:assets|icons)\//.test(html)) throw new Error('인라인되지 않은 리소스 참조가 남아 있습니다');

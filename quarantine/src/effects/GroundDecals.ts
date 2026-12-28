@@ -6,8 +6,8 @@ import { loadDecalImage } from './FxTextures';
  * InstancedMesh 하나(드로우콜 1회), 슬롯이 차면 가장 오래된 자국을 덮어쓴다.
  * 수명 끝 몇 초 동안 서서히 옅어진다. 판정과는 무관한 장식.
  */
-export type DecalKind = 'splat' | 'pool' | 'drip' | 'scorch' | 'acid';
-const TILE: Record<DecalKind, number[]> = { splat: [0, 1], pool: [2], drip: [3], scorch: [4, 5], acid: [6] };
+export type DecalKind = 'splat' | 'pool' | 'drip' | 'scorch' | 'acid' | 'crack';
+const TILE: Record<DecalKind, number[]> = { splat: [0, 1], pool: [2], drip: [3], scorch: [4, 5], acid: [6], crack: [7] };
 
 export class GroundDecals {
   readonly mesh: THREE.InstancedMesh;
@@ -180,7 +180,13 @@ function atlasTexture(): THREE.CanvasTexture {
     x.clearRect(0, 2 * C, C, C);
     x.drawImage(img, 0, 0, img.width, img.height, 0, 2 * C, C, C);
     t.needsUpdate = true;
-  }, true);
+  }, 'acid');
+  // 7: 보스 내려찍기 · 착지 균열 (Higgsfield)
+  loadDecalImage((img) => {
+    x.clearRect(C, 2 * C, C, C);
+    x.drawImage(img, 0, 0, img.width, img.height, C, 2 * C, C, C);
+    t.needsUpdate = true;
+  }, 'crack');
   return t;
 }
 
@@ -212,8 +218,8 @@ function decalMaterial(): THREE.ShaderMaterial {
         float a = texture2D(map, vUv).a * vAlpha;
         if (a < 0.01) discard;
         // 피: 검붉은색 (가운데 진하게) · 그을음: 거의 검정
-        vec3 col = vTile < 3.5 ? vec3(0.045, 0.002, 0.002) : vTile < 5.5 ? vec3(0.006, 0.005, 0.005) : vec3(0.16, 0.5, 0.05);
-        float op = vTile < 3.5 ? 0.9 : vTile < 5.5 ? 0.92 : 0.75;
+        vec3 col = vTile < 3.5 ? vec3(0.045, 0.002, 0.002) : vTile < 5.5 ? vec3(0.006, 0.005, 0.005) : vTile < 6.5 ? vec3(0.16, 0.5, 0.05) : vec3(0.012, 0.011, 0.01);
+        float op = vTile < 3.5 ? 0.9 : vTile < 5.5 ? 0.92 : vTile < 6.5 ? 0.75 : 0.85;
         gl_FragColor = vec4(col, a * op);
         #include <colorspace_fragment>
       }`,

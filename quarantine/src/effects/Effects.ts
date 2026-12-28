@@ -53,6 +53,8 @@ export class Effects {
     );
     this.smoke = new ParticlePool(160, new THREE.PlaneGeometry(1, 1), smokeMaterial(), { billboard: true });
     this.fire = new ParticlePool(180, new THREE.PlaneGeometry(1, 1), smokeMaterial(true), { billboard: true });
+    // 보스 공격 텍스처 미리 불러오기 (첫 공격 때 비어 보이지 않도록)
+    fxTexture('ring'); fxTexture('slash');
     this.acid = new ParticlePool(48, new THREE.PlaneGeometry(1, 1), smokeMaterial(true, 'acidSplash'), { billboard: true });
     scene.add(this.acid.mesh);
     this.acid.mesh.renderOrder = 5;
@@ -330,8 +332,10 @@ export class Effects {
   /** 바닥을 따라 퍼지는 충격파 고리 (반경 radius 까지) */
   shockwave(x: number, z: number, radius: number, color: number, life = 0.45, alpha = 0.85): void {
     if (!this.waveGeometry) {
-      this.waveGeometry = new THREE.RingGeometry(0.6, 1, 48).rotateX(-Math.PI / 2);
-      const ringTex = softRingTexture();
+      // Higgsfield 먼지 · 기운 고리 (바깥 가장자리 ≈ 판 반지름의 0.82) — 없으면 예전 부드러운 고리
+      const hfRing = fxTexture('ring');
+      this.waveGeometry = hfRing ? new THREE.PlaneGeometry(2 / 0.82, 2 / 0.82).rotateX(-Math.PI / 2) : new THREE.RingGeometry(0.6, 1, 48).rotateX(-Math.PI / 2);
+      const ringTex = hfRing ?? softRingTexture();
       for (let i = 0; i < 6; i++) {
         const m = new THREE.Mesh(this.waveGeometry, new THREE.MeshBasicMaterial({ color: 0xffffff, map: ringTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
         m.visible = false;
@@ -434,7 +438,47 @@ export class Effects {
       });
     }
     this.shockwave(center.x, center.z, radius, color, 0.5);
+    if (!FX_OFF) {
+      this.shockwave(center.x, center.z, radius * 0.6, 0xffffff, 0.3, 0.5);
+      this.decals.add('crack', center.x, center.z, radius * 1.5, 14, 0.06);
+    }
     this.burstLight(center.x, 1, center.z, 0xffa060, 18, 0.18);
+  }
+
+  // ── 보스 휘두르기 · 베기: 바닥에 깔리는 초승달 호 (Higgsfield). 없으면 예전 충격파 고리
+  private readonly slashes: { mesh: THREE.Mesh; life: number; max: number; size: number }[] = [];
+  private slashCursor = 0;
+  groundSlash(x: number, z: number, yaw: number, size: number, color: number, life = 0.3): void {
+    const tex = fxTexture('slash');
+    if (!tex) { this.shockwave(x, z, size, color, life, 0.5); return; }
+    if (!this.slashes.length) {
+      const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+      for (let i = 0; i < 4; i++) {
+        const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+        m.visible = false; m.renderOrder = 7; m.frustumCulled = false;
+        this.scene.add(m);
+        this.slashes.push({ mesh: m, life: 0, max: 1, size: 1 });
+      }
+    }
+    const s = this.slashes[this.slashCursor];
+    this.slashCursor = (this.slashCursor + 1) % this.slashes.length;
+    s.mesh.position.set(x, 0.5, z);
+    s.mesh.rotation.set(0, yaw, 0);
+    (s.mesh.material as THREE.MeshBasicMaterial).color.setHex(color).lerp(tmpColor.setRGB(1, 1, 1), 0.35);
+    s.life = s.max = life;
+    s.size = size * 2.2;
+    s.mesh.visible = true;
+  }
+  private updateSlashes(dt: number): void {
+    for (const s of this.slashes) {
+      if (s.life <= 0) continue;
+      s.life -= dt;
+      const k = Math.max(0, s.life / s.max);
+      const g = 0.75 + 0.25 * easeOutCubic(1 - k);
+      s.mesh.scale.set(s.size * g, 1, s.size * g * 0.8);
+      (s.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, k * 1.8);
+      if (s.life <= 0) s.mesh.visible = false;
+    }
   }
 
   // ── 9단계: 환경 이벤트
@@ -641,12 +685,14 @@ export class Effects {
   }
 
   update(dt: number, camera: THREE.Camera): void {
+    this.updateSlashes(dt);
     for (const w of this.waves) {
       if (w.life <= 0) continue;
       w.life -= dt;
       const k = Math.max(0, w.life / w.maxLife);
       const r = w.radius * (0.25 + 0.75 * easeOutCubic(1 - k));
       w.mesh.scale.set(r, 1, r);
+      w.mesh.rotation.y += dt * 1.2;
       (w.mesh.material as THREE.MeshBasicMaterial).opacity = w.alpha * k;
       if (w.life <= 0) w.mesh.visible = false;
     }
@@ -692,6 +738,7 @@ export class Effects {
     for (const b of this.bolts) { b.life = 0; b.line.visible = false; }
     for (const a of this.arcs) { a.life = 0; a.mesh.visible = false; }
     for (const w of this.waves) { w.life = 0; w.mesh.visible = false; }
+    for (const sl of this.slashes) { sl.life = 0; sl.mesh.visible = false; }
     for (const c of this.claws) { c.life = 0; c.mesh.visible = false; }
     this.lightTimer = 0;
     this.flashLight.color.setHex(0xffb45c);
@@ -705,6 +752,8 @@ export class Effects {
   dispose(): void {
     for (const a of this.arcs) { this.scene.remove(a.mesh); (a.mesh.material as THREE.Material).dispose(); }
     for (const w of this.waves) { this.scene.remove(w.mesh); (w.mesh.material as THREE.Material).dispose(); }
+    for (const sl of this.slashes) { this.scene.remove(sl.mesh); (sl.mesh.material as THREE.Material).dispose(); }
+    this.slashes[0]?.mesh.geometry.dispose();
     for (const c of this.claws) { this.scene.remove(c.mesh); (c.mesh.material as THREE.Material).dispose(); }
     this.claws[0]?.mesh.geometry.dispose();
     this.waveGeometry?.dispose();

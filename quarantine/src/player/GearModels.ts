@@ -6,11 +6,14 @@
 import * as THREE from 'three';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
-const FILES = import.meta.glob(['../assets/models/gear/*.glb', '../assets/models/props/*.glb'], { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+const FILES = import.meta.glob(['../assets/models/gear/*.glb', '../assets/models/props/*.glb', '../assets/models/kit/*.glb'], { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 const Q = typeof location === 'undefined' ? '' : location.search;
 const OFF = /[?&]gear=old\b/.test(Q);
 /** 환경 소품 모델 끄기: ?props=old */
 const PROPS_OFF = /[?&]props=old\b/.test(Q);
+
+/** 전술 보급품 모델 끄기: ?kit=old */
+const KIT_OFF = /[?&]kit=old\b/.test(Q);
 
 export interface GearModel { geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial }
 const models = new Map<string, GearModel>();
@@ -20,6 +23,38 @@ export const gearModelNames = (): string[] => [...models.keys()];
 
 export function gearModel(name: string | undefined): GearModel | null {
   return (!OFF && name && models.get(name)) || null;
+}
+
+/**
+ * 전술 보급품 모델 (src/assets/models/kit/kit_<이름>.glb) → 크기 · 방향을 맞춘 메시 (없으면 null).
+ * rot: 먼저 돌림(파일마다 앞 방향이 달라서), size: axis 방향 길이, bottom: 바닥 y=0 (아니면 가운데 정렬)
+ */
+const kitGeos = new Map<string, THREE.BufferGeometry>();
+const kitMats = new Map<string, THREE.MeshStandardMaterial>();
+export function kitMesh(name: string, size: number, axis: 'x' | 'y' | 'z', bottom = false, rot: [number, number, number] = [0, 0, 0]): THREE.Mesh | null {
+  const gm = !KIT_OFF ? models.get(name) : undefined;
+  if (!gm) return null;
+  const key = `${name}|${size}|${axis}|${bottom}|${rot.join(',')}`;
+  let g = kitGeos.get(key);
+  if (!g) {
+    g = gm.geometry.clone();
+    g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rot[0], rot[1], rot[2])));
+    g.computeBoundingBox();
+    const bb = g.boundingBox!, sz = new THREE.Vector3(), c = new THREE.Vector3();
+    bb.getSize(sz); bb.getCenter(c);
+    g.translate(-c.x, bottom ? -bb.min.y : -c.y, -c.z);
+    const k = size / sz[axis];
+    g.scale(k, k, k);
+    g.computeBoundingBox(); g.computeBoundingSphere();
+    kitGeos.set(key, g);
+  }
+  let mat = kitMats.get(name);
+  if (!mat) { mat = gm.material.clone(); mat.side = THREE.FrontSide; mat.roughness = 0.6; mat.metalness = 0.25; kitMats.set(name, mat); }
+  const mesh = new THREE.Mesh(g, mat);
+  mesh.castShadow = true;
+  mesh.frustumCulled = false;
+  mesh.name = 'kit-model';
+  return mesh;
 }
 
 /** 5차: 환경 소품 모델 (src/assets/models/props/prop_<이름>.glb) */
