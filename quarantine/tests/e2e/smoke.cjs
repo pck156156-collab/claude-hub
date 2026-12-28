@@ -1459,7 +1459,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     });
     // Chromium 은 localStorage 쓰기를 조금 뒤에 디스크로 옮김 → 저장 직후 곧바로 새로고침하면 마지막 쓰기가 빠질 수 있어 잠깐 기다림
     // 새로고침 대신 같은 브라우저(같은 저장소)에서 새 탭으로 다시 열기: 전체 실행 뒤쪽에서 reload 가 마지막 쓰기를 잃는 일이 있었음
-    await wait(1500);
+    // 모델이 많아져 탭이 바쁠 때는 1.5초로 모자라 마지막 쓰기가 빠지는 일이 있어 3초
+    await wait(3000);
     await p.close();
     p = await ctx.newPage();
     p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });

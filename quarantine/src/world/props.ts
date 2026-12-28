@@ -80,17 +80,17 @@ export class PropFactory {
   /**
    * Higgsfield 소품 모델을 길이 len 에 맞춰 (로컬 X = 길이 방향) 묶음에 넣는다. 모델이 없으면 false
    */
-  model(name: string, x: number, z: number, ry: number, len: number, mat: THREE.Material | null = null, tilt: [number, number] = [0, 0], y = 0): { h: number; w: number } | null {
+  model(name: string, x: number, z: number, ry: number, len: number, mat: THREE.Material | null = null, tilt: [number, number] = [0, 0], y = 0, ys = 1): { h: number; w: number } | null {
     const u = propUnit(name);
     const m = mat ?? propMaterial(name);
     if (!u || !m) { this.usedFallback = true; return null; }
     const mx = new THREE.Matrix4().compose(
       new THREE.Vector3(x, y, z),
       new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt[0], ry, tilt[1])),
-      new THREE.Vector3(len, len, len),
+      new THREE.Vector3(len, len * ys, len),
     );
     this.batch.addMatrix(u.geometry, m, mx);
-    return { h: u.h * len, w: u.w * len };
+    return { h: u.h * len * ys, w: u.w * len };
   }
 
   /** 버려진 승용차. 길이 방향 = 로컬 X */
@@ -181,6 +181,11 @@ export class PropFactory {
   /** 콘크리트 방호벽 (저지 배리어). 길이 방향 = 로컬 X */
   barrier(x: number, z: number, ry: number, hazard = false) {
     const lean = this.rng.range(-0.03, 0.03);
+    // Higgsfield 콘크리트 방호벽 모델 (경고 무늬 줄은 노란빛)
+    if (this.model('prop_barrier', x, z, ry, 3.0, propMaterial('prop_barrier', hazard ? 0xe0c870 : 0xffffff), [lean, 0], 0, 0.86 / ((propUnit('prop_barrier')?.h ?? 0.29) * 3.0))) {
+      this.collision.addBox(x, z, 3.0, 0.62, ry, 0.82);
+      return;
+    }
     this.batch.add(this.geo.jersey, hazard ? this.mats.hazard : this.mats.concrete, x, 0, z, lean, ry, 0);
     this.collision.addBox(x, z, 3.0, 0.62, ry, 0.82);
   }
@@ -200,6 +205,22 @@ export class PropFactory {
   drum(x: number, z: number, tipped = false) {
     const r = this.rng;
     const mat = r.pick([this.mats.drumRed, this.mats.drumBlue, this.mats.drumYellow, this.mats.rust]);
+    // Higgsfield 드럼통 모델: 색 4가지 (빨강 원본 · 파랑 · 노랑 · 녹)
+    const tint = [0xffffff, 0x7c98c8, 0xe0c870, 0xa89078][[this.mats.drumRed, this.mats.drumBlue, this.mats.drumYellow, this.mats.rust].indexOf(mat)];
+    const u = propUnit('prop_drum');
+    if (u) {
+      const ry = r.range(0, Math.PI * 2);
+      if (tipped) {
+        const c = (u.h * 0.62) / 2;
+        this.model('prop_drum', x + c * Math.cos(ry), z - c * Math.sin(ry), ry, 0.62, propMaterial('prop_drum', tint), [0, Math.PI / 2], 0.31);
+        this.collision.addBox(x, z, 0.9, 0.62, ry, 0.62);
+      } else {
+        this.model('prop_drum', x, z, ry, 0.62, propMaterial('prop_drum', tint));
+        this.collision.addCircle(x, z, 0.32, 0.92);
+      }
+      return;
+    }
+    this.usedFallback = true;
     if (tipped) {
       const ry = r.range(0, Math.PI);
       this.batch.add(this.geo.drum, mat, x, 0.3, z, 0, ry, Math.PI / 2);
@@ -371,6 +392,17 @@ export class PropFactory {
   /** 모래주머니 벽 (낮은 엄폐물) */
   sandbags(x: number, z: number, ry: number, length: number) {
     const n = Math.round(length / 0.62);
+    // Higgsfield 모래주머니 벽 모델: 2.4 m 안팎 토막으로 이어 붙임
+    if (propUnit('prop_sandbags')) {
+      const segs = Math.max(1, Math.round((n * 0.62) / 2.4)), L = (n * 0.62) / segs;
+      for (let i = 0; i < segs; i++) {
+        const [px, pz] = PropFactory.local(x, z, ry, (i - (segs - 1) / 2) * L, 0);
+        this.model('prop_sandbags', px, pz, ry + this.rng.range(-0.05, 0.05) + (i % 2 ? Math.PI : 0), L * 1.04);
+      }
+      this.collision.addBox(x, z, n * 0.62, 0.6, ry, 0.7);
+      return;
+    }
+    this.usedFallback = true;
     for (let row = 0; row < 3; row++) {
       for (let i = 0; i < n - (row === 2 ? 1 : 0); i++) {
         const lx = (i - (n - 1) / 2) * 0.62 + (row % 2) * 0.31;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { EFFECTS_CONFIG } from '../config/GameConfig';
 import { ParticlePool } from './ParticlePool';
 import { GroundDecals } from './GroundDecals';
+import { fxTexture } from './FxTextures';
 
 const tmpColor = new THREE.Color();
 
@@ -64,6 +65,46 @@ export class Effects {
     scene.add(this.flashLight);
     this.initArcs();
     this.initBolts();
+    this.initClaws();
+  }
+
+  /** 좀비 할퀴기 (Higgsfield 발톱 자국 텍스처, 가산 혼합 판 4장을 돌려 씀) */
+  private readonly claws: { mesh: THREE.Mesh; life: number; roll: number; size: number }[] = [];
+  private initClaws(): void {
+    const tex = fxTexture('claw');
+    if (!tex) return;
+    const geo = new THREE.PlaneGeometry(1, 1);
+    for (let i = 0; i < 4; i++) {
+      const mat = new THREE.MeshBasicMaterial({ map: tex, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, depthTest: false, toneMapped: false, opacity: 0 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.visible = false; mesh.renderOrder = 9; mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      this.claws.push({ mesh, life: 0, roll: 0, size: 1 });
+    }
+  }
+  /** 좀비 근접 공격이 플레이어에 맞은 순간: 맞은 자리에 발톱 자국이 번쩍 + 피 튐 */
+  clawSlash(point: THREE.Vector3, direction: THREE.Vector3, heavy = false): void {
+    const c = this.claws.find((k) => k.life <= 0) ?? this.claws[0];
+    if (c) {
+      c.life = 0.26; c.roll = (Math.random() - 0.5) * 1.2 + (Math.random() < 0.5 ? 0 : Math.PI);
+      c.size = heavy ? 2.6 : 1.9;
+      c.mesh.position.set(point.x - direction.x * 0.25, Math.max(0.9, Math.min(1.5, point.y)), point.z - direction.z * 0.25);
+      c.mesh.visible = true;
+    }
+    this.impactFlesh(point, direction, heavy ? 1.1 : 0.7);
+  }
+  private updateClaws(dt: number, camera: THREE.Camera): void {
+    for (const c of this.claws) {
+      if (c.life <= 0) continue;
+      c.life -= dt;
+      const k = Math.max(0, c.life / 0.26);
+      c.mesh.quaternion.copy(camera.quaternion);
+      c.mesh.rotateZ(c.roll);
+      const s = c.size * (0.75 + 0.45 * (1 - k));
+      c.mesh.scale.set(s, s, s);
+      (c.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, k * 2.2);
+      if (c.life <= 0) c.mesh.visible = false;
+    }
   }
 
   get particleCount(): number {
@@ -627,6 +668,7 @@ export class Effects {
         this.flashLight.intensity = 0;
       }
     }
+    this.updateClaws(dt, camera);
     this.sparks.update(dt, camera);
     this.debris.update(dt, camera);
     this.casings.update(dt, camera);
@@ -639,6 +681,7 @@ export class Effects {
     for (const b of this.bolts) { b.life = 0; b.line.visible = false; }
     for (const a of this.arcs) { a.life = 0; a.mesh.visible = false; }
     for (const w of this.waves) { w.life = 0; w.mesh.visible = false; }
+    for (const c of this.claws) { c.life = 0; c.mesh.visible = false; }
     this.lightTimer = 0;
     this.flashLight.color.setHex(0xffb45c);
     for (const p of [this.sparks, this.debris, this.casings, this.smoke, this.fire]) p.clear();
@@ -651,6 +694,8 @@ export class Effects {
   dispose(): void {
     for (const a of this.arcs) { this.scene.remove(a.mesh); (a.mesh.material as THREE.Material).dispose(); }
     for (const w of this.waves) { this.scene.remove(w.mesh); (w.mesh.material as THREE.Material).dispose(); }
+    for (const c of this.claws) { this.scene.remove(c.mesh); (c.mesh.material as THREE.Material).dispose(); }
+    this.claws[0]?.mesh.geometry.dispose();
     this.waveGeometry?.dispose();
     for (const g of this.arcGeometries.values()) g.dispose();
     for (const p of [this.sparks, this.debris, this.casings, this.smoke, this.fire]) p.dispose();
@@ -712,19 +757,26 @@ function muzzleFlashMesh(): THREE.Group {
 
 /** 부드러운 원형 연기 (인스턴스별 투명도) */
 function smokeMaterial(additive = false): THREE.ShaderMaterial {
+  // Higgsfield 불 · 연기 텍스처 (2×2 네 모양, 판마다 하나). 읽기 전 · ?fx=old 면 예전 둥근 모양
+  const uni = { map: { value: null as THREE.Texture | null }, useMap: { value: 0 } };
+  const tex = fxTexture(additive ? 'fire' : 'smoke', () => { uni.map.value = tex; uni.useMap.value = 1; });
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
     toneMapped: false,
     defines: additive ? { ADDITIVE: 1 } : {},
+    uniforms: uni,
     vertexShader: /* glsl */ `
       attribute float aAlpha;
       varying float vAlpha;
       varying vec2 vUv;
+      varying vec2 vCellUv;
       varying vec3 vColor;
       void main() {
         vUv = uv;
+        float c = mod(float(gl_InstanceID), 4.0);
+        vCellUv = (vec2(mod(c, 2.0), floor(c / 2.0)) + uv) * 0.5;
         vAlpha = aAlpha;
         vColor = vec3(1.0);
         #ifdef USE_INSTANCING_COLOR
@@ -733,11 +785,28 @@ function smokeMaterial(additive = false): THREE.ShaderMaterial {
         gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: /* glsl */ `
+      uniform sampler2D map;
+      uniform float useMap;
       varying float vAlpha;
       varying vec2 vUv;
+      varying vec2 vCellUv;
       varying vec3 vColor;
       void main() {
         float d = length(vUv - 0.5) * 2.0;
+        if (useMap > 0.5) {
+          vec3 t = texture2D(map, vCellUv).rgb;
+          #ifdef ADDITIVE
+            // 사진 불덩이: 색은 텍스처, 입자 색으로 조금 물들임
+            vec3 col = mix(t, t * vColor * 1.8, 0.35) * vAlpha * 1.15;
+            if (max(col.r, max(col.g, col.b)) < 0.004) discard;
+            gl_FragColor = vec4(col, 1.0);
+          #else
+            float a = t.r * vAlpha * 1.0;
+            if (a < 0.004) discard;
+            gl_FragColor = vec4(vColor * (0.65 + 0.6 * t.r), a);
+          #endif
+          return;
+        }
         float a = smoothstep(1.0, 0.2, d) * vAlpha * 0.55;
         if (a < 0.003) discard;
         #ifdef ADDITIVE

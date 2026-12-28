@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { loadDecalImage } from './FxTextures';
 
 /**
  * 바닥에 남는 자국 (핏자국 · 피 웅덩이 · 폭발 그을음).
@@ -164,6 +165,16 @@ function atlasTexture(): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.NoColorSpace;
   t.generateMipmaps = true;
+  // Higgsfield 바닥 자국: 튄 피(0) · 피 웅덩이(2) · 그을음(4, 5) 칸을 사진 모양으로 (핏방울 줄 · 두 번째 튄 피는 그대로)
+  loadDecalImage((img) => {
+    const h = img.width / 2;
+    for (const [src, dst] of [[0, 0], [1, 2], [2, 4], [3, 5]]) {
+      const ox = (dst % 3) * C, oy = Math.floor(dst / 3) * C;
+      x.clearRect(ox, oy, C, C);
+      x.drawImage(img, (src % 2) * h, Math.floor(src / 2) * h, h, h, ox, oy, C, C);
+    }
+    t.needsUpdate = true;
+  });
   return t;
 }
 

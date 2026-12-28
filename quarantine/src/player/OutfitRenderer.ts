@@ -397,9 +397,10 @@ export class OutfitRenderer {
         if (gm && head) {
           // 안전모는 챙이 넓어 상자가 커야 하고, 눈을 가리지 않게 조금 위로
           // 격리부대 방호 헬멧: 얼굴 전체를 덮는 바이저 헬멧 → 턱 아래부터 머리 위까지
-          const [b0, t0, kw, kd] = look.kind === 'hardhat' ? [0.6, 1.22, 1.62, 1.62] : look.model === 'helmet_qrf' ? [-0.04, 1.12, 1.3, 1.34] : look.kind === 'cap' ? [0.62, 1.1, 1.2, 1.75] : [0.46, 1.17, 1.42, 1.38];
+          // 야구모자: 이마(머리 높이 50%)에서 정수리 바로 위까지 머리에 붙게, 챙이 앞으로 나오도록 앞으로 0.23
+          const [b0, t0, kw, kd] = look.kind === 'hardhat' ? [0.6, 1.22, 1.62, 1.62] : look.model === 'helmet_qrf' ? [-0.04, 1.12, 1.3, 1.34] : look.kind === 'cap' ? [0.5, 1.03, 1.08, 1.6] : [0.46, 1.17, 1.42, 1.38];
           const bottom = this.headMinY + H * b0, topY = this.headMinY + H * t0;
-          return [this.fitRigid(gm, head, new THREE.Vector3(this.headC.x, (bottom + topY) / 2, this.headC.z + this.headD * (look.kind === 'cap' ? 0.27 : 0.02)), new THREE.Vector3(this.headW * kw, topY - bottom, this.headD * kd), 0)];
+          return [this.fitRigid(gm, head, new THREE.Vector3(this.headC.x, (bottom + topY) / 2, this.headC.z + this.headD * (look.kind === 'cap' ? 0.23 : 0.02)), new THREE.Vector3(this.headW * kw, topY - bottom, this.headD * kd), 0)];
         }
         if (look.kind === 'cap') {
           // 챙: 앞쪽으로 납작한 반원판

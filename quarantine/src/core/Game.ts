@@ -1333,6 +1333,8 @@ export class Game {
     this.player.onDamaged = (hit) => {
       this.lastHurtAt = this.waves.time;
       this.model.noteHit(hit.direction, hit.damage);
+      // 좀비 근접 공격: 발톱 자국 (독 · 환경 피해 · 원거리는 제외)
+      if (!hit.special && hit.sourceId.startsWith('zombie')) this.effects.clawSlash(hit.point, hit.direction, hit.damage >= 25);
       this.ui.hurt();
       this.model.flashHurt();
       this.audio.hurt();
