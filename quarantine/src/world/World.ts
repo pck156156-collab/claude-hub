@@ -231,6 +231,7 @@ export class World {
         m.geometry.dispose();
         const mats = Array.isArray(m.material) ? m.material : [m.material];
         for (const mat of mats) {
+          if (mat.userData.shared) continue; // 소품 모델 재질 (맵끼리 공유)
           for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose();
           mat.dispose();
         }

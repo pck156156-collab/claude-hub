@@ -144,7 +144,7 @@ export class OutfitRenderer {
     const legs = looks.legs?.slot === 'legs' ? looks.legs : null;
     const hands = looks.hands?.slot === 'hands' ? looks.hands : null;
     const feet = looks.feet?.slot === 'feet' ? looks.feet : null;
-    const hardHead = looks.head?.slot === 'head' && (looks.head.kind === 'helmet' || looks.head.kind === 'hardhat');
+    const hardHead = looks.head?.slot === 'head' && (looks.head.kind === 'helmet' || looks.head.kind === 'hardhat' || (looks.head.kind === 'cap' && !!gearModel(looks.head.model)));
     const hairCut = this.headMinY + this.headH * 0.64;
     // 모델 조끼 아래 몸통: 조끼 안쪽 면보다 바깥에 있는 셔츠 정점(어깨뼈 · 등)을 조끼 안으로 넣음 → 셔츠가 조끼 밖으로 비치지 않음
     const vestCap = looks.armor?.slot === 'armor' && gearModel(looks.armor.model) ? this.vestCap(looks.armor) : null;
@@ -397,9 +397,9 @@ export class OutfitRenderer {
         if (gm && head) {
           // 안전모는 챙이 넓어 상자가 커야 하고, 눈을 가리지 않게 조금 위로
           // 격리부대 방호 헬멧: 얼굴 전체를 덮는 바이저 헬멧 → 턱 아래부터 머리 위까지
-          const [b0, t0, kw, kd] = look.kind === 'hardhat' ? [0.6, 1.22, 1.62, 1.62] : look.model === 'helmet_qrf' ? [-0.04, 1.12, 1.3, 1.34] : [0.46, 1.17, 1.42, 1.38];
+          const [b0, t0, kw, kd] = look.kind === 'hardhat' ? [0.6, 1.22, 1.62, 1.62] : look.model === 'helmet_qrf' ? [-0.04, 1.12, 1.3, 1.34] : look.kind === 'cap' ? [0.62, 1.1, 1.2, 1.75] : [0.46, 1.17, 1.42, 1.38];
           const bottom = this.headMinY + H * b0, topY = this.headMinY + H * t0;
-          return [this.fitRigid(gm, head, new THREE.Vector3(this.headC.x, (bottom + topY) / 2, this.headC.z + this.headD * 0.02), new THREE.Vector3(this.headW * kw, topY - bottom, this.headD * kd), 0)];
+          return [this.fitRigid(gm, head, new THREE.Vector3(this.headC.x, (bottom + topY) / 2, this.headC.z + this.headD * (look.kind === 'cap' ? 0.27 : 0.02)), new THREE.Vector3(this.headW * kw, topY - bottom, this.headD * kd), 0)];
         }
         if (look.kind === 'cap') {
           // 챙: 앞쪽으로 납작한 반원판

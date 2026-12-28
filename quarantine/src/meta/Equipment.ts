@@ -74,7 +74,7 @@ const I = (id: string, slot: SlotId, rarity: Rarity, ko: string, en: string, def
 
 export const ITEMS: ItemDef[] = [
   // HEAD
-  I('cap_old', 'head', 'common', '낡은 야구모자', 'Worn Ball Cap', 1, 0, 'shell', { slot: 'head', kind: 'cap', color: 0x7a2a1f }, true),
+  I('cap_old', 'head', 'common', '낡은 야구모자', 'Worn Ball Cap', 1, 0, 'shell', { slot: 'head', kind: 'cap', color: 0x7a2a1f, model: 'cap_old' }, true),
   I('beanie', 'head', 'common', '니트 비니', 'Knit Beanie', 2, 400, 'shell', { slot: 'head', kind: 'beanie', color: 0x3b4a5a }),
   I('hardhat', 'head', 'uncommon', '작업용 안전모', 'Hard Hat', 5, 1200, 'shell', { slot: 'head', kind: 'hardhat', color: 0xd9a521, model: 'helmet_hard' }),
   I('helmet_tac', 'head', 'rare', '전술 헬멧', 'Tactical Helmet', 9, 3600, 'shell', { slot: 'head', kind: 'helmet', color: 0x4f5540, extra: 'goggles', accent: 0x1c1c1c, model: 'helmet_tac' }),

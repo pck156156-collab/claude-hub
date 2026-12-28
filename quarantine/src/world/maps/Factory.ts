@@ -1,3 +1,4 @@
+import { propMaterial, propUnit } from '../../player/GearModels';
 import * as THREE from 'three';
 import type { World } from '../World';
 import { groundScatter } from '../scatter';
@@ -49,8 +50,31 @@ export function buildFactory(w: World): void {
   // ── 컨테이너 줄: 중앙 작업장을 둘러싸는 네 줄, 줄마다 좁은 틈(2.6m)과 넓은 출입구(6m)
   const containerMats = ['#7a2e22', '#25506e', '#6e6a22', '#3a5a34', '#6a6a6a'].map((c, i) => rustMat(320 + i, c, 0.7));
   const container = (x: number, z: number, alongX: boolean, stacked: boolean) => {
-    const mat = containerMats[Math.floor(rng.next() * containerMats.length)];
+    const ci = Math.floor(rng.next() * containerMats.length);
+    const mat = containerMats[ci];
     const [sx, sz] = alongX ? [6, 2.4] : [2.4, 6];
+    // Higgsfield 컨테이너 모델: 흑백 텍스처에 줄마다 색 (없으면 아래 상자)
+    const tints = [0xb04a38, 0x4a7ea8, 0xa89a40, 0x5e8a54, 0x9a9a96];
+    const cm = propMaterial('prop_container', tints[ci], true);
+    if (cm && w.props.model('prop_container', x, z, alongX ? 0 : Math.PI / 2, 6, cm)) {
+      w.collision.addBox(x, z, sx, sz, 0, 2.6);
+      if (stacked) {
+        // 2단: 투명 처리되는 별도 메시 (재질도 따로)
+        const u = propUnit('prop_container')!;
+        const top = propMaterial('prop_container', tints[(ci + 2) % 5], true)!.clone();
+        top.userData.shared = false;
+        const mesh = new THREE.Mesh(u.geometry, top);
+        mesh.userData.shared = true;
+        w.disposables.push(top);
+        mesh.position.set(x + (alongX ? rng.range(-0.3, 0.3) : 0), 2.6, z + (alongX ? 0 : rng.range(-0.3, 0.3)));
+        mesh.rotation.y = alongX ? 0.03 : Math.PI / 2 + 0.03;
+        mesh.scale.setScalar(6);
+        mesh.castShadow = true; mesh.receiveShadow = true;
+        w.root.add(mesh);
+        w.occluders.push({ box: new THREE.Box3(new THREE.Vector3(x - sx / 2, 0, z - sz / 2), new THREE.Vector3(x + sx / 2, 5.5, z + sz / 2)), materials: [top], opacity: 1 });
+      }
+      return;
+    }
     solid(w, mat, x, z, sx, 2.6, sz);
     // 골 모양 리브
     for (let k = -2; k <= 2; k++) {

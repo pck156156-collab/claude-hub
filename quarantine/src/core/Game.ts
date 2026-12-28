@@ -316,6 +316,8 @@ export class Game {
     void this.zombieModels.load().then(() => {
       // 5차 환경 소품 모델 (맵은 모델보다 먼저 만들어짐)
       this.world.attachHfProps();
+      // 맵이 모델보다 먼저 만들어져 차 · 구급차 · 컨테이너가 상자 부품이면, 게임 중이 아닐 때 한 번 다시 만든다
+      if (this.world.props.usedFallback && this.state !== 'playing') this.loadMap(this.world.def.id, true);
       const hero = this.zombieModels.heroTpl;
       const tpl = hero ?? this.zombieModels.menTemplate(1);
       if (!tpl) return;
@@ -1538,8 +1540,8 @@ export class Game {
    * 맵 불러오기 (같은 맵이면 아무것도 안 함). 이전 맵의 메시 · 재질 · 텍스처 · 조명 · 충돌을 정리하고
    * 새 맵을 같은 충돌 세계에 만든 뒤 경로 격자를 다시 계산한다. 엔진 · 플레이어 · 무기는 그대로.
    */
-  loadMap(id: MapId): void {
-    if (this.world.def.id === id) return;
+  loadMap(id: MapId, force = false): void {
+    if (this.world.def.id === id && !force) return;
     this.zombies.reset();
     this.enemyShots.clear();
     this.projectiles.clear();

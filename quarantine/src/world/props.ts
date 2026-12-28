@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Random } from '../core/random';
 import { StaticBatch } from './StaticBatch';
 import { CollisionWorld } from './Collision';
+import { propMaterial, propUnit } from '../player/GearModels';
 import { carPaintTexture, crateTexture, hazardTexture, rustTexture } from './textures';
 
 /**
@@ -73,6 +74,25 @@ export class PropFactory {
     return [x + lx * c + lz * s, z - lx * s + lz * c];
   }
 
+  /** 소품 모델을 안 쓰고 상자 부품으로 만든 적이 있는지 (모델을 불러온 뒤 맵을 다시 만들지 판단) */
+  usedFallback = false;
+
+  /**
+   * Higgsfield 소품 모델을 길이 len 에 맞춰 (로컬 X = 길이 방향) 묶음에 넣는다. 모델이 없으면 false
+   */
+  model(name: string, x: number, z: number, ry: number, len: number, mat: THREE.Material | null = null, tilt: [number, number] = [0, 0], y = 0): { h: number; w: number } | null {
+    const u = propUnit(name);
+    const m = mat ?? propMaterial(name);
+    if (!u || !m) { this.usedFallback = true; return null; }
+    const mx = new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt[0], ry, tilt[1])),
+      new THREE.Vector3(len, len, len),
+    );
+    this.batch.addMatrix(u.geometry, m, mx);
+    return { h: u.h * len, w: u.w * len };
+  }
+
   /** 버려진 승용차. 길이 방향 = 로컬 X */
   car(x: number, z: number, ry: number, opts: { wrecked?: boolean; paint?: number } = {}) {
     const r = this.rng;
@@ -80,6 +100,13 @@ export class PropFactory {
     const wrecked = opts.wrecked ?? r.chance(0.4);
     const tiltZ = wrecked ? r.range(-0.06, 0.06) : 0;
     const tiltX = wrecked ? r.range(-0.04, 0.04) : 0;
+    // Higgsfield 폐차 모델: 색 몇 가지로 (없으면 아래 상자 부품)
+    const CAR_TINTS = [0xffffff, 0xb8c4d0, 0xd8c8a8, 0xc0b0b0, 0xa8b8a0];
+    const tint = CAR_TINTS[(opts.paint ?? r.int(0, 4)) % CAR_TINTS.length];
+    if (this.model('prop_car', x, z, ry, 4.45, propMaterial('prop_car', tint), [tiltX, tiltZ], wrecked ? -0.05 : 0)) {
+      this.collision.addBox(x, z, 4.45, 1.95, ry, 1.45);
+      return;
+    }
     const m = new THREE.Matrix4().compose(
       new THREE.Vector3(x, wrecked ? -0.08 : 0, z),
       new THREE.Quaternion().setFromEuler(new THREE.Euler(tiltX, ry, tiltZ)),
@@ -236,10 +263,36 @@ export class PropFactory {
     }
   }
 
+  /**
+   * Higgsfield 가로등 모델 (높이 h, 팔 방향 armDir). 켜진 등은 등갓 아래에 빛나는 판.
+   * 반환: 전구 위치 (모델이 없으면 null → 상자 부품)
+   */
+  lampModel(x: number, z: number, armDir: number, h: number, on: boolean, tilt = 0, glow: THREE.Material = this.mats.lampOn): THREE.Vector3 | null {
+    const u = propUnit('prop_lamp');
+    if (!u) { this.usedFallback = true; return null; }
+    const len = h / u.h;
+    const m = new THREE.Matrix4().compose(
+      new THREE.Vector3(x, 0, z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, armDir, tilt * 0.5)),
+      new THREE.Vector3(len, len, len),
+    );
+    this.batch.addMatrix(u.geometry, propMaterial('prop_lamp', 0x8c9094)!, m);
+    // 등 머리: 팔 끝 근처 (모델 앞쪽 끝의 92%), 꼭대기 약간 아래
+    const bb = u.geometry.boundingBox!;
+    const hx = bb.max.x * 0.9 * len, hy = h * 0.955;
+    this.collision.addCircle(x, z, 0.26, h);
+    if (!on) return new THREE.Vector3(NaN, 0, 0);
+    const lm = new THREE.Matrix4().compose(new THREE.Vector3(hx, hy - 0.06, 0), new THREE.Quaternion(), new THREE.Vector3(0.5, 0.04, 0.24));
+    this.batch.addMatrix(this.geo.box, glow, new THREE.Matrix4().multiplyMatrices(new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, armDir, tilt * 0.5)), new THREE.Vector3(1, 1, 1)), lm), { cast: false });
+    return new THREE.Vector3(hx, hy - 0.25, 0).applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, armDir, tilt * 0.5)), new THREE.Vector3(1, 1, 1)));
+  }
+
   /** 가로등. 반환값: 불이 켜진 경우 전구 위치 */
   streetLight(x: number, z: number, armDir: number, state: 'on' | 'off' | 'broken'): THREE.Vector3 | null {
     const tilt = state === 'broken' ? 0.22 : 0;
     const h = 6.2;
+    const lamp = this.lampModel(x, z, armDir, h, state === 'on', tilt);
+    if (lamp) return state === 'on' ? lamp : null;
     // 기울어진 가로등은 전체를 하나의 변환으로
     const m = new THREE.Matrix4().compose(
       new THREE.Vector3(x, 0, z),

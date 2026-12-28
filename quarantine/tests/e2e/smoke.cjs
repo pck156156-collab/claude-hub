@@ -1972,6 +1972,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
         for (const withVest of [false, true]) {
           g.goToMenu();
           g.profile.unequip('armor'); if (withVest) g.profile.equip('carrier_plate');
+          // 머리 장비(야구모자 모델)도 단단한 gear-model 이라 배낭만 보도록 벗김
+          g.profile.unequip('head');
           g.profile.equip(id); g.applyOutfit();
           g.model.root.updateMatrixWorld(true);
           const inner = find('gear-model').filter((o) => !o.isSkinnedMesh);

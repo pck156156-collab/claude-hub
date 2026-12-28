@@ -27,6 +27,68 @@ export function propModel(name: string): GearModel | null {
   return (!PROPS_OFF && models.get(name)) || null;
 }
 
+/**
+ * 맵 소품 모델 (자동차 · 구급차 · 컨테이너): 바닥 y=0, 가운데 정렬, 가장 긴 수평축 = 로컬 X, 길이 1 로 맞춘 지오메트리.
+ * front: 모델 앞쪽이 +X 가 되도록 돌림 (파일마다 앞 방향이 달라 이름별로 지정)
+ */
+const PROP_FRONT: Record<string, number> = { prop_ambulance: Math.PI, prop_car: Math.PI };
+const units = new Map<string, { geometry: THREE.BufferGeometry; h: number; w: number }>();
+export function propUnit(name: string): { geometry: THREE.BufferGeometry; h: number; w: number } | null {
+  const gm = propModel(name);
+  if (!gm) return null;
+  let u = units.get(name);
+  if (!u) {
+    const g = gm.geometry.clone();
+    g.computeBoundingBox();
+    const bb = g.boundingBox!, sz = new THREE.Vector3(), c = new THREE.Vector3();
+    bb.getSize(sz); bb.getCenter(c);
+    g.translate(-c.x, -bb.min.y, -c.z);
+    if (sz.z > sz.x) { g.rotateY(Math.PI / 2); [sz.x, sz.z] = [sz.z, sz.x]; }
+    if (PROP_FRONT[name]) g.rotateY(PROP_FRONT[name]);
+    g.scale(1 / sz.x, 1 / sz.x, 1 / sz.x);
+    if (name === 'prop_lamp') {
+      // 가로등: 기둥(아래쪽 정점들의 가운데)을 원점으로, 팔이 +X 로
+      const pos = g.getAttribute('position');
+      let sx = 0, sz2 = 0, n = 0;
+      for (let i = 0; i < pos.count; i++) if (pos.getY(i) < sz.y / sz.x * 0.4) { sx += pos.getX(i); sz2 += pos.getZ(i); n++; }
+      if (n) g.translate(-sx / n, 0, -sz2 / n);
+      g.computeBoundingBox();
+      if (-g.boundingBox!.min.x > g.boundingBox!.max.x) g.rotateY(Math.PI);
+    }
+    g.computeBoundingBox();
+    u = { geometry: g, h: sz.y / sz.x, w: sz.z / sz.x };
+    units.set(name, u);
+  }
+  return u;
+}
+/** 소품 모델 재질 변형 (색 · 흑백 텍스처에 색 입히기). 맵끼리 공유 → 맵 정리 때 해제하지 않음 */
+const variants = new Map<string, THREE.MeshStandardMaterial>();
+export function propMaterial(name: string, tint = 0xffffff, gray = false): THREE.MeshStandardMaterial | null {
+  const gm = propModel(name);
+  if (!gm) return null;
+  const key = `${name}|${tint}|${gray}`;
+  let m = variants.get(key);
+  if (!m) {
+    m = gm.material.clone();
+    m.side = THREE.FrontSide;
+    m.color.set(tint);
+    if (gray && gm.material.map?.image) {
+      const img = gm.material.map.image as CanvasImageSource & { width: number; height: number };
+      const cv = document.createElement('canvas');
+      cv.width = img.width; cv.height = img.height;
+      const cx = cv.getContext('2d')!;
+      cx.filter = 'grayscale(1) brightness(1.5) contrast(1.1)';
+      cx.drawImage(img, 0, 0);
+      const t = new THREE.CanvasTexture(cv);
+      t.colorSpace = THREE.SRGBColorSpace; t.flipY = gm.material.map.flipY;
+      m.map = t;
+    }
+    m.userData.shared = true;
+    variants.set(key, m);
+  }
+  return m;
+}
+
 let loaded = false;
 /** 모델 불러오기가 끝났는지 (실패 포함) */
 export const gearModelsDone = (): boolean => loaded;

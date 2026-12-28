@@ -63,6 +63,11 @@ export function buildHospital(w: World): void {
 
   // ── 구급차 (응급실 앞 2대 + 사고 1대)
   const ambulance = (x: number, z: number, ry: number) => {
+    // Higgsfield 구급차 모델 (길이 방향 = 로컬 Z → 모델 X 축을 Z 로: ry - 90°)
+    if (w.props.model('prop_ambulance', x + 0.65 * Math.sin(ry), z + 0.65 * Math.cos(ry), ry - Math.PI / 2, 5.6)) {
+      w.collision.addBox(x + 0.65 * Math.sin(ry), z + 0.65 * Math.cos(ry), 2.35, 5.6, ry, 2.6);
+      return;
+    }
     const bodyMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.5 });
     const stripe = new THREE.MeshStandardMaterial({ color: 0xc02a20, roughness: 0.5 });
     const lightR = new THREE.MeshStandardMaterial({ color: 0xff2020, emissive: 0xff1010, emissiveIntensity: 1.8 });

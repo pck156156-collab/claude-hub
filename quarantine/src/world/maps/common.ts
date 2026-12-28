@@ -89,6 +89,9 @@ export function rustMat(seed: number, base: string, roughness = 0.75): THREE.Mes
 
 /** 작업등 · 조명 기둥: 기둥 + 등 머리 + (품질에 따라) 점광원 */
 export function lampPost(w: World, x: number, z: number, height: number, on: boolean, headMat: THREE.Material, poleMat: THREE.Material): void {
+  // Higgsfield 가로등 모델 (팔 방향은 자리마다 고정된 값)
+  const p = w.props.lampModel(x, z, ((x * 7.13 + z * 3.71) % 6.283), height, on, 0, headMat);
+  if (p) { if (on) w.addLamp(p.x, p.y + 0.15, p.z); return; }
   w.batch.add(POLE, poleMat, x, height / 2, z, 0, 0, 0, 1, height, 1);
   w.collision.addCircle(x, z, 0.18, height);
   w.batch.add(box, on ? headMat : poleMat, x, height + 0.1, z, 0, 0, 0, 0.7, 0.2, 0.45, { cast: false });
