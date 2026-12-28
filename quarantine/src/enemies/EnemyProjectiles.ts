@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fxTexture } from '../effects/FxTextures';
 import { HitInfo } from '../combat/Damageable';
 import { CollisionWorld, RayHit, segmentCircle } from '../world/Collision';
 import { SPIT_LIMITS } from './EnemyData';
@@ -70,10 +71,28 @@ export class EnemyProjectiles {
     this.ball = this.instanced(ballGeo, ballMat, 'spit-ball');
     this.trail = this.instanced(trailGeo, trailMat, 'spit-trail');
     this.trail.renderOrder = 5;
+    // Higgsfield 독 덩어리 그림: 카메라를 보는 판, 꼬리가 날아온 쪽으로 (없으면 공 · 원뿔만)
+    const globTex = fxTexture('acidGlob', () => { this.globReady = true; });
+    if (globTex) {
+      const globGeo = new THREE.PlaneGeometry(1, 1);
+      const globMat = new THREE.MeshBasicMaterial({ map: globTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+      this.disposables.push(globGeo, globMat);
+      this.glob = this.instanced(globGeo, globMat, 'spit-glob');
+      this.glob.renderOrder = 6;
+    }
     this.shadow = this.instanced(shadowGeo, shadowMat, 'spit-shadow');
     this.shadow.renderOrder = 2;
     for (let i = 0; i < CAPACITY; i++) this.shadow.setColorAt(i, this.safeColor);
   }
+
+  private glob: THREE.InstancedMesh | null = null;
+  private globReady = false;
+  /** 독 덩어리 판을 카메라 쪽으로 돌리는 데 씀 (Game 이 넣어 줌) */
+  camera: THREE.Camera | null = null;
+  private readonly sp0 = new THREE.Vector3();
+  private readonly sp1 = new THREE.Vector3();
+  private readonly qz = new THREE.Quaternion();
+  private readonly zAxis = new THREE.Vector3(0, 0, 1);
 
   private readonly safeColor = new THREE.Color(0x2c5a10);
   private readonly dangerColor = new THREE.Color(0xff3a1a);
@@ -240,8 +259,19 @@ export class EnemyProjectiles {
       const z = p.pz + (p.z - p.pz) * alpha;
       const wob = 1 + Math.sin(p.age * 30) * 0.08;
       this.q.identity();
-      this.m.compose(this.v.set(x, p.y, z), this.q, this.s.setScalar(p.radius * wob));
+      const fancy = this.globReady && this.glob && this.camera;
+      this.m.compose(this.v.set(x, p.y, z), this.q, this.s.setScalar(p.radius * wob * (fancy ? 0.55 : 1)));
       this.ball.setMatrixAt(n, this.m);
+      if (fancy) {
+        const cam = this.camera!;
+        // 화면에서 날아가는 방향 → 그림의 위(+Y)가 앞, 꼬리가 뒤
+        this.sp0.set(x, p.y, z).project(cam);
+        this.sp1.set(x + p.dx, p.y, z + p.dz).project(cam);
+        const roll = Math.atan2(this.sp1.y - this.sp0.y, (this.sp1.x - this.sp0.x) * (cam as THREE.PerspectiveCamera).aspect) - Math.PI / 2;
+        this.q.copy(cam.quaternion).multiply(this.qz.setFromAxisAngle(this.zAxis, roll));
+        this.m.compose(this.v.set(x, p.y, z), this.q, this.s.set(p.radius * 4.2 * wob, p.radius * 4.2 / wob, 1));
+        this.glob!.setMatrixAt(n, this.m);
+      }
       // 꼬리: 진행 반대 방향으로 길게
       this.q.setFromAxisAngle(this.up, Math.atan2(p.dx, p.dz));
       const len = Math.min(1.6, 0.3 + p.traveled * 0.5);
@@ -257,6 +287,7 @@ export class EnemyProjectiles {
       this.shadow.setColorAt(n, this.tmpColor.copy(this.safeColor).lerp(this.dangerColor, Math.min(1, danger * 1.6)));
       n++;
     }
+    if (this.glob) { this.glob.count = this.globReady && this.camera ? n : 0; this.glob.instanceMatrix.needsUpdate = true; }
     for (const mesh of [this.ball, this.trail, this.shadow]) {
       mesh.count = n;
       mesh.instanceMatrix.needsUpdate = true;
@@ -274,6 +305,7 @@ export class EnemyProjectiles {
 
   dispose(): void {
     for (const mesh of [this.ball, this.trail, this.shadow]) { this.scene.remove(mesh); mesh.dispose(); }
+    if (this.glob) { this.scene.remove(this.glob); this.glob.dispose(); }
     for (const d of this.disposables) d.dispose();
   }
 }

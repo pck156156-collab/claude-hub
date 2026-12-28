@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fxTexture } from '../effects/FxTextures';
 import { HitInfo } from './Damageable';
 import { DangerZone } from '../enemies/Zombie';
 
@@ -68,6 +69,24 @@ export class GroundHazards {
       m.frustumCulled = false;
       scene.add(m);
       this.fireMeshes.push(m);
+    }
+    this.initToxic();
+  }
+
+  /** 독성 장판 그림 (Higgsfield 산성액 웅덩이). 텍스처가 없으면(?fx=old) 바닥 경고 원만 */
+  private readonly toxicMeshes: THREE.Mesh[] = [];
+  private toxicTex: THREE.Texture | null = null;
+  private initToxic(): void {
+    this.toxicTex = fxTexture('acidPool');
+    if (!this.toxicTex) return;
+    const geo = new THREE.PlaneGeometry(2.3, 2.3).rotateX(-Math.PI / 2);
+    for (let i = 0; i < CAPACITY; i++) {
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: this.toxicTex, transparent: true, opacity: 0, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2 }));
+      m.visible = false;
+      m.renderOrder = 2;
+      m.frustumCulled = false;
+      this.scene.add(m);
+      this.toxicMeshes.push(m);
     }
   }
 
@@ -211,6 +230,21 @@ export class GroundHazards {
       (m.material as THREE.MeshBasicMaterial).opacity = 0.32 * Math.min(1, h.life / 0.6) * (this.lowFx ? 1 : 0.85 + 0.15 * Math.sin(this.clock * 23));
     }
     for (; i < this.fireMeshes.length; i++) this.fireMeshes[i].visible = false;
+    let k = 0;
+    for (const h of this.list) {
+      if (!h.active || h.kind !== 'toxic' || k >= this.toxicMeshes.length) continue;
+      const m = this.toxicMeshes[k++];
+      const pending = h.delay > 0;
+      // 떨어지는 중에는 작게 번지다가, 깔리면 반경만큼 + 천천히 돎 · 끝날 때 흐려짐
+      const grow = pending ? 0.25 + 0.5 * (1 - h.delay / h.delayMax) : Math.min(1, 0.75 + (this.clock - h.born) * 2);
+      const pulse = this.lowFx ? 1 : 0.94 + 0.06 * Math.sin(this.clock * 5 + h.x);
+      m.visible = true;
+      m.position.set(h.x, 0.045, h.z);
+      m.rotation.y = h.born * 7.3 + (this.lowFx ? 0 : this.clock * 0.15);
+      m.scale.setScalar(h.radius * grow * pulse);
+      (m.material as THREE.MeshBasicMaterial).opacity = (pending ? 0.35 : 0.9) * Math.min(1, h.life / 0.6);
+    }
+    for (; k < this.toxicMeshes.length; k++) this.toxicMeshes[k].visible = false;
   }
 
   clear(): void {
@@ -223,6 +257,9 @@ export class GroundHazards {
 
   dispose(): void {
     for (const m of this.fireMeshes) { this.scene.remove(m); (m.material as THREE.Material).dispose(); }
+    for (const m of this.toxicMeshes) { this.scene.remove(m); (m.material as THREE.Material).dispose(); }
+    this.toxicMeshes[0]?.geometry.dispose();
+    this.toxicTex?.dispose();
     this.fireMeshes[0]?.geometry.dispose();
   }
 }

@@ -330,6 +330,7 @@ export class Game {
       if (this.state !== 'playing') this.renderFrame(0, 1);
     });
     this.enemyShots = new EnemyProjectiles(this.scene, this.world.collision, this.player);
+    this.enemyShots.camera = this.gameCamera.camera;
     this.telegraphs = new EnemyTelegraphs(this.scene);
     this.hazards = new GroundHazards(this.scene);
     this.tactical = new TacticalSystem(this.scene, this.world.collision, this.hazards, this.effects);

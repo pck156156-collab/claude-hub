@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { EFFECTS_CONFIG } from '../config/GameConfig';
 import { ParticlePool } from './ParticlePool';
 import { GroundDecals } from './GroundDecals';
-import { fxTexture } from './FxTextures';
+import { FX_OFF, fxTexture, type FxKind } from './FxTextures';
 
 const tmpColor = new THREE.Color();
 
@@ -17,6 +17,8 @@ export class Effects {
   readonly smoke: ParticlePool;
   /** 빛나는 불덩이 (가산 혼합 판) */
   readonly fire: ParticlePool;
+  /** 독 튀김 (Higgsfield 산성액 텍스처, 가산 혼합 판) */
+  readonly acid: ParticlePool;
   /** 바닥 핏자국 · 피 웅덩이 · 그을음 */
   readonly decals = new GroundDecals();
   private readonly flash: THREE.Group;
@@ -26,7 +28,7 @@ export class Effects {
 
   /** 그래픽 품질: 파티클 양 배율 */
   setDensity(d: number): void {
-    for (const p of [this.sparks, this.debris, this.casings, this.smoke, this.fire]) p.density = d;
+    for (const p of [this.sparks, this.debris, this.casings, this.smoke, this.fire, this.acid]) p.density = d;
     this.decals.density = Math.min(1, d * 1.3);
   }
   private readonly scene: THREE.Scene;
@@ -51,6 +53,9 @@ export class Effects {
     );
     this.smoke = new ParticlePool(160, new THREE.PlaneGeometry(1, 1), smokeMaterial(), { billboard: true });
     this.fire = new ParticlePool(180, new THREE.PlaneGeometry(1, 1), smokeMaterial(true), { billboard: true });
+    this.acid = new ParticlePool(48, new THREE.PlaneGeometry(1, 1), smokeMaterial(true, 'acidSplash'), { billboard: true });
+    scene.add(this.acid.mesh);
+    this.acid.mesh.renderOrder = 5;
     scene.add(this.fire.mesh);
     this.fire.mesh.renderOrder = 5;
     for (const p of [this.debris, this.casings, this.smoke, this.sparks]) scene.add(p.mesh);
@@ -108,7 +113,7 @@ export class Effects {
   }
 
   get particleCount(): number {
-    return this.sparks.activeCount + this.debris.activeCount + this.casings.activeCount + this.smoke.activeCount + this.fire.activeCount;
+    return this.sparks.activeCount + this.debris.activeCount + this.casings.activeCount + this.smoke.activeCount + this.fire.activeCount + this.acid.activeCount;
   }
 
   /** 총구 화염 + 섬광 + 연기 + 탄피 배출 */
@@ -499,6 +504,11 @@ export class Effects {
       });
     }
     this.smoke.spawn({ x, y: Math.max(0.2, y - 0.3), z, vx: 0, vy: 0.3, vz: 0, life: 0.7, size: 0.5, endScale: 2.2, drag: 2, spin: 0.4, color: tmpColor.setRGB(0.35, 0.6, 0.2) });
+    // Higgsfield 산성액 튀김 2장 + 바닥에 남는 독 자국
+    for (let i = 0; i < (FX_OFF ? 0 : 2); i++) {
+      this.acid.spawn({ x, y: Math.max(0.35, y), z, vx: 0, vy: 0.4, vz: 0, life: 0.38 + i * 0.1, size: 1.1 + i * 0.4, endScale: 1.7, drag: 2, spin: (Math.random() - 0.5) * 2, color: tmpColor.setRGB(1, 1, 1) });
+    }
+    if (!FX_OFF) this.decals.add('acid', x, z, 1.3 + Math.random() * 0.5, 9, 0.15);
   }
 
   /** 보스 등장 · 2페이즈 포효: 붉은 충격파 2겹 */
@@ -674,6 +684,7 @@ export class Effects {
     this.casings.update(dt, camera);
     this.smoke.update(dt, camera);
     this.fire.update(dt, camera);
+    this.acid.update(dt, camera);
     this.decals.update(dt);
   }
 
@@ -684,7 +695,7 @@ export class Effects {
     for (const c of this.claws) { c.life = 0; c.mesh.visible = false; }
     this.lightTimer = 0;
     this.flashLight.color.setHex(0xffb45c);
-    for (const p of [this.sparks, this.debris, this.casings, this.smoke, this.fire]) p.clear();
+    for (const p of [this.sparks, this.debris, this.casings, this.smoke, this.fire, this.acid]) p.clear();
     this.decals.clear();
     this.flash.visible = false;
     this.flashLight.intensity = 0;
@@ -698,7 +709,8 @@ export class Effects {
     this.claws[0]?.mesh.geometry.dispose();
     this.waveGeometry?.dispose();
     for (const g of this.arcGeometries.values()) g.dispose();
-    for (const p of [this.sparks, this.debris, this.casings, this.smoke, this.fire]) p.dispose();
+    for (const p of [this.sparks, this.debris, this.casings, this.smoke, this.fire, this.acid]) p.dispose();
+    this.scene.remove(this.acid.mesh);
     this.scene.remove(this.decals.mesh); this.decals.mesh.geometry.dispose(); (this.decals.mesh.material as THREE.ShaderMaterial).uniforms.map.value.dispose(); (this.decals.mesh.material as THREE.Material).dispose();
     this.flash.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -756,10 +768,10 @@ function muzzleFlashMesh(): THREE.Group {
 }
 
 /** 부드러운 원형 연기 (인스턴스별 투명도) */
-function smokeMaterial(additive = false): THREE.ShaderMaterial {
+function smokeMaterial(additive = false, kind: FxKind = additive ? 'fire' : 'smoke'): THREE.ShaderMaterial {
   // Higgsfield 불 · 연기 텍스처 (2×2 네 모양, 판마다 하나). 읽기 전 · ?fx=old 면 예전 둥근 모양
   const uni = { map: { value: null as THREE.Texture | null }, useMap: { value: 0 } };
-  const tex = fxTexture(additive ? 'fire' : 'smoke', () => { uni.map.value = tex; uni.useMap.value = 1; });
+  const tex = fxTexture(kind, () => { uni.map.value = tex; uni.useMap.value = 1; });
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,

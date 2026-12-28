@@ -6,8 +6,8 @@ import { loadDecalImage } from './FxTextures';
  * InstancedMesh 하나(드로우콜 1회), 슬롯이 차면 가장 오래된 자국을 덮어쓴다.
  * 수명 끝 몇 초 동안 서서히 옅어진다. 판정과는 무관한 장식.
  */
-export type DecalKind = 'splat' | 'pool' | 'drip' | 'scorch';
-const TILE: Record<DecalKind, number[]> = { splat: [0, 1], pool: [2], drip: [3], scorch: [4, 5] };
+export type DecalKind = 'splat' | 'pool' | 'drip' | 'scorch' | 'acid';
+const TILE: Record<DecalKind, number[]> = { splat: [0, 1], pool: [2], drip: [3], scorch: [4, 5], acid: [6] };
 
 export class GroundDecals {
   readonly mesh: THREE.InstancedMesh;
@@ -106,11 +106,11 @@ export class GroundDecals {
   }
 }
 
-/** 6칸 아틀라스 (가로 3 × 세로 2): 튄 피 2 · 피 웅덩이 · 핏방울 줄 · 그을음 2 */
+/** 아틀라스 (가로 3 × 세로 3): 튄 피 2 · 피 웅덩이 · 핏방울 줄 · 그을음 2 · 독 자국 (6) */
 function atlasTexture(): THREE.CanvasTexture {
   const C = 128;
   const c = document.createElement('canvas');
-  c.width = C * 3; c.height = C * 2;
+  c.width = C * 3; c.height = C * 3;
   const x = c.getContext('2d')!;
   let seed = 11;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
@@ -175,6 +175,12 @@ function atlasTexture(): THREE.CanvasTexture {
     }
     t.needsUpdate = true;
   });
+  // 6: 스피터 독 자국 (Higgsfield 산성액 웅덩이)
+  loadDecalImage((img) => {
+    x.clearRect(0, 2 * C, C, C);
+    x.drawImage(img, 0, 0, img.width, img.height, 0, 2 * C, C, C);
+    t.needsUpdate = true;
+  }, true);
   return t;
 }
 
@@ -193,8 +199,8 @@ function decalMaterial(): THREE.ShaderMaterial {
       void main() {
         vAlpha = aAlpha;
         vTile = aTile;
-        vec2 cell = vec2(mod(aTile, 3.0), 1.0 - floor(aTile / 3.0));
-        vUv = (cell + uv) / vec2(3.0, 2.0);
+        vec2 cell = vec2(mod(aTile, 3.0), 2.0 - floor(aTile / 3.0));
+        vUv = (cell + uv) / vec2(3.0, 3.0);
         gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: /* glsl */ `
@@ -206,8 +212,8 @@ function decalMaterial(): THREE.ShaderMaterial {
         float a = texture2D(map, vUv).a * vAlpha;
         if (a < 0.01) discard;
         // 피: 검붉은색 (가운데 진하게) · 그을음: 거의 검정
-        vec3 col = vTile < 3.5 ? vec3(0.045, 0.002, 0.002) : vec3(0.006, 0.005, 0.005);
-        float op = vTile < 3.5 ? 0.9 : 0.92;
+        vec3 col = vTile < 3.5 ? vec3(0.045, 0.002, 0.002) : vTile < 5.5 ? vec3(0.006, 0.005, 0.005) : vec3(0.16, 0.5, 0.05);
+        float op = vTile < 3.5 ? 0.9 : vTile < 5.5 ? 0.92 : 0.75;
         gl_FragColor = vec4(col, a * op);
         #include <colorspace_fragment>
       }`,
