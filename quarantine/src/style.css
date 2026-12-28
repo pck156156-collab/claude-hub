@@ -275,7 +275,7 @@ kbd.wide { min-width: 0; }
 .gameover-title { color: var(--accent); font-size: clamp(30px, 6vw, 44px); }
 .result { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 8px 0 12px; }
 .result div { position: relative; padding: 12px 8px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); border-radius: 4px; }
-.result em { position: absolute; top: -8px; right: 6px; padding: 1px 6px; font: 800 10px/1.4 inherit; letter-spacing: 0.1em; color: #111; background: #f0b03a; border-radius: 3px; font-style: normal; }
+.result em { position: absolute; top: -8px; right: 6px; padding: 1px 6px; font-weight: 800; font-size: 10px; line-height: 1.4; letter-spacing: 0.1em; color: #111; background: #f0b03a; border-radius: 3px; font-style: normal; } /* font 한 줄 표기에 inherit 를 쓰면 통째로 무시돼 큰 글씨로 이름을 가렸음 */
 .best { margin: 0 0 22px; font-size: 13px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
 .result dt { font-size: 12px; color: var(--ink-dim); letter-spacing: 0.08em; }
 .result dd { margin: 4px 0 0; font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -1281,3 +1281,9 @@ body.touch .tc-tac { display: block; }
 .tac-slot .tac-img { width: 28px; height: 28px; }
 .tc-tac-btn .tac-img { width: 32px; height: 32px; }
 .tac-n .tac-img { width: 28px; height: 28px; }
+
+/* 일시정지 · 보상 · 탈출 · 결과 화면이 열려 있으면 그 위로 겹치던 전투 알림(보스 경고 · 웨이브 배너 · 보스 체력)을 숨김 (가로 낮은 화면에서 제목 · 버튼을 가림) */
+body:has(#screen-pause:not([hidden])) :is(#alert-banner, #wave-banner, #boss-hud, #toast),
+body:has(#screen-levelup:not([hidden])) :is(#alert-banner, #wave-banner, #boss-hud, #toast),
+body:has(#screen-extract:not([hidden])) :is(#alert-banner, #wave-banner, #boss-hud, #toast),
+body:has(#screen-gameover:not([hidden])) :is(#alert-banner, #wave-banner, #boss-hud, #toast) { visibility: hidden !important; }
