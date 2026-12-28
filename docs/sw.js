@@ -1,5 +1,5 @@
 /* QUARANTINE 서비스 워커 (빌드 때 vite.config.ts 가 버전 · 파일 목록을 채워 dist/sw.js 로 만든다) */
-const VERSION = '1.0.0-073c7ec9c8';
+const VERSION = '1.0.0-b762d803e3';
 const CACHE = `quarantine-${VERSION}`;
 const PRECACHE = [
   "./",
@@ -19,6 +19,7 @@ const PRECACHE = [
   "./assets/brick_4_nor-B3EgD_Mt.jpg",
   "./assets/brick_4_rough-CliSc612.jpg",
   "./assets/brute-WoYdVWlk.glb",
+  "./assets/cap_old-rCff_fpp.glb",
   "./assets/concrete_pavement_diff-B9XRlDZR.jpg",
   "./assets/concrete_pavement_nor-BmHtV6IU.jpg",
   "./assets/explosion-3jZl6TBB.mp3",
@@ -46,8 +47,8 @@ const PRECACHE = [
   "./assets/hero-anims-hf-PIAyi4co.glb",
   "./assets/hero-hf-DmjkSI8L.glb",
   "./assets/hurt-BlkzTIB3.mp3",
-  "./assets/index-BpShvdLD.js",
   "./assets/index-CwyFZmRu.css",
+  "./assets/index-LuEWcZk-.js",
   "./assets/level_up-BV1D77Ur.mp3",
   "./assets/melee_hit-CqxHQPcM.mp3",
   "./assets/men-DmBWcH7h.glb",
@@ -61,9 +62,13 @@ const PRECACHE = [
   "./assets/plague-BPj9haE6.glb",
   "./assets/player-anims-Cmu30bmc.glb",
   "./assets/polyart-zombies-DZJQr1in.glb",
+  "./assets/prop_ambulance-B8v9-PmY.glb",
+  "./assets/prop_car-BWvYByB7.glb",
+  "./assets/prop_container-BpMznOZB.glb",
   "./assets/prop_dumpster-p9fmHEdb.glb",
   "./assets/prop_generator-CxtArDBP.glb",
   "./assets/prop_gurney-DEel4fMM.glb",
+  "./assets/prop_lamp-DUFlyUvH.glb",
   "./assets/reaper-By56W35r.glb",
   "./assets/reload-BzpHV0PM.mp3",
   "./assets/ricochet-BqkNUH3h.mp3",
@@ -94,8 +99,8 @@ const PRECACHE = [
   "./assets/vest_police-C0I0cPQO.glb",
   "./assets/vest_qrf-D0ey2ls0.glb",
   "./assets/weapon_switch-BZzIAbyI.mp3",
-  "./assets/web-BGMfCVCz.js",
-  "./assets/web-CXiSp7GF.js",
+  "./assets/web-BanfYAF9.js",
+  "./assets/web-DmeLteXE.js",
   "./assets/zombie-DuwIH2DJ.glb",
   "./icons/apple-touch-icon.png",
   "./icons/icon-192.png",
