@@ -4,6 +4,7 @@ import { GameCamera } from '../camera/GameCamera';
 import { DamageableRegistry } from '../combat/Damageable';
 import { AttackSpec, CombatSystem } from '../combat/CombatSystem';
 import { Effects } from '../effects/Effects';
+import { BlobShadows } from '../effects/BlobShadows';
 import { Player } from '../player/Player';
 import { PlayerController } from '../player/PlayerController';
 import { PlayerModel } from '../player/PlayerModel';
@@ -139,6 +140,8 @@ export class Game {
   }
   readonly zombies: ZombieManager;
   readonly zombieRenderer: ZombieRenderer;
+  /** 발밑 접지 그림자 (실시간 그림자가 꺼진 휴대폰 화질에서도 땅에 붙어 보이게) */
+  readonly blobs: BlobShadows;
   /** 좀비 3D 모델 (불러오기 전 · 실패 시에는 기존 절차적 모델) */
   readonly zombieModels: ZombieModels;
   /** 스피터 독성 투사체 */
@@ -304,6 +307,7 @@ export class Game {
 
     this.zombies = new ZombieManager(this.world.collision, this.registry, this.player);
     this.zombieRenderer = new ZombieRenderer(this.scene, ZOMBIE_TYPES.walker.appearance);
+    this.blobs = new BlobShadows(this.scene);
     this.zombieModels = new ZombieModels(this.scene);
     // 주소 뒤 ?models=off 또는 설정에서 끄면 이전 모델로
     this.zombieModels.enabled = this.settings.models3d && !/[?&]models=off\b/.test(location.search);
@@ -546,6 +550,7 @@ export class Game {
     this.damageNumbers.limit = q.damageNumbers;
     document.getElementById('app')?.classList.toggle('post', q.post);
     this.renderer.shadowMap.enabled = q.shadowMapSize > 0;
+    this.blobs?.setRealShadows(q.shadowMapSize > 0);
     if (shadowsBefore !== this.renderer.shadowMap.enabled) {
       // 그림자 켜기/끄기는 셰이더가 바뀌므로 재질을 다시 컴파일
       this.scene.traverse((o) => {
@@ -610,6 +615,22 @@ export class Game {
     }
     const animate = this.state === 'playing' || this.state === 'gameover';
     this.renderFrame(animate ? dt : 0, alpha, draw);
+  }
+
+  /** 발밑 그림자: 주인공(살아 있을 때) · 살아 있는 좀비 · 보스. 화면 밖은 건너뜀 */
+  private updateBlobs(alpha: number): void {
+    const B = this.blobs;
+    B.begin();
+    const f = this.gameCamera.focus;
+    if (!this.player.dead) B.add(this.player.position.x, this.player.position.z, 0.34, 1);
+    for (const z of this.zombies.zombies) {
+      if (!z.alive) continue;
+      const x = z.prevPosition.x + (z.position.x - z.prevPosition.x) * alpha;
+      const zz = z.prevPosition.z + (z.position.z - z.prevPosition.z) * alpha;
+      if (Math.abs(x - f.x) > 32 || Math.abs(zz - f.z) > 32) continue;
+      B.add(x, zz, Math.max(0.3, z.radius * 0.95), 0.9);
+    }
+    B.end();
   }
 
   beginPlay(): void {
@@ -2215,6 +2236,7 @@ export class Game {
     // 모델이 먼저 (피격 반동 값을 ZombieRenderer 가 읽은 뒤 지운다)
     this.zombieModels.update(dt, this.zombies.zombies, alpha, this.gameCamera.camera);
     this.zombieRenderer.update(dt, this.zombies.zombies, alpha, this.gameCamera.camera);
+    this.updateBlobs(alpha);
     this.enemyShots.render(alpha);
     this.envZones.length = 0;
     this.env.activeZone(this.envZones);
