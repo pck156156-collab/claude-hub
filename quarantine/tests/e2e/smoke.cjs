@@ -1237,14 +1237,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       };
       const r = { minH: await p.evaluate(() => Math.min(...[...document.querySelectorAll('.nav-item')].map((e) => e.getBoundingClientRect().height))) };
       // 탭이 많으면(4차: 10개) 손가락으로 여러 번 밀어 맨 아래까지 (더 이상 안 내려갈 때까지, 최대 4번)
-      if (n[0] === 'L') { let last = -1; for (let k = 0; k < 4; k++) { r.navScroll = await swipe('.menu-nav'); if (r.navScroll === last) break; last = r.navScroll; } }
+      // UI 개편(아래 아이콘 독): 탭이 모두 한 화면에 들어오면 밀 필요가 없음 (navFits). 이전 구조(?ui=old)는 세로 목록을 밀어 내림
+      r.navFits = await p.evaluate(() => { const l = document.querySelector('.nav-list'); return [...document.querySelectorAll('.nav-item')].every((e) => { const b = e.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth + 0.5 && b.top >= 0 && b.bottom <= innerHeight + 0.5; }) && l.scrollWidth <= l.clientWidth + 1; });
+      if (n[0] === 'L' && !r.navFits) { let last = -1; for (let k = 0; k < 4; k++) { r.navScroll = await swipe('.menu-nav'); if (r.navScroll === last) break; last = r.navScroll; } }
       const c = await p.evaluate(() => { const e = document.querySelector('.nav-item[data-tab=credits]').getBoundingClientRect(); return [e.x + e.width / 2, e.y + e.height / 2, e.top >= 0 && e.bottom <= innerHeight && e.right <= innerWidth]; });
       r.creditsVisible = c[2]; await p.touchscreen.tap(c[0], c[1]); await wait(300); r.tab = await p.evaluate(() => window.__game.ui.currentTab);
       await p.evaluate(() => window.__game.ui.showTab('settings')); await wait(400);
       r.settingsScroll = await swipe('.menu-content');
       out[n] = r; allErrors.push(...errs); await ctx.close();
     }
-    const ok = Object.entries(out).every(([n, r]) => r.minH >= 44 && r.creditsVisible && r.tab === 'credits' && r.settingsScroll > 30 && (n[0] !== 'L' || r.navScroll > 30));
+    const ok = Object.entries(out).every(([n, r]) => r.minH >= 44 && r.creditsVisible && r.tab === 'credits' && r.settingsScroll > 30 && (n[0] !== 'L' || r.navFits || r.navScroll > 30));
     rec('S27', "휴대폰 메뉴 터치: 가로(낮은 화면)에서도 탭 목록 · 탭 내용이 손가락으로 스크롤되고 맨 아래 '크레딧' 탭까지 눌러 열림 · 세로는 아래쪽 탭이 모두 보임 · 탭 높이 44px 이상", ok, JSON.stringify(out));
   }
 

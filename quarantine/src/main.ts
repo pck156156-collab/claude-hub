@@ -1,4 +1,5 @@
 import './style.css';
+import './ui-game.css';
 import './ui/i18n-en';
 import { applyStatic, L } from './ui/i18n';
 import WebGL from 'three/examples/jsm/capabilities/WebGL.js';
@@ -14,6 +15,9 @@ function showFatal(text: string): void {
     screen.hidden = false;
   }
 }
+
+// ?ui=old : UI 개선 전 모습 (아이콘 · 탄약 강조 · 조이스틱 눈금 없음)
+if (/[?&]ui=old\b/.test(location.search)) document.body.classList.add('ui-old');
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 

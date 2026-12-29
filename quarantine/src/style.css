@@ -1287,3 +1287,60 @@ body:has(#screen-pause:not([hidden])) :is(#alert-banner, #wave-banner, #boss-hud
 body:has(#screen-levelup:not([hidden])) :is(#alert-banner, #wave-banner, #boss-hud, #toast),
 body:has(#screen-extract:not([hidden])) :is(#alert-banner, #wave-banner, #boss-hud, #toast),
 body:has(#screen-gameover:not([hidden])) :is(#alert-banner, #wave-banner, #boss-hud, #toast) { visibility: hidden !important; }
+
+/* ══ UI 개선 (?ui=old 로 이전 모습) ══ */
+/* 터치 버튼: 글자만 있던 재장전 · 근접에 아이콘 */
+body:not(.ui-old) .tc-btn svg.ic { position: static; inset: auto; width: 22px; height: 22px; transform: none; fill: currentColor; stroke: none; }
+body:not(.ui-old) .tc-reload { width: 60px; height: 60px; gap: 1px; color: #cfeaff; }
+body:not(.ui-old) .tc-reload .l { font-size: 9px; letter-spacing: 0.04em; opacity: 0.85; }
+body:not(.ui-old) .tc-melee { gap: 1px; color: var(--melee); background: radial-gradient(circle at 50% 35%, rgba(90, 56, 14, 0.75), rgba(20, 14, 6, 0.7)); }
+body:not(.ui-old) .tc-melee svg.ic { width: 26px; height: 26px; }
+body:not(.ui-old) .tc-melee .n { color: var(--ink); max-width: 60px; font-size: 9px; -webkit-line-clamp: 1; white-space: nowrap; text-overflow: ellipsis; display: block; }
+body:not(.ui-old) .tc-melee:not(.ready) svg.ic { opacity: 0.45; }
+body:not(.ui-old) .tc-btn { backdrop-filter: blur(3px); }
+/* 총기 칸: 선택 중인 총의 탄약을 크게, 적으면 주황 · 비면 빨강 */
+body:not(.ui-old) .tc-slot { background: linear-gradient(90deg, rgba(16, 17, 18, 0.78), rgba(16, 17, 18, 0.5)); }
+body:not(.ui-old) .tc-slot.active .a { font-size: 16px; letter-spacing: 0.02em; }
+body:not(.ui-old) .tc-slot.low .a { color: #ffad4a; }
+body:not(.ui-old) .tc-slot.empty .a { color: #ff5a40; animation: tcneed 0.9s ease-in-out infinite; }
+/* 조이스틱: 방향 눈금 · 링 */
+body:not(.ui-old) .tc-base {
+  background:
+    radial-gradient(circle, transparent 58%, rgba(255, 255, 255, 0.06) 59%, rgba(255, 255, 255, 0.06) 62%, transparent 63%),
+    conic-gradient(from -4deg, rgba(255, 255, 255, 0.35) 0 8deg, transparent 8deg 90deg, rgba(255, 255, 255, 0.35) 90deg 98deg, transparent 98deg 180deg, rgba(255, 255, 255, 0.35) 180deg 188deg, transparent 188deg 270deg, rgba(255, 255, 255, 0.35) 270deg 278deg, transparent 278deg) ,
+    radial-gradient(circle, rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.34));
+  -webkit-mask: radial-gradient(circle, #000 0 100%); box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.35);
+}
+body:not(.ui-old) .tc-knob { background: radial-gradient(circle at 40% 35%, rgba(255, 255, 255, 0.85), rgba(200, 196, 188, 0.55)); border: 2px solid rgba(255, 255, 255, 0.5); }
+body:not(.ui-old) .tc-stick.right .tc-knob { background: radial-gradient(circle at 40% 35%, rgba(255, 170, 150, 0.85), rgba(224, 69, 47, 0.55)); border-color: rgba(255, 140, 110, 0.7); }
+body:not(.ui-old) .tc-pause { background: rgba(16, 17, 18, 0.7); }
+/* 체력 · 경험치: 숫자 크게, 체력 막대에 칸 눈금 · 빛 */
+body:not(.ui-old) .health-label b { font-size: 16px; }
+body:not(.ui-old) .health .bar { height: 10px; position: relative; }
+body:not(.ui-old) .health .bar::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), rgba(0, 0, 0, 0.45) calc(10% - 1px) 10%); }
+body:not(.ui-old) .health .bar-fill { box-shadow: 0 0 8px rgba(120, 220, 110, 0.45); }
+body:not(.ui-old) .health.low .bar-fill { box-shadow: 0 0 10px rgba(255, 60, 40, 0.7); animation: hplow 0.8s ease-in-out infinite alternate; }
+@keyframes hplow { to { filter: brightness(1.45); } }
+body.touch:not(.ui-old) .xp-text { font-size: 11px; color: #bfefff; }
+body.touch:not(.ui-old) .xp-level b { font-size: 17px; }
+body:not(.ui-old) .xp-bar { height: 9px; }
+/* 메뉴 탭: 아이콘 */
+body:not(.ui-old) .nav-item b::before {
+  content: ''; display: inline-block; width: 0.95em; height: 0.95em; margin-right: 0.5em; vertical-align: -0.1em;
+  background: currentColor; -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; opacity: 0.85;
+}
+body:not(.ui-old) .nav-item[aria-pressed='true'] b::before { background: var(--accent); opacity: 1; }
+.nav-item[data-tab='play'] { --ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M6 3l15 9-15 9z'/></svg>"); }
+.nav-item[data-tab='armory'] { --ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M1 8h15l2-2h5v5h-4l-1.5 2H15l-1.3 6H8.5l1.3-6H1z'/></svg>"); }
+.nav-item[data-tab='contracts'] { --ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill-rule='evenodd' d='M5 3h4a3 3 0 0 1 6 0h4v20H5zM8 10h8v2H8zm0 4h8v2H8zm0 4h5v2H8z'/></svg>"); }
+.nav-item[data-tab='shop'] { --ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M4 8h16l-1.2 14H5.2zM8 8V6a4 4 0 0 1 8 0v2h-2V6a2 2 0 0 0-4 0v2z'/></svg>"); }
+.nav-item[data-tab='gear'] { --ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 1l9 3.5V11c0 5.6-3.8 10.3-9 12-5.2-1.7-9-6.4-9-12V4.5z'/></svg>"); }
+.nav-item[data-tab='crate'] { --ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 2l10 4.5-10 4.5L2 6.5zM2 8.5l9 4V22l-9-4.2zm20 0V17.8L13 22v-9.5z'/></svg>"); }
+.nav-item[data-tab='codex'] { --ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M2 4c3.5-1 6.5-.6 9 1.2V21c-2.5-1.8-5.5-2.2-9-1.2zm20 0v15.8c-3.5-1-6.5-.6-9 1.2V5.2C15.5 3.4 18.5 3 22 4z'/></svg>"); }
+.nav-item[data-tab='achievements'] { --ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M6 2h12v3h4v3a5 5 0 0 1-5 5h-.4A5 5 0 0 1 13 15.9V19h4v3H7v-3h4v-3.1A5 5 0 0 1 7.4 13H7a5 5 0 0 1-5-5V5h4zm0 5H4v1a3 3 0 0 0 2 2.8zm12 0v3.8A3 3 0 0 0 20 8V7z'/></svg>"); }
+.nav-item[data-tab='settings'] { --ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill-rule='evenodd' d='M10 1h4l.7 3.2 2.3 1.3 3.1-1 2 3.5-2.4 2.2v2.6l2.4 2.2-2 3.5-3.1-1-2.3 1.3L14 23h-4l-.7-3.2L7 18.5l-3.1 1-2-3.5 2.4-2.2v-2.6L1.9 7l2-3.5 3.1 1 2.3-1.3zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z'/></svg>"); }
+.nav-item[data-tab='howto'] { --ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill-rule='evenodd' d='M12 1a11 11 0 1 1 0 22 11 11 0 0 1 0-22zm-1.3 9h2.6v8h-2.6zm0-4h2.6v2.6h-2.6z'/></svg>"); }
+.nav-item[data-tab='credits'] { --ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 1.5l3.2 7 7.6.8-5.7 5.1 1.6 7.5L12 18l-6.7 3.9 1.6-7.5L1.2 9.3l7.6-.8z'/></svg>"); }
+/* 일시정지 · 레벨업 · 결과 패널: 위쪽 강조선 · 그림자 */
+body:not(.ui-old) .screen .panel { box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+body.ui-old .tc-btn svg.ic { display: none; }

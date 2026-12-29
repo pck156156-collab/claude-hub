@@ -124,8 +124,8 @@ export class TouchInput {
       <div class="tc-hint right" data-en="Aim · Fire">조준 · 사격</div>
       <button type="button" class="tc-btn tc-slot" data-slot="0" aria-label="총기 1" data-en-aria="Gun 1"><kbd>1</kbd><span class="n"></span><span class="a"></span><i class="bar"></i></button>
       <button type="button" class="tc-btn tc-slot" data-slot="1" aria-label="총기 2" data-en-aria="Gun 2"><kbd>2</kbd><span class="n"></span><span class="a"></span><i class="bar"></i></button>
-      <button type="button" class="tc-btn tc-reload" aria-label="재장전" data-en-aria="Reload"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18"/></svg><span data-en="Reload">재장전</span></button>
-      <button type="button" class="tc-btn tc-melee" aria-label="근접 공격" data-en-aria="Melee"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18"/></svg><span class="n">근접</span><span class="a"></span></button>
+      <button type="button" class="tc-btn tc-reload" aria-label="재장전" data-en-aria="Reload"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18"/></svg><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg><span class="l" data-en="Reload">재장전</span></button>
+      <button type="button" class="tc-btn tc-melee" aria-label="근접 공격" data-en-aria="Melee"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18"/></svg><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14.2 20.6 2.4c1.6 3.4.4 7.6-3 10.4L11 17.2z"/><path d="M7.3 13.4l4.5 4.5-1.3 1.3-1.2-1.2-4.2 4.3-2.2-2.2 4.3-4.2-1.2-1.2z"/></svg><span class="n">근접</span><span class="a"></span></button>
       <button type="button" class="tc-btn tc-pause" aria-label="일시정지" data-en-aria="Pause"><i></i><i></i></button>`;
     parent.appendChild(this.root);
     applyStatic(this.root);
@@ -200,6 +200,9 @@ export class TouchInput {
         (b.querySelector('.a') as HTMLElement).textContent = s.ammo;
         b.classList.toggle('active', s.active);
         b.classList.toggle('reloading', s.state === 'reloading');
+        const m = /^(\d+)\/(\d+)$/.exec(s.ammo);
+        b.classList.toggle('low', !!m && +m[1] > 0 && +m[1] <= Math.max(1, +m[2] * 0.25));
+        b.classList.toggle('empty', !!m && +m[1] === 0);
         b.setAttribute('aria-pressed', String(s.active));
       });
       this.set(`sb${i}`, String(Math.round((s.state === 'reloading' ? s.bar : 0) * 100)), (v) => (b.querySelector('.bar') as HTMLElement).style.width = `${v}%`);

@@ -60,6 +60,17 @@ export interface AnimInput {
  */
 /** 동작 섞기 스프링 고유 진동수 (1/s): 50% 약 0.08초 · 90% 약 0.19초 */
 const BLEND_W = 20;
+/**
+ * 보폭 보정 (발 미끄러짐): 게임 이동 속도(6.2m/s)에 비해 동작의 보폭이 짧아 디딘 발이 앞으로 끌렸다
+ * (측정: 디딘 발이 몸 속도의 50~80% 만큼만 뒤로 감). 재생만 빠르게 하면 초당 7걸음이 되어 허둥대므로
+ * 허벅지 · 무릎 흔들림을 [gain] 배로 넓히고, 재생은 [rate] 배만 빠르게. ?stride=old 로 이전
+ */
+const STRIDE_OFF = typeof location !== 'undefined' && /[?&]stride=old\b/.test(location.search);
+const STRIDE: Record<string, [gain: number, rate: number]> = STRIDE_OFF ? {} : {
+  run2: [1.35, 1.25], runFire: [1.35, 1.3], fl: [1.35, 1.3], fr: [1.35, 1.25], l: [1.3, 1.25], r: [1.3, 1.25],
+  b: [1.3, 0.95], bRun: [1.3, 0.95], bl: [1.3, 0.95], br: [1.3, 0.95],
+};
+const STRIDE_BONES = /UpLeg$|^UpperLeg|(Left|Right)Leg$|^LowerLeg/;
 export const PLANT = { stepAt: (55 * Math.PI) / 180, maxTwist: (100 * Math.PI) / 180, settleAt: (22 * Math.PI) / 180, settleDelay: 0.45, stepScale: 1.7, release: 14 };
 
 /** 손 하나의 뼈: 쇄골 · 손가락(손가락마다 뿌리 → 끝 마디) · 엄지 마디 · 손끝 방향 기준 뼈(가운데 손가락 뿌리) */
@@ -312,6 +323,7 @@ const _g1 = new THREE.Vector3();
 const _g2 = new THREE.Vector3();
 const _g3 = new THREE.Vector3();
 const _q2 = new THREE.Quaternion();
+const _q3 = new THREE.Quaternion();
 const _yawQ = new THREE.Quaternion();
 const DEG = Math.PI / 180;
 const _m2 = new THREE.Matrix4();
@@ -358,6 +370,7 @@ export class PlayerSkin {
   /** 동작 가중치 변화 속도 (임계 감쇠 스프링) */
   private readonly weightV = new Map<string, number>();
   private moveFlat = 0;
+  private strideGain = 1;
   private tracked: { bone: THREE.Object3D; leg: boolean; restQ: THREE.Quaternion; procQ: THREE.Quaternion }[] = [];
   private readonly restBodyP = new THREE.Vector3();
   private readonly procBodyP = new THREE.Vector3();
@@ -743,7 +756,7 @@ export class PlayerSkin {
       legT.set(dirs[i], (legT.get(dirs[i]) ?? 0) + 1 - t);
       legT.set(dirs[i + 1], (legT.get(dirs[i + 1]) ?? 0) + t);
       let stride = 0;
-      for (const [n, w] of legT) { const c = this.acts.get(`${n}:L`)?.getClip(); stride += w * ((c as (THREE.AnimationClip & { speed?: number }) | undefined)?.speed ?? CLIP_SPEED[n] ?? 4) * (c?.duration ?? 0.5); }
+      for (const [n, w] of legT) { const c = this.acts.get(`${n}:L`)?.getClip(); stride += w * ((c as (THREE.AnimationClip & { speed?: number }) | undefined)?.speed ?? CLIP_SPEED[n] ?? 4) * (c?.duration ?? 0.5) / (STRIDE[n]?.[1] ?? 1); }
       this.phase = (this.phase + (a.dt * a.speed) / Math.max(0.3, stride)) % 1;
       this.lastMove.set(a.forward / a.speed, Math.max(a.speed, this.lastMove.y - a.dt * 8));
       this.movedT = 0.35;
@@ -804,8 +817,10 @@ export class PlayerSkin {
     else if (firing) upper = !moving ? 'fire' : a.speed < 3 ? 'walkFire2' : 'runFire';
     else if (moving) upper = back ? (a.speed < 2.6 ? 'bWalk' : 'bRun') : 'run';
     else if (this.stopT > 0 && this.acts.has(`${this.stopName}:U`)) upper = this.stopName;
-    let main = '', mw = 0;
-    for (const [n, w] of legT) if (w > mw) { mw = w; main = n; }
+    let main = '', mw = 0, gain = 0, gw = 0;
+    for (const [n, w] of legT) { if (w > mw) { mw = w; main = n; } gain += w * (STRIDE[n]?.[0] ?? 1); gw += w; }
+    // 보폭 넓히기 가중치: 스프링으로 부드럽게 (멈추거나 방향을 바꿀 때 다리가 툭 바뀌지 않게)
+    this.strideGain += ((gw > 0 ? gain / gw : 1) - this.strideGain) * (1 - Math.exp(-8 * a.dt));
     this.playing.legs = main; this.playing.upper = upper;
     for (const [name, act] of this.acts) {
       const [base, grp] = name.split(':');
@@ -833,6 +848,7 @@ export class PlayerSkin {
     this.mixer!.update(a.dt);
     for (const t of this.tracked) {
       _q.copy(t.bone.quaternion);
+      if (t.leg && this.strideGain > 1.001 && STRIDE_BONES.test(t.bone.name)) { _q3.copy(_q); _q.copy(t.restQ).slerp(_q3, this.strideGain); }
       t.bone.quaternion.copy(t.procQ).slerp(_q, t.leg ? this.legW : this.upW);
     }
     _a.copy(this.root.position);
