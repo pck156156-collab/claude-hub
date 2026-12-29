@@ -82,6 +82,12 @@ const GUN_TIP_Z = 0.72;
  * 총알 시작점도 같이 옮겨 총구에서 나가게 한다 (muzzleAdjust)
  */
 const PISTOL_AIM = new THREE.Vector3(0.1, 0.09, 0.18);
+/**
+ * 권총 대기(쏘지 않을 때 · 달릴 때): 예전엔 두 손을 배 앞 몸에 붙여 쥐어 팔꿈치가 양옆으로 크게 벌어졌다.
+ * 명치 높이로 올리고 몸에서 앞으로 띄워 팔꿈치가 아래로 떨어지는 준비 자세 (총구는 앞 아래 45도쯤). ?pis=old 로 예전
+ */
+const PIS_OLD = typeof location !== 'undefined' && /[?&]pis=old\b/.test(location.search);
+const PISTOL_REST = PIS_OLD ? { x: 0.05, y: 0.06, z: 0, rx: 0, down: 0, out: 0 } : { x: 0, y: 0.2, z: 0.12, rx: 0.1, down: 0.22, out: 0.02 };
 /** 근접 공격 중 소총 위치 이동 (상체 좌표): 왼손에 든 채 왼쪽 허리 옆, 총구는 앞 아래로 */
 const MELEE_GUN = new THREE.Vector3(0.36, -0.42, 0.08);
 const GUN_POS = new THREE.Vector3(MUZ.x, MUZ.y - HIP_H, MUZ.z - GUN_TIP_Z);
@@ -798,12 +804,12 @@ export class PlayerModel {
     // 권총 대기: 두 손으로 쥔 채 배 앞 가운데, 총구는 앞 아래로 (허벅지 앞까지 내리지 않음)
     const pl = GUNS[this.shownGun].pistol ? low : 0;
     this.gun.position.set(
-      GUN_POS.x + low * 0.04 + pl * 0.05 + rw * 0.07 + mb * MELEE_GUN.x + pa * PISTOL_AIM.x,
-      GUN_POS.y - low * 0.1 + pl * 0.06 + rw * 0.06 + seat * 0.025 - dip * 0.14 + mb * MELEE_GUN.y + pa * PISTOL_AIM.y,
-      GUN_POS.z + GUNS[this.shownGun].holdZ + this.gunModels[this.shownGun].shift - this.recoil - low * 0.05 - rw * 0.12 - dip * 0.06 + mb * MELEE_GUN.z + pa * PISTOL_AIM.z,
+      GUN_POS.x + low * 0.04 + pl * PISTOL_REST.x + rw * 0.07 + mb * MELEE_GUN.x + pa * PISTOL_AIM.x,
+      GUN_POS.y - low * 0.1 + pl * PISTOL_REST.y + rw * 0.06 + seat * 0.025 - dip * 0.14 + mb * MELEE_GUN.y + pa * PISTOL_AIM.y,
+      GUN_POS.z + GUNS[this.shownGun].holdZ + this.gunModels[this.shownGun].shift - this.recoil - low * 0.05 + pl * PISTOL_REST.z - rw * 0.12 - dip * 0.06 + mb * MELEE_GUN.z + pa * PISTOL_AIM.z,
     );
     // 재장전: 총구를 조금 내리고 몸 가운데로 돌리며, 탄창 구멍이 왼손 쪽을 보게 눕힘
-    this.gun.rotation.set(low * 0.55 - this.recoil * 1.1 + rw * 0.28 - seat * 0.08 + dip * 0.6 + mb * 1.15, low * 0.25 + rw * 0.32 - mb * 0.15, rw * 0.6 + dip * 0.4 - mb * 0.25);
+    this.gun.rotation.set(low * 0.55 + pl * PISTOL_REST.rx - this.recoil * 1.1 + rw * 0.28 - seat * 0.08 + dip * 0.6 + mb * 1.15, (low - (PIS_OLD ? 0 : pl)) * 0.25 + rw * 0.32 - mb * 0.15, rw * 0.6 + dip * 0.4 - mb * 0.25);
     let chestYaw = CHEST_TWIST * (0.55 + 0.45 * this.aimBlend);
     // 피격 시 상체가 뒤로 움찔 (조준 방향 유지)
     // 재장전 중에는 총을 내려다보듯 상체를 살짝 숙임
@@ -934,6 +940,18 @@ export class PlayerModel {
     P.meleeW = this.holstered ? 0 : this.meleeBlend;
     if (P.meleeW > 0) P.meleeDir.copy(this.kMeleeDir).applyQuaternion(this.upper.getWorldQuaternion(this.gq2)).normalize();
     const skin = this.skin!;
+    // 권총 대기: 팔꿈치를 옆구리 쪽 아래로 (어깨 → 손 가운데에서 아래 · 살짝 바깥)
+    const pe = P.pistol && !PIS_OLD ? (1 - this.aimBlend) * (1 - this.reloadBlend) * (1 - P.meleeW) : 0;
+    if (pe > 0.01 && PISTOL_REST.down > 0) {
+      const fwd = this.v1.set(0, 0, 1).applyQuaternion(this.root.getWorldQuaternion(this.gq2)).setY(0).normalize();
+      const left = this.v2.crossVectors(this.up, fwd);
+      for (let i = 0; i < 2; i++) {
+        const S = skin.shoulderPos(i as 0 | 1, this.v3);
+        const pole = this.v4.addVectors(S, P.hand[i]).multiplyScalar(0.5)
+          .addScaledVector(this.up, -PISTOL_REST.down).addScaledVector(left, (i === 0 ? 1 : -1) * PISTOL_REST.out);
+        P.elbow[i].lerp(pole, pe);
+      }
+    }
     skin.apply(P, this.anim);
     // 근접 공격 중에는 오른손이 무기를 쥐고 총은 왼손에 있으므로 동작 속 총 · 손 위치를 쓰지 않음
     const w = P.meleeW > 0.999 ? 0 : skin.clipW * (1 - P.meleeW);
