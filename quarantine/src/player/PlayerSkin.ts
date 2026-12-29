@@ -70,6 +70,8 @@ const STRIDE_OFF = typeof location !== 'undefined' && /[?&]stride=old\b/.test(lo
 /** 앞 · 대각 · 옆 달리기 보폭: 재생을 1.05배로 낮추고(초당 약 3걸음) 다리 흔들림을 1.25배로 키워 큰 걸음. 예전 1 · 1.28(초당 3.6걸음)은 종종거림. ?gait=old 로 예전 */
 const GAIT_OLD = typeof location !== 'undefined' && /[?&]gait=old\b/.test(location.search);
 const _SG = GAIT_OLD ? 1 : 1.25, _SR = GAIT_OLD ? 1.28 : 1.05;
+/** 달릴 때 몸 위아래 출렁임 배율 (1 = 낮은 발을 늘 땅에 붙임: 머리 29cm 오르내림 → 0.25: 약 10cm, 디딘 발이 땅 아래로 가면 무릎을 굽힘). ?bob=old 로 1 */
+const BOB = typeof location !== 'undefined' && /[?&]bob=old\b/.test(location.search) ? 1 : 0.25;
 const RUN_OLD = typeof location !== 'undefined' && /[?&]run=old\b/.test(location.search);
 const STRIDE: Record<string, [gain: number, rate: number]> = STRIDE_OFF ? {} : RUN_OLD ? {
   run2: [1.35, 1.25], runFire: [1.35, 1.3], fl: [1.35, 1.3], fr: [1.35, 1.25], l: [1.3, 1.25], r: [1.3, 1.25],
@@ -336,6 +338,7 @@ const _q2 = new THREE.Quaternion();
 const _q3 = new THREE.Quaternion();
 const _yawQ = new THREE.Quaternion();
 const _leanQ = new THREE.Quaternion();
+const _q4 = new THREE.Quaternion();
 const _lv = new THREE.Vector3();
 const _la = new THREE.Vector3();
 /**
@@ -399,6 +402,7 @@ export class PlayerSkin {
   private readonly restBodyP = new THREE.Vector3();
   private readonly procBodyP = new THREE.Vector3();
   private restFootY = 0;
+  private liftAvg = 0; private liftInit = false;
   private legW = 0;
   /** 메뉴 서 있는 자세 다듬기 정도 (0~1) */
   private stance = 0;
@@ -892,11 +896,30 @@ export class PlayerSkin {
       const hy = this.holder.matrixWorld.elements[13];
       const lowY = Math.min(this.tipPos(this.legs[0], _g1).y, this.tipPos(this.legs[1], _g2).y) - hy;
       this.root.getWorldPosition(_e);
-      _e.y += (this.restFootY - lowY) * this.legW;
+      // 몸 높이 보정값(낮은 발을 땅에 붙이는 양)이 걸음마다 크게 출렁여 머리가 20~29cm 오르내렸다 (실제 달리기 6~8cm).
+      // 달릴 때는 늦게 따라오는 평균 높이 둘레로 출렁임을 BOB 배로 줄인다. 서 있거나 걸을 때는 그대로
+      const lift = this.restFootY - lowY;
+      const rk = 1 - Math.exp(-a.dt / 0.35);
+      this.liftAvg += (lift - this.liftAvg) * (this.liftInit ? rk : 1);
+      this.liftInit = true;
+      const run = Math.min(1, Math.max(0, (a.speed - 2.5) / 2));
+      const k = 1 - (1 - BOB) * run;
+      _e.y += (this.liftAvg + (lift - this.liftAvg) * k) * this.legW;
       this.root.getWorldQuaternion(_q2);
       setWorld(this.root, _q2, _e);
+      // 몸을 낮춰 디딘 발이 땅 아래로 내려가면 그 다리 무릎을 굽혀 발을 땅 높이에 둔다 (발 각도는 그대로)
+      const floor = hy + this.restFootY;
       for (const L of this.legs) {
         this.tipPos(L, _f);
+        if (k < 1 && _f.y < floor - 1e-3) {
+          L.c.getWorldQuaternion(_q4);
+          _f.y = floor;
+          L.b.getWorldPosition(_g3);
+          this.solve(L, _f, _g3);
+          this.tipPos(L, _f);
+          setWorld(L.c, _q4, _f);
+          continue;
+        }
         L.c.getWorldQuaternion(_q2);
         setWorld(L.c, _q2, _f);
       }
