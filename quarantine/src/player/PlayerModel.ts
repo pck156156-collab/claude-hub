@@ -118,8 +118,9 @@ const SHOULDER_POCKET = SHOULDER_OLD ? { fwd: 0.07, in: 0.05, down: 0.04 } : { f
 const SQUARE = SHOULDER_OLD ? 0 : 0.55;
 /** 준비 자세(로우 레디): 총구 내림 각도(rad) · 개머리판 자리(어깨 기준 앞 · 안쪽 · 아래 m) */
 const READY_OLD = typeof location !== 'undefined' && /[?&]ready=old\b/.test(location.search);
-const ELBOW_READY = { down: [0.3, 0.32] as const, out: [0.02, 0.04] as const };
-const READY = { down: 0.6, yaw: 0.15, fwd: 0.06, in: 0.05, dn: 0.06 };
+const ELBOW_READY = { down: [0.3, 0.22] as const, out: [0.04, 0.12] as const };
+const READY_LOW: Record<string, number> = { bulldog: 0.12, havoc: 0.12, hawk: 0.1 };
+const READY = { down: 0.5, yaw: 0.05, fwd: 0.05, in: 0.0, dn: 0.02 };
 /** 뺨 대기: 고개 숙임 · 개머리판 쪽 기울임 (rad) */
 const CHEEK = SHOULDER_OLD ? { pitch: 0, roll: 0 } : { pitch: 0.12, roll: -0.07 };
 /**
@@ -1036,11 +1037,14 @@ export class PlayerModel {
         : (1 - Math.min(1, this.aimBlend)) * (1 - this.reloadBlend) * (1 - P.meleeW) * w * this.readyRun;
       if (lr > 0.01) {
         const fwd = this.v1.set(Math.sin(this.lastYaw), 0, Math.cos(this.lastYaw));
+        // 몸을 총 뒤로 돌려 세움 (어깨선을 정면으로): 비틀린 채면 오른팔이 몸 뒤로 숨어 손이 안 보였음
+        if (this.shownGun !== 'viper') skin.squareTorso(SQUARE * lr, fwd);
         // 총구는 앞 아래 + 몸 가운데 쪽으로 조금 (받침 손이 총열 덮개에 닿게)
         const inw = this.v3.crossVectors(this.up, fwd);
-        const yaw = READY.yaw;
+        const vp = this.shownGun === 'viper';
+        const yaw = vp ? 0 : READY.yaw;
         const hz = this.v2.copy(fwd).multiplyScalar(Math.cos(yaw)).addScaledVector(inw, Math.sin(yaw));
-        const dn = this.shownGun === 'viper' ? READY.down * 0.7 : READY.down;
+        const dn = vp ? 0.45 : READY.down;
         const dir = hz.multiplyScalar(Math.cos(dn)).addScaledVector(this.up, -Math.sin(dn));
         const xa = this.v3.crossVectors(this.up, dir).normalize();
         const ya = this.v4.crossVectors(dir, xa);
@@ -1050,10 +1054,21 @@ export class PlayerModel {
         this.upper.getWorldQuaternion(this.gq);
         this.gun.quaternion.copy(this.gq.invert().multiply(this.gq2));
         this.gun.updateMatrix(); this.gun.updateMatrixWorld(true);
-        if (this.shownGun !== 'viper') {
+        if (vp) {
+          // SMG(개머리판 없음): 권총 압축 준비 자세처럼 두 손으로 명치 앞, 총구는 앞 아래 (몸을 가로질러 들던 것 대신)
+          const grip = this.gun.localToWorld(this.v4.copy(gm.grip));
+          const chest = skin.shoulderPos(0, this.v5).add(skin.shoulderPos(1, this.v3)).multiplyScalar(0.5)
+            .addScaledVector(fwd, 0.24).addScaledVector(this.up, -0.3);
+          const delta = chest.sub(grip).multiplyScalar(lr);
+          this.gun.getWorldPosition(this.gp).add(delta);
+          this.upper.worldToLocal(this.gun.position.copy(this.gp));
+          this.gun.updateMatrix(); this.gun.updateMatrixWorld(true);
+        } else {
           const stock = this.gun.localToWorld(this.stockLocal(gm, this.v4));
           const inward = this.v3.crossVectors(this.up, fwd);
-          const pocket = skin.shoulderPos(1, this.v5).addScaledVector(fwd, READY.fwd).addScaledVector(inward, READY.in).addScaledVector(this.up, -READY.dn);
+          // 손잡이가 개머리판 바로 앞인 총(샷건 · 저격소총)은 개머리판을 겨드랑이 아래로 (어깨에 두면 오른손이 어깨 높이로 올라가 어색)
+          const lowStock = READY_LOW[this.shownGun] ?? 0;
+          const pocket = skin.shoulderPos(1, this.v5).addScaledVector(fwd, READY.fwd).addScaledVector(inward, READY.in).addScaledVector(this.up, -READY.dn - lowStock);
           const delta = pocket.sub(stock).multiplyScalar(lr);
           this.gun.getWorldPosition(this.gp).add(delta);
           this.upper.worldToLocal(this.gun.position.copy(this.gp));
