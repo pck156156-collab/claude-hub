@@ -106,7 +106,11 @@ const CHEST_TWIST = -0.35;
  * 소총 견착 (조준 중): 개머리판 끝이 오른쪽 어깨 관절에서 이만큼 떨어진 곳(어깨 앞 오목한 곳)에 닿게 총을 당긴다.
  * fwd = 조준 방향 앞, in = 몸 안쪽(왼쪽), down = 아래 (m)
  */
-const SHOULDER_POCKET = { fwd: 0.07, in: 0.05, down: 0.04 };
+/** ?shoulder=old: 견착 다듬기 전 (총이 어깨 관절 높이 · 머리는 꼿꼿이 → 눈이 조준선보다 18cm 위, 가슴 앞에 든 듯 보임) */
+const SHOULDER_OLD = typeof location !== 'undefined' && /[?&]shoulder=old\b/.test(location.search);
+const SHOULDER_POCKET = SHOULDER_OLD ? { fwd: 0.07, in: 0.05, down: 0.04 } : { fwd: 0.06, in: 0.07, down: -0.06 };
+/** 뺨 대기: 고개 숙임 · 개머리판 쪽 기울임 (rad) */
+const CHEEK = SHOULDER_OLD ? { pitch: 0, roll: 0 } : { pitch: 0.24, roll: -0.13 };
 /**
  * 기관단총(Viper): 어깨에 견착하지 않는 지향사격 — 총을 가슴 아래 · 명치 높이로 내려 앞으로 내밀어 든다
  * (개머리판은 오른쪽 옆구리 앞). 어깨 기준 앞 · 안쪽 · 아래 (m). 예전(가슴 앞 턱 높이): ?smg=old
@@ -184,6 +188,9 @@ export class PlayerModel {
   private recoil = 0;
   private time = 0;
   private reloadBlend = 0;
+  /** 뺨 대기 정도 · 조준 방향 (견착 중) */
+  private cheekK = 0;
+  private readonly cheekFwd = new THREE.Vector3(0, 0, 1);
   private lastReload = 0;
   /** 재장전 중 빈 탄창이 떨어지는 순간 1회 호출 */
   onMagazineDrop: ((worldPos: THREE.Vector3, yaw: number) => void) | null = null;
@@ -996,7 +1003,9 @@ export class PlayerModel {
         this.gun.updateMatrix();
         this.gun.updateMatrixWorld(true);
         this.shoulderGap = delta.length() / sk;
-      } else this.shoulderGap = 0;
+        this.cheekK = this.shownGun === 'viper' ? 0 : sk;
+        this.cheekFwd.copy(fwd);
+      } else { this.shoulderGap = 0; this.cheekK = 0; }
       // 오른손은 총 손잡이로 (근접 공격으로 넘어가는 중에는 무기를 쥔 손 쪽으로 섞음)
       this.upper.localToWorld(this.gunPoint(gm.grip.x, gm.grip.y, gm.grip.z, this.v5));
       P.hand[1].lerp(this.v5, 1 - P.meleeW);
@@ -1022,6 +1031,7 @@ export class PlayerModel {
     skin.applyArms(P);
     // 기관단총: 지향사격이라 동작 원본의 '고개를 왼쪽으로 기울여 조준선에 대는' 동작을 빼고 머리를 똑바로
     if (this.shownGun === 'viper') skin.levelHead(skin.clipW * (1 - P.meleeW) * (1 - this.reloadBlend), 0.85);
+    else skin.cheekWeld(this.cheekK, this.cheekFwd, CHEEK.pitch, CHEEK.roll);
   }
 
   dispose(): void {

@@ -693,6 +693,19 @@ export class PlayerSkin {
   /** 팔 · 손: 손 목표(p.hand) · 팔꿈치 방향(p.elbow) · 총 회전(p.gunQ) 으로 */
   /** 머리의 옆 기울임(귀가 어깨 쪽으로 기우는 것)만 없앤다 (0~1). 바라보는 방향은 그대로.
    *  동작 원본은 조준할 때 고개를 왼쪽으로 기울여 조준선에 눈을 댄다 */
+  /**
+   * 뺨 대기 (견착 조준): 고개를 앞으로 숙이고 오른쪽(개머리판 쪽)으로 기울여 눈이 조준선 가까이 오게.
+   * fwd = 조준 방향 (수평), pitch · roll = 숙임 · 기울임 (rad)
+   */
+  cheekWeld(k: number, fwd: THREE.Vector3, pitch: number, roll: number): void {
+    if (k <= 0.01) return;
+    const right = _a.crossVectors(fwd, _Y).normalize(); // 캐릭터 오른쪽
+    this.head.getWorldQuaternion(_q);
+    _q.premultiply(_q2.setFromAxisAngle(right, pitch * k));
+    _q.premultiply(_q2.setFromAxisAngle(fwd, roll * k));
+    setWorld(this.head, _q, null);
+  }
+
   levelHead(k: number, pitch = 0): void {
     if (k <= 0) return;
     // pitch: 고개 숙임도 되돌림 (지향사격 자세에서 상체를 숙이면 고개가 바닥을 봄 → 앞을 보게)
