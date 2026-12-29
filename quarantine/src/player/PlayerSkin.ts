@@ -67,13 +67,16 @@ const BLEND_W = 20;
  */
 const STRIDE_OFF = typeof location !== 'undefined' && /[?&]stride=old\b/.test(location.search);
 /** ?run=old: 예전 달리기(Rifle_Charge, 낮게 웅크린 돌격 달리기) + 그때의 보폭 보정 */
+/** 앞 · 대각 · 옆 달리기 보폭: 재생을 1.05배로 낮추고(초당 약 3걸음) 다리 흔들림을 1.25배로 키워 큰 걸음. 예전 1 · 1.28(초당 3.6걸음)은 종종거림. ?gait=old 로 예전 */
+const GAIT_OLD = typeof location !== 'undefined' && /[?&]gait=old\b/.test(location.search);
+const _SG = GAIT_OLD ? 1 : 1.25, _SR = GAIT_OLD ? 1.28 : 1.05;
 const RUN_OLD = typeof location !== 'undefined' && /[?&]run=old\b/.test(location.search);
 const STRIDE: Record<string, [gain: number, rate: number]> = STRIDE_OFF ? {} : RUN_OLD ? {
   run2: [1.35, 1.25], runFire: [1.35, 1.3], fl: [1.35, 1.3], fr: [1.35, 1.25], l: [1.3, 1.25], r: [1.3, 1.25],
   b: [1.3, 0.95], bRun: [1.3, 0.95], bl: [1.3, 0.95], br: [1.3, 0.95],
 } : {
   // 앞 · 대각 · 옆: Run_02 (똑바로 선 자연스러운 달리기). 다리 흔들림은 원본 그대로, 재생만 1.28배 → 초당 약 3.6걸음 · 디딘 발 미끄러짐 0.93~1.04
-  run2: [1, 1.28], runFire: [1, 1.28], fl: [1, 1.28], fr: [1, 1.28], l: [1, 1.28], r: [1, 1.28],
+  run2: [_SG, _SR], runFire: [_SG, _SR], fl: [_SG, _SR], fr: [_SG, _SR], l: [_SG, _SR], r: [_SG, _SR],
   // 뒤: 예전 1.3배는 무릎이 과하게 굽어 앉은 듯 → 1.12배, 재생을 조금 빠르게
   b: [1.12, 0.85], bRun: [1.12, 0.85], bl: [1.12, 0.85], br: [1.12, 0.85],
 };
