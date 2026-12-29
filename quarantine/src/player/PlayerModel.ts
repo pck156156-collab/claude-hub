@@ -86,6 +86,7 @@ const PISTOL_AIM = new THREE.Vector3(0.1, 0.09, 0.18);
  * 재장전 자세 (총 위치 · 회전 더하기): 연속 프레임으로 보니 팔을 뻗은 채 조준 높이로 총을 들고 있어 어색했음
  * → 총을 몸 쪽으로 더 당기고, 총구를 더 내리고, 탄창 구멍이 왼손을 보게 더 눕힘. 권총은 가슴 앞까지 당김. ?rl=old 로 이전
  */
+const STANCE_OLD = typeof location !== 'undefined' && /[?&]stance=old\b/.test(location.search);
 const RL_OLD = typeof location !== 'undefined' && /[?&]rl=old\b/.test(location.search);
 const RELOAD_POSE = RL_OLD
   ? { x: 0.07, y: 0.06, z: 0.12, rx: 0.28, ry: 0.32, rz: 0.6, chest: 0.1, pz: 0, py: 0 }
@@ -779,7 +780,8 @@ export class PlayerModel {
 
     // ── 조준 / 대기 자세 전환
     const wantAim = s.aiming && !s.reloading && !melee && s.switchProgress < 0 ? 1 : 0;
-    this.aimBlend += (wantAim - this.aimBlend) * damp(wantAim > this.aimBlend ? 22 : 4, dt);
+    // 조준 올리기: 22 는 첫 프레임에 상체가 툭 돌아감 → 12 (90% 약 0.19초) · ?stance=old 로 예전
+    this.aimBlend += (wantAim - this.aimBlend) * damp(wantAim > this.aimBlend ? (STANCE_OLD ? 22 : 12) : 4, dt);
     if (s.rest) this.aimBlend = 0;
 
     // ── 반동: 사격 순간 뒤로 밀렸다가 총기별 속도로 복귀 (샷건은 묵직하게 천천히, SMG 는 빠르게).

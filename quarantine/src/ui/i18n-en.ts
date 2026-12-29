@@ -77,8 +77,8 @@ addEnglish({
   '승리 조건 없음': 'No win condition', '난이도 선택 가능': 'Choose your difficulty', '생존 시간 · 웨이브 · 처치 기록': 'Records survival time · wave · kills',
   '10웨이브 도전': '10-Wave Challenge', '웨이브 10 최종 보스를 처치하면 승리': 'Defeat the final boss on wave 10 to win',
   '웨이브 5 보스 · 웨이브 10 최종 보스': 'Boss on wave 5 · final boss on wave 10', '최종 보스를 실제로 처치해야 승리': 'You must actually kill the final boss', '클리어 여부 · 최단 클리어 시간 기록': 'Records clears · fastest clear time',
-  하드코어: 'Hardcore', '무한 생존 + 시작 체력 70% · 적 피해 ×1.25 · 회복 감소': 'Endless + 70% starting health · enemy damage ×1.25 · less healing',
-  '난이도 "어려움" 고정 (생성 · 특수 비율)': 'Difficulty locked to "Hard" (spawns · specials)', '시작 체력 70% · 적 피해 ×1.25': '70% starting health · enemy damage ×1.25', '보스 회복 50% · 엘리트 회복 40%': 'Boss healing 50% · elite healing 40%',
+  하드코어: 'Hardcore', '무한 생존 + 시작 체력 70% · 적 피해 ×1.25 · 회복 감소 · 크레딧 ×3': 'Endless + 70% starting health · enemy damage ×1.25 · less healing · credits ×3',
+  '난이도 "어려움" 고정 (생성 · 특수 비율)': 'Difficulty locked to "Hard" (spawns · specials)', '시작 체력 70% · 적 피해 ×1.25': '70% starting health · enemy damage ×1.25', '보스 회복 50% · 엘리트 회복 40%': 'Boss healing 50% · elite healing 40%', '크레딧 ×3 (어려움 ×1.8)': 'Credits ×3 (Hard ×1.8)',
   // 난이도 · 그래픽 · 조작
   쉬움: 'Easy', 보통: 'Normal', 어려움: 'Hard',
   '좀비 피해 -35% · 생성량 감소 · 특수 좀비 적음': 'Zombie damage -35% · fewer spawns · fewer specials',

@@ -1648,7 +1648,7 @@ export class Game {
    * runId 는 스냅숏을 뜬 뒤 비운다 → 같은 판을 두 번 떠서 넣는 일이 없다 (판이 끝난 뒤의 값으로 다시 계산하지도 않음)
    */
   /** 난이도 크레딧 배율 (어려움 ×1.8 · 하드코어는 어려움 고정이라 같이 적용) */
-  get creditMul(): number { return DIFFICULTIES[this.rules.difficultyId].creditMul; }
+  get creditMul(): number { return this.rules.mode.creditOverride ?? DIFFICULTIES[this.rules.difficultyId].creditMul; }
 
   private settleRun(victory: boolean, extracted = false): void {
     // 이미 스냅숏을 뜬 판(사망 · 승리 뒤 메뉴/다시 시작): 저장 실패로 남은 정산만 다시 시도

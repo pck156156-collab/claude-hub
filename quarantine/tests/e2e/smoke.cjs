@@ -1860,13 +1860,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       out.hardMul = g.creditMul;
       g.settings.difficulty = 'normal'; g.startRun(); g.stop();
       out.normMul = g.creditMul;
+      // 하드코어 크레딧 ×3
+      const pm = g.settings.mode; g.settings.mode = 'hardcore'; g.startRun(); g.stop();
+      out.hcMul = g.creditMul; g.settings.mode = pm;
       return out;
     });
     const ok = r.poor === false && r.equipLocked === false && r.cards === 14 && r.armed && !r.notYet && r.bought && r.cr1 === 22000 &&
       r.up1 && r.up2 && r.lv === 2 && /hawk/.test(r.loadout) && r.buyKatana &&
       r.slots.split(',').includes('hawk') && r.melee === 'katana' && r.hawkDmg === 144 && r.hawkMag === 9 &&
-      !/gun|melee/.test(r.kinds) && r.hardMul === 1.8 && r.normMul === 1 && errs.length === 0;
-    rec('S35', '무기 개편: 무기고 구매(확인 2번) · 강화 · 출격 장착 반영 · 레벨업 무기 보상 없음 · 어려움 크레딧 ×1.8',
+      !/gun|melee/.test(r.kinds) && r.hardMul === 1.8 && r.normMul === 1 && r.hcMul === 3 && errs.length === 0;
+    rec('S35', '무기 개편: 무기고 구매(확인 2번) · 강화 · 출격 장착 반영 · 레벨업 무기 보상 없음 · 어려움 크레딧 ×1.8 · 하드코어 ×3',
       ok, `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();

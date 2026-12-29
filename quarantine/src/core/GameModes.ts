@@ -24,6 +24,8 @@ export interface ModeDef {
   eliteHealMul: number;
   /** 승리 조건: 이 웨이브에 등장한 보스를 처치 (null = 승리 없음) */
   finalWave: number | null;
+  /** 크레딧 배율: 난이도 배율을 "대체" (null = 난이도 값 사용) */
+  creditOverride?: number | null;
 }
 
 export const MODES: Record<ModeId, ModeDef> = {
@@ -41,9 +43,9 @@ export const MODES: Record<ModeId, ModeDef> = {
   },
   hardcore: {
     id: 'hardcore', name: 'Hardcore', title: '하드코어',
-    desc: '무한 생존 + 시작 체력 70% · 적 피해 ×1.25 · 회복 감소',
-    rules: ['난이도 "어려움" 고정 (생성 · 특수 비율)', '시작 체력 70% · 적 피해 ×1.25', '보스 회복 50% · 엘리트 회복 40%'],
-    difficultyLocked: 'hard', startHealth: 0.7, enemyDamageOverride: 1.25, specialWeightMul: 1.15, bossHealMul: 0.5, eliteHealMul: 0.4, finalWave: null,
+    desc: '무한 생존 + 시작 체력 70% · 적 피해 ×1.25 · 회복 감소 · 크레딧 ×3',
+    rules: ['난이도 "어려움" 고정 (생성 · 특수 비율)', '시작 체력 70% · 적 피해 ×1.25', '보스 회복 50% · 엘리트 회복 40%', '크레딧 ×3 (어려움 ×1.8)'],
+    difficultyLocked: 'hard', startHealth: 0.7, enemyDamageOverride: 1.25, specialWeightMul: 1.15, bossHealMul: 0.5, eliteHealMul: 0.4, finalWave: null, creditOverride: 3,
   },
 };
 
