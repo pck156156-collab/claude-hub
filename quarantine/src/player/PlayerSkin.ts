@@ -67,9 +67,11 @@ const BLEND_W = 20;
  */
 const STRIDE_OFF = typeof location !== 'undefined' && /[?&]stride=old\b/.test(location.search);
 /** ?run=old: 예전 달리기(Rifle_Charge, 낮게 웅크린 돌격 달리기) + 그때의 보폭 보정 */
-/** 앞 · 대각 · 옆 달리기 보폭: 재생을 1.05배로 낮추고(초당 약 3걸음) 다리 흔들림을 1.25배로 키워 큰 걸음. 예전 1 · 1.28(초당 3.6걸음)은 종종거림. ?gait=old 로 예전 */
+/** 앞 · 대각 · 옆 달리기 보폭: 재생 1.12배(초당 약 3.2걸음) · 다리 흔들림 1.1배 (1.25배는 돌진하듯 깊은 런지 걸음이 됨). 예전 1 · 1.28(초당 3.6걸음)은 종종거림. ?gait=old 로 예전 */
 const GAIT_OLD = typeof location !== 'undefined' && /[?&]gait=old\b/.test(location.search);
-const _SG = GAIT_OLD ? 1 : 1.25, _SR = GAIT_OLD ? 1.28 : 1.05;
+const _SG = GAIT_OLD ? 1 : 1.1, _SR = GAIT_OLD ? 1.28 : 1.12;
+/** 옆 달리기: 보폭 원본 그대로 · 재생 1.2배 */
+const _LG = GAIT_OLD ? 1 : 1, _LR = GAIT_OLD ? 1.28 : 1.2;
 /** 달릴 때 몸 위아래 출렁임 배율 (1 = 낮은 발을 늘 땅에 붙임: 머리 29cm 오르내림 → 0.25: 약 10cm, 디딘 발이 땅 아래로 가면 무릎을 굽힘). ?bob=old 로 1 */
 const BOB = typeof location !== 'undefined' && /[?&]bob=old\b/.test(location.search) ? 1 : 0.25;
 const RUN_OLD = typeof location !== 'undefined' && /[?&]run=old\b/.test(location.search);
@@ -78,9 +80,9 @@ const STRIDE: Record<string, [gain: number, rate: number]> = STRIDE_OFF ? {} : R
   b: [1.3, 0.95], bRun: [1.3, 0.95], bl: [1.3, 0.95], br: [1.3, 0.95],
 } : {
   // 앞 · 대각 · 옆: Run_02 (똑바로 선 자연스러운 달리기). 다리 흔들림은 원본 그대로, 재생만 1.28배 → 초당 약 3.6걸음 · 디딘 발 미끄러짐 0.93~1.04
-  run2: [_SG, _SR], runFire: [_SG, _SR], fl: [_SG, _SR], fr: [_SG, _SR], l: [_SG, _SR], r: [_SG, _SR],
+  run2: [_SG, _SR], runFire: [_SG, _SR], fl: [_SG, _SR], fr: [_SG, _SR], l: [_LG, _LR], r: [_LG, _LR],
   // 뒤: 예전 1.3배는 무릎이 과하게 굽어 앉은 듯 → 1.12배, 재생을 조금 빠르게
-  b: [1.12, 0.85], bRun: [1.12, 0.85], bl: [1.12, 0.85], br: [1.12, 0.85],
+  b: [1.12, 0.98], bRun: [1.12, 0.98], bl: [1.12, 0.98], br: [1.12, 0.98],
 };
 const STRIDE_BONES = /UpLeg$|^UpperLeg|(Left|Right)Leg$|^LowerLeg/;
 export const PLANT = { stepAt: (55 * Math.PI) / 180, maxTwist: (100 * Math.PI) / 180, settleAt: (22 * Math.PI) / 180, settleDelay: 0.45, stepScale: 1.7, release: 14 };
@@ -343,6 +345,9 @@ const _q4 = new THREE.Quaternion();
 const STAND_OLD = typeof location !== 'undefined' && /[?&]stand=old\b/.test(location.search);
 /** [배 숙임, 가슴 숙임 (rad), 골반을 발 위로 뒤로 옮기는 거리 (m)] */
 const STAND_PITCH = [0.11, 0.05, 0.09];
+/** 앞으로 달릴 때 배 · 가슴을 세우는 각 (rad) */
+const RUN_UPRIGHT = STAND_OLD ? [0, 0] : [0.2, 0.08];
+
 const _lv = new THREE.Vector3();
 const _la = new THREE.Vector3();
 /**
@@ -898,6 +903,14 @@ export class PlayerSkin {
     // 서 있을 때: 대기 동작이 골반을 앞으로 내밀고 상체를 뒤로 젖혀 배가 튀어나온 듯 보였다 → 허리 위를 앞으로 조금 숙여 어깨를 골반 위로
     if (!STAND_OLD && !a.dead && this.abdomen) {
       const st = (1 - Math.min(1, a.speed / 1.5)) * this.legW;
+      // 달릴 때: 동작 원본이 상체를 많이 숙여(돌진하듯) → 허리를 조금 세움 (앞으로 달릴 때만, 뒤 · 옆은 그대로)
+      const fr = Math.max(0, Math.min(1, (a.speed - 2) / 2)) * Math.max(0, a.forward / Math.max(a.speed, 1e-3)) * this.legW;
+      if (fr > 0.01 && RUN_UPRIGHT[0] > 0) {
+        this.holder.getWorldQuaternion(_q2);
+        const fw = _lv.set(0, 0, 1).applyQuaternion(_q2).setY(0).normalize();
+        const ax = _la.crossVectors(_Y, fw).normalize();
+        for (const [o, ang] of [[this.abdomen, RUN_UPRIGHT[0]], [this.torso, RUN_UPRIGHT[1]]] as [THREE.Object3D, number][]) { o.getWorldQuaternion(_q2); setWorld(o, _q2.premultiply(_leanQ.setFromAxisAngle(ax, -ang * fr)), null); }
+      }
       if (st > 0.01) {
         this.holder.getWorldQuaternion(_q2);
         const fw = _lv.set(0, 0, 1).applyQuaternion(_q2).setY(0).normalize();
