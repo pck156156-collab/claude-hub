@@ -81,7 +81,8 @@ const GUN_TIP_Z = 0.72;
  * 권총 조준 자세 (양손 앞으로 쭉): 조준할 때 권총을 이만큼 옮긴다 (상체 좌표, +x 캐릭터 왼쪽 = 몸 가운데 쪽, +y 위, +z 앞).
  * 총알 시작점도 같이 옮겨 총구에서 나가게 한다 (muzzleAdjust)
  */
-const PISTOL_AIM = new THREE.Vector3(0.1, 0.09, 0.18);
+// 참고(이등변 자세): 두 팔을 쭉 뻗어 권총을 눈 바로 앞 높이로. 예전 0.09 는 어깨 높이라 눈보다 15cm 아래였음 (?shoulder=old)
+const PISTOL_AIM = new THREE.Vector3(0.1, /[?&]shoulder=old\b/.test(typeof location !== 'undefined' ? location.search : '') ? 0.09 : 0.2, 0.18);
 /**
  * 재장전 자세 (총 위치 · 회전 더하기): 연속 프레임으로 보니 팔을 뻗은 채 조준 높이로 총을 들고 있어 어색했음
  * → 총을 몸 쪽으로 더 당기고, 총구를 더 내리고, 탄창 구멍이 왼손을 보게 더 눕힘. 권총은 가슴 앞까지 당김. ?rl=old 로 이전
@@ -108,19 +109,29 @@ const CHEST_TWIST = -0.35;
  */
 /** ?shoulder=old: 견착 다듬기 전 (총이 어깨 관절 높이 · 머리는 꼿꼿이 → 눈이 조준선보다 18cm 위, 가슴 앞에 든 듯 보임) */
 const SHOULDER_OLD = typeof location !== 'undefined' && /[?&]shoulder=old\b/.test(location.search);
-const SHOULDER_POCKET = SHOULDER_OLD ? { fwd: 0.07, in: 0.05, down: 0.04 } : { fwd: 0.06, in: 0.07, down: -0.06 };
+// 참고: 개머리판은 방아쇠 쪽 어깨 오목한 곳(어깨 관절 바로 안쪽), 총을 얼굴로 올림(얼굴을 총에 숙이지 않음)
+const SHOULDER_POCKET = SHOULDER_OLD ? { fwd: 0.07, in: 0.05, down: 0.04 } : { fwd: 0.05, in: 0.02, down: -0.09 };
+/** 상체 정면으로 돌리는 정도 (0 = 동작 그대로 왼쪽 어깨가 앞으로 틀어짐, 1 = 어깨선이 조준 방향과 직각) */
+const SQUARE = SHOULDER_OLD ? 0 : 0.55;
+/** 준비 자세(로우 레디): 총구 내림 각도(rad) · 개머리판 자리(어깨 기준 앞 · 안쪽 · 아래 m) */
+const READY_OLD = typeof location !== 'undefined' && /[?&]ready=old\b/.test(location.search);
+const ELBOW_READY = { down: [0.3, 0.32] as const, out: [0.02, 0.04] as const };
+const READY = { down: 0.6, yaw: 0.35, fwd: 0.06, in: 0.05, dn: 0.06 };
 /** 뺨 대기: 고개 숙임 · 개머리판 쪽 기울임 (rad) */
-const CHEEK = SHOULDER_OLD ? { pitch: 0, roll: 0 } : { pitch: 0.24, roll: -0.13 };
+const CHEEK = SHOULDER_OLD ? { pitch: 0, roll: 0 } : { pitch: 0.12, roll: -0.07 };
 /**
  * 기관단총(Viper): 어깨에 견착하지 않는 지향사격 — 총을 가슴 아래 · 명치 높이로 내려 앞으로 내밀어 든다
  * (개머리판은 오른쪽 옆구리 앞). 어깨 기준 앞 · 안쪽 · 아래 (m). 예전(가슴 앞 턱 높이): ?smg=old
  */
 const SMG_OLD = typeof location !== 'undefined' && /[?&]smg=old\b/.test(location.search);
 const POINT_POCKET: Partial<Record<GunId, { fwd: number; in: number; down: number }>> = {
-  viper: SMG_OLD ? { fwd: 0.3, in: 0.07, down: 0.12 } : { fwd: 0.3, in: 0.04, down: 0.3 },
+  titan: SHOULDER_OLD ? undefined : { fwd: 0.05, in: 0.02, down: 0.04 },
+  havoc: SHOULDER_OLD ? undefined : { fwd: 0.05, in: 0.02, down: 0.1 },
+  viper: SMG_OLD ? { fwd: 0.3, in: 0.07, down: 0.12 } : SHOULDER_OLD ? { fwd: 0.3, in: 0.04, down: 0.3 } : { fwd: 0.42, in: 0.1, down: 0.16 },
 };
 /** 긴 총 팔꿈치 방향 목표: 어깨 · 손 가운데에서 아래 · 바깥으로 (m). [왼팔(받침), 오른팔(방아쇠)] */
-const ELBOW_DOWN = { weight: 0.85, down: [0.3, 0.22] as const, out: [0.02, 0.12] as const };
+// 방아쇠 팔꿈치: 조금 들어 바깥으로 (어깨 오목한 곳을 만듦, 약 45도 · 닭날개처럼 어깨 위로는 아님). ?shoulder=old 로 예전
+const ELBOW_DOWN = SHOULDER_OLD ? { weight: 0.85, down: [0.3, 0.22] as const, out: [0.02, 0.12] as const } : { weight: 0.85, down: [0.3, 0.13] as const, out: [0.02, 0.2] as const };
 const ZERO = new THREE.Vector3();
 
 const COLORS = {
@@ -167,6 +178,8 @@ export class PlayerModel {
   private lastYaw = 0;
   private readonly gq = new THREE.Quaternion();
   private readonly gq2 = new THREE.Quaternion();
+  private readonly readyM = new THREE.Matrix4();
+  private readyRun = 1;
   private readonly gp = new THREE.Vector3();
   private readonly gp2 = new THREE.Vector3();
   /** 3D 모델을 쓸 때 숨기는 직접 만든 몸 부품 */
@@ -991,6 +1004,10 @@ export class PlayerModel {
       // 옆걸음 중에는 머리 위까지 들림). 권총 · 재장전 · 근접 중에는 하지 않음
       const sk = GUNS[this.shownGun].pistol ? 0 : Math.min(1, this.aimBlend) * (1 - this.reloadBlend) * (1 - P.meleeW) * w;
       if (sk > 0.01) {
+        if (this.shownGun !== 'viper') {
+          const f0 = this.v1.set(0, 0, 1).applyQuaternion(this.gun.getWorldQuaternion(this.gq2)).setY(0).normalize();
+          skin.squareTorso(SQUARE * sk, f0);
+        }
         const stock = this.gun.localToWorld(this.stockLocal(gm, this.v4));
         const fwd = this.v1.set(0, 0, 1).applyQuaternion(this.gun.getWorldQuaternion(this.gq2)).setY(0).normalize();
         const inward = this.v2.crossVectors(this.up, fwd);
@@ -1006,6 +1023,38 @@ export class PlayerModel {
         this.cheekK = this.shownGun === 'viper' ? 0 : sk;
         this.cheekFwd.copy(fwd);
       } else { this.shoulderGap = 0; this.cheekK = 0; }
+      // 준비 자세 (쏘지 않을 때, 참고: 로우 레디): 개머리판은 오른쪽 어깨 · 겨드랑이에 붙이고 총구는 앞 아래 약 40도.
+      // 동작 원본은 총을 몸 앞을 가로질러(총구가 왼쪽 아래) 들어 어색했음. 빨리 달릴 때는 원본(가슴 앞 비껴 들기) 그대로. ?ready=old 로 예전
+      // 달리기 ↔ 준비 자세 전환은 0.3초쯤에 걸쳐 (속도로 바로 바꾸면 출발 · 정지 때 왼팔이 한 프레임에 40° 넘게 튐)
+      const rt = 1 - clamp((this.anim.speed - 2.5) / 2, 0, 1);
+      this.readyRun += (rt - this.readyRun) * damp(7, this.anim.dt || 1 / 60);
+      const lr = READY_OLD || GUNS[this.shownGun].pistol ? 0
+        : (1 - Math.min(1, this.aimBlend)) * (1 - this.reloadBlend) * (1 - P.meleeW) * w * this.readyRun;
+      if (lr > 0.01) {
+        const fwd = this.v1.set(Math.sin(this.lastYaw), 0, Math.cos(this.lastYaw));
+        // 총구는 앞 아래 + 몸 가운데 쪽으로 조금 (받침 손이 총열 덮개에 닿게)
+        const inw = this.v3.crossVectors(this.up, fwd);
+        const hz = this.v2.copy(fwd).multiplyScalar(Math.cos(READY.yaw)).addScaledVector(inw, Math.sin(READY.yaw));
+        const dn = this.shownGun === 'viper' ? READY.down * 0.7 : READY.down;
+        const dir = hz.multiplyScalar(Math.cos(dn)).addScaledVector(this.up, -Math.sin(dn));
+        const xa = this.v3.crossVectors(this.up, dir).normalize();
+        const ya = this.v4.crossVectors(dir, xa);
+        this.readyM.makeBasis(xa, ya, dir);
+        this.gq.setFromRotationMatrix(this.readyM);
+        this.gun.getWorldQuaternion(this.gq2).slerp(this.gq, lr);
+        this.upper.getWorldQuaternion(this.gq);
+        this.gun.quaternion.copy(this.gq.invert().multiply(this.gq2));
+        this.gun.updateMatrix(); this.gun.updateMatrixWorld(true);
+        if (this.shownGun !== 'viper') {
+          const stock = this.gun.localToWorld(this.stockLocal(gm, this.v4));
+          const inward = this.v3.crossVectors(this.up, fwd);
+          const pocket = skin.shoulderPos(1, this.v5).addScaledVector(fwd, READY.fwd).addScaledVector(inward, READY.in).addScaledVector(this.up, -READY.dn);
+          const delta = pocket.sub(stock).multiplyScalar(lr);
+          this.gun.getWorldPosition(this.gp).add(delta);
+          this.upper.worldToLocal(this.gun.position.copy(this.gp));
+          this.gun.updateMatrix(); this.gun.updateMatrixWorld(true);
+        }
+      }
       // 오른손은 총 손잡이로 (근접 공격으로 넘어가는 중에는 무기를 쥔 손 쪽으로 섞음)
       this.upper.localToWorld(this.gunPoint(gm.grip.x, gm.grip.y, gm.grip.z, this.v5));
       P.hand[1].lerp(this.v5, 1 - P.meleeW);
@@ -1016,6 +1065,8 @@ export class PlayerModel {
       // 긴 총(소총 · 기관단총 · 샷건 · 기관총): 팔꿈치 방향을 "어깨 → 손 선의 아래, 살짝 바깥"으로.
       // 동작 두 개를 섞거나 옆걸음 · 견착 중에는 동작 속 팔꿈치가 어깨보다 높이 들려 닭날개처럼 보였다
       // (옆걸음 사격 때 왼팔꿈치가 머리 위까지). 받침 팔은 총 아래로, 방아쇠 팔은 조금 바깥으로 벌린다
+      // 준비 자세(쏘지 않을 때)는 방아쇠 팔꿈치를 몸 옆으로 내림 (드는 건 견착 조준 때만)
+      const er = READY_OLD ? 0 : 1 - Math.min(1, this.aimBlend);
       const ew = gm && !GUNS[this.shownGun].pistol ? ELBOW_DOWN.weight * w * (1 - P.meleeW) : 0;
       if (ew > 0.01) {
         const fwd = this.v1.set(0, 0, 1).applyQuaternion(this.root.getWorldQuaternion(this.gq2)).setY(0).normalize();
@@ -1023,7 +1074,7 @@ export class PlayerModel {
         for (let i = 0; i < 2; i++) {
           const S = skin.shoulderPos(i as 0 | 1, this.v3), H = P.hand[i];
           const pole = this.v4.addVectors(S, H).multiplyScalar(0.5)
-            .addScaledVector(this.up, -ELBOW_DOWN.down[i]).addScaledVector(left, (i === 0 ? 1 : -1) * ELBOW_DOWN.out[i]);
+            .addScaledVector(this.up, -(ELBOW_DOWN.down[i] + (ELBOW_READY.down[i] - ELBOW_DOWN.down[i]) * er)).addScaledVector(left, (i === 0 ? 1 : -1) * (ELBOW_DOWN.out[i] + (ELBOW_READY.out[i] - ELBOW_DOWN.out[i]) * er));
           P.elbow[i].lerp(pole, ew);
         }
       }

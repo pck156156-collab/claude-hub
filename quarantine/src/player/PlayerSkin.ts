@@ -694,6 +694,23 @@ export class PlayerSkin {
   /** 머리의 옆 기울임(귀가 어깨 쪽으로 기우는 것)만 없앤다 (0~1). 바라보는 방향은 그대로.
    *  동작 원본은 조준할 때 고개를 왼쪽으로 기울여 조준선에 눈을 댄다 */
   /**
+   * 상체 정면으로 (현대식 소총 자세: 몸을 옆으로 틀지 않고 총 뒤에 정면으로 선다).
+   * 어깨선이 조준 방향과 직각이 되도록 frac 만큼 허리 위를 세로축으로 돌린다. 머리 방향은 그대로 둔다
+   */
+  squareTorso(frac: number, fwd: THREE.Vector3): void {
+    if (frac <= 0.01 || !this.abdomen) return;
+    const sL = this.arms[0].a.getWorldPosition(_a), sR = this.arms[1].a.getWorldPosition(_b);
+    const vx = sL.x - sR.x, vz = sL.z - sR.z;
+    const lx = fwd.z, lz = -fwd.x; // 왼쪽 = Y × fwd
+    const ang = Math.atan2(vx * lz - vz * lx, vx * lx + vz * lz); // 어깨선 → 왼쪽 방향 (Y 축 기준 부호는 아래에서 맞춤)
+    this.head.getWorldQuaternion(_q4);
+    this.abdomen.getWorldQuaternion(_q);
+    _q.premultiply(_q2.setFromAxisAngle(_Y, -ang * frac));
+    setWorld(this.abdomen, _q, null);
+    setWorld(this.head, _q4, null);
+  }
+
+  /**
    * 뺨 대기 (견착 조준): 고개를 앞으로 숙이고 오른쪽(개머리판 쪽)으로 기울여 눈이 조준선 가까이 오게.
    * fwd = 조준 방향 (수평), pitch · roll = 숙임 · 기울임 (rad)
    */
