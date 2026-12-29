@@ -452,7 +452,7 @@ export const QUALITY_PRESETS = {
   // post: 화면 후처리(비네트 · 색 보정) · fireLights: 불타는 드럼통 조명 수 · damageNumbers: 동시 데미지 숫자 수
   high: { label: '높음', shadowMapSize: 2048, streetLights: 3, maxPixelRatio: 1.5, mobilePixelRatio: 1.5, particles: 1, decor: 80, post: true, fireLights: 3, damageNumbers: 36 },
   medium: { label: '보통', shadowMapSize: 1024, streetLights: 1, maxPixelRatio: 1.0, mobilePixelRatio: 1.25, particles: 0.75, decor: 45, post: true, fireLights: 2, damageNumbers: 28 },
-  low: { label: '낮음', shadowMapSize: 0, streetLights: 0, maxPixelRatio: 0.85, mobilePixelRatio: 1.0, particles: 0.45, decor: 0, post: false, fireLights: 0, damageNumbers: 18 },
+  low: { label: '낮음', shadowMapSize: 0, streetLights: 0, maxPixelRatio: 0.85, mobilePixelRatio: 1.0, particles: 0.45, decor: 16, post: false, fireLights: 0, damageNumbers: 18 },
 } as const;
 export type QualityLevel = keyof typeof QUALITY_PRESETS;
 export const DEFAULT_QUALITY: QualityLevel = 'medium';

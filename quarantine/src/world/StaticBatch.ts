@@ -8,12 +8,24 @@ interface Bucket {
   receiveShadow: boolean;
 }
 
+/** 색만 다른 무늬 없는 재질을 하나로 합칠 때 쓰는 꼭짓점 색 재질 (거칠기 · 금속 · 면 방향별 하나씩 공유) */
+const vcMats = new Map<string, THREE.MeshStandardMaterial>();
+function plainColor(m: THREE.Material): m is THREE.MeshStandardMaterial {
+  const t = m as THREE.MeshStandardMaterial;
+  return t.type === 'MeshStandardMaterial' && !t.map && !t.normalMap && !t.roughnessMap && !t.emissiveMap && !t.alphaMap && !t.transparent
+    && t.alphaTest === 0 && t.emissive.r + t.emissive.g + t.emissive.b === 0 && !t.vertexColors && t.onBeforeCompile === THREE.Material.prototype.onBeforeCompile;
+}
+
 /**
  * 움직이지 않는 소품을 재질별로 하나의 메시로 합친다 → 드로우콜 감소.
  * add() 로 위치가 적용된 지오메트리를 모은 뒤 build() 로 씬에 추가한다.
  */
 export class StaticBatch {
   private buckets = new Map<string, Bucket>();
+  /**
+   * @param mergeColors 무늬 없는 단색 재질들을 꼭짓점 색 하나의 재질로 합친다 (장식: 잡초 · 자갈 · 깡통 등 색마다 따로 그리던 것 → 한 번).
+   */
+  constructor(private readonly mergeColors = false) {}
   private readonly tmp = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly e = new THREE.Euler();
@@ -41,10 +53,26 @@ export class StaticBatch {
   addMatrix(geometry: THREE.BufferGeometry, material: THREE.Material, matrix: THREE.Matrix4, shadows: { cast?: boolean; receive?: boolean } = {}): void {
     const cast = shadows.cast ?? true;
     const receive = shadows.receive ?? true;
-    const key = `${material.uuid}|${cast}|${receive}`;
+    let key = `${material.uuid}|${cast}|${receive}`;
+    let col: THREE.Color | null = null;
+    if (this.mergeColors && plainColor(material)) {
+      // 작은 장식이라 거칠기 · 금속 차이는 눈에 거의 안 보임 → 몇 단계로 묶어 그리는 수를 줄임
+      const rough = material.roughness > 0.7 ? 0.9 : 0.55, metal = material.metalness > 0.35 ? 0.6 : 0;
+      const mk = `${rough}|${metal}|${material.side}`;
+      let vm = vcMats.get(mk);
+      if (!vm) { vm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: metal, side: material.side }); vm.name = 'decor-vc'; vcMats.set(mk, vm); }
+      col = material.color;
+      material = vm;
+      key = `vc|${mk}|${cast}|${receive}`;
+    }
     let b = this.buckets.get(key);
     if (!b) this.buckets.set(key, (b = { material, geometries: [], castShadow: cast, receiveShadow: receive }));
     const g = normalize(geometry.clone());
+    if (col) {
+      const n = g.getAttribute('position').count, a = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { a[i * 3] = col.r; a[i * 3 + 1] = col.g; a[i * 3 + 2] = col.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    }
     g.applyMatrix4(matrix);
     b.geometries.push(g);
   }

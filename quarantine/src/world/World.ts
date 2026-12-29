@@ -9,6 +9,8 @@ import { MAPS, MapDef } from './maps/MapDefs';
 import { buildFactory } from './maps/Factory';
 import { buildHospital } from './maps/Hospital';
 import { SPECIAL_EVENTS } from './SpecialEvents';
+/** ?decor=old: 장식 단색 재질 합치기 끔 */
+const DECOR_OLD = typeof location !== 'undefined' && /[?&]decor=old\b/.test(location.search);
 import { StaticBatch, worldUV } from './StaticBatch';
 import { contactShadowTexture, decalTexture, facadeTexture, setTextureSink, shutterTexture } from './textures';
 
@@ -120,7 +122,7 @@ export class World {
     const cz = Math.floor(z / 24);
     const key = `${cx},${cz}`;
     let c = this.decorCells.get(key);
-    if (!c) { c = { batch: new StaticBatch(), group: new THREE.Group(), x: (cx + 0.5) * 24, z: (cz + 0.5) * 24 }; this.decorCells.set(key, c); }
+    if (!c) { c = { batch: new StaticBatch(!DECOR_OLD), group: new THREE.Group(), x: (cx + 0.5) * 24, z: (cz + 0.5) * 24 }; this.decorCells.set(key, c); }
     return c.batch;
   }
 
