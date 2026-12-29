@@ -1011,7 +1011,7 @@ export class PlayerModel {
     }
     skin.applyArms(P);
     // 기관단총: 지향사격이라 동작 원본의 '고개를 왼쪽으로 기울여 조준선에 대는' 동작을 빼고 머리를 똑바로
-    if (this.shownGun === 'viper') skin.levelHead(skin.clipW * (1 - P.meleeW) * (1 - this.reloadBlend));
+    if (this.shownGun === 'viper') skin.levelHead(skin.clipW * (1 - P.meleeW) * (1 - this.reloadBlend), 0.85);
   }
 
   dispose(): void {

@@ -347,6 +347,8 @@ const STAND_OLD = typeof location !== 'undefined' && /[?&]stand=old\b/.test(loca
 const STAND_PITCH = [0.11, 0.05, 0.09];
 /** 앞으로 달릴 때 배 · 가슴을 세우는 각 (rad) */
 const RUN_UPRIGHT = STAND_OLD ? [0, 0] : [0.2, 0.08];
+/** ?fire=old: 사격 자세 다듬기 전 (달리며 쏠 때도 상체 세움 · 서서 쏠 때 골반 뒤로 그대로 · SMG 고개 숙임) */
+const FIRE_OLD = typeof location !== 'undefined' && /[?&]fire=old\b/.test(location.search);
 
 const _lv = new THREE.Vector3();
 const _la = new THREE.Vector3();
@@ -689,8 +691,21 @@ export class PlayerSkin {
   /** 팔 · 손: 손 목표(p.hand) · 팔꿈치 방향(p.elbow) · 총 회전(p.gunQ) 으로 */
   /** 머리의 옆 기울임(귀가 어깨 쪽으로 기우는 것)만 없앤다 (0~1). 바라보는 방향은 그대로.
    *  동작 원본은 조준할 때 고개를 왼쪽으로 기울여 조준선에 눈을 댄다 */
-  levelHead(k: number): void {
+  levelHead(k: number, pitch = 0): void {
     if (k <= 0) return;
+    // pitch: 고개 숙임도 되돌림 (지향사격 자세에서 상체를 숙이면 고개가 바닥을 봄 → 앞을 보게)
+    if (pitch > 0 && !FIRE_OLD) {
+      this.head.getWorldQuaternion(_q);
+      const inv0 = _q2.copy(this.restHeadQ).invert();
+      const f0 = _a.set(0, 0, 1).applyQuaternion(inv0).applyQuaternion(_q).normalize();
+      const flat = _b.set(f0.x, 0, f0.z);
+      if (flat.lengthSq() > 1e-6) {
+        flat.normalize().setY(-0.12).normalize();
+        _q2.setFromUnitVectors(f0, flat);
+        _q.premultiply(_qLv.identity().slerp(_q2, Math.min(1, k * pitch)));
+        setWorld(this.head, _q, null);
+      }
+    }
     const inv = _q2.copy(this.restHeadQ).invert();
     this.head.getWorldQuaternion(_q);
     const fwd = _a.set(0, 0, 1).applyQuaternion(inv).applyQuaternion(_q).normalize();
@@ -904,7 +919,7 @@ export class PlayerSkin {
     if (!STAND_OLD && !a.dead && this.abdomen) {
       const st = (1 - Math.min(1, a.speed / 1.5)) * this.legW;
       // 달릴 때: 동작 원본이 상체를 많이 숙여(돌진하듯) → 허리를 조금 세움 (앞으로 달릴 때만, 뒤 · 옆은 그대로)
-      const fr = Math.max(0, Math.min(1, (a.speed - 2) / 2)) * Math.max(0, a.forward / Math.max(a.speed, 1e-3)) * this.legW;
+      const fr = Math.max(0, Math.min(1, (a.speed - 2) / 2)) * Math.max(0, a.forward / Math.max(a.speed, 1e-3)) * this.legW * (FIRE_OLD ? 1 : 1 - a.aim);
       if (fr > 0.01 && RUN_UPRIGHT[0] > 0) {
         this.holder.getWorldQuaternion(_q2);
         const fw = _lv.set(0, 0, 1).applyQuaternion(_q2).setY(0).normalize();
@@ -916,10 +931,12 @@ export class PlayerSkin {
         const fw = _lv.set(0, 0, 1).applyQuaternion(_q2).setY(0).normalize();
         const ax = _la.crossVectors(_Y, fw).normalize();
         // 골반을 발 위로 뒤로 옮기고(발은 제자리 · 무릎으로 받음)
-        if (STAND_PITCH[2] > 0) {
+        if (STAND_PITCH[2] > 0 || !FIRE_OLD) {
           const tips = [this.tipPos(this.legs[0], _g1).clone(), this.tipPos(this.legs[1], _g2).clone()];
           const fq = [this.legs[0].c.getWorldQuaternion(new THREE.Quaternion()), this.legs[1].c.getWorldQuaternion(new THREE.Quaternion())];
-          this.root.getWorldPosition(_e).addScaledVector(fw, -STAND_PITCH[2] * st);
+          this.root.getWorldPosition(_e).addScaledVector(fw, -STAND_PITCH[2] * st * (FIRE_OLD ? 1 : 1 - 0.8 * a.aim));
+          // 서서 쏠 때: 조준 동작이 무릎을 깊게 굽혀 쪼그린 듯 보임 → 골반을 조금 올려 무릎을 편다 (발은 제자리)
+          if (!FIRE_OLD) _e.y += 0.045 * st * a.aim;
           this.root.getWorldQuaternion(_q2);
           setWorld(this.root, _q2, _e);
           for (let i = 0; i < 2; i++) {
