@@ -69,9 +69,11 @@ const STRIDE_OFF = typeof location !== 'undefined' && /[?&]stride=old\b/.test(lo
 /** ?run=old: 예전 달리기(Rifle_Charge, 낮게 웅크린 돌격 달리기) + 그때의 보폭 보정 */
 /** 앞 · 대각 · 옆 달리기 보폭: 재생 1.12배(초당 약 3.2걸음) · 다리 흔들림 1.1배 (1.25배는 돌진하듯 깊은 런지 걸음이 됨). 예전 1 · 1.28(초당 3.6걸음)은 종종거림. ?gait=old 로 예전 */
 const GAIT_OLD = typeof location !== 'undefined' && /[?&]gait=old\b/.test(location.search);
-const _SG = GAIT_OLD ? 1 : 1.1, _SR = GAIT_OLD ? 1.28 : 1.12;
+/** 걸음 빠르기 낮춤: 재생 1.12 → 1.0배(초당 약 2.9걸음), 대신 다리 흔들림 1.1 → 1.18배로 보폭을 넓혀 발이 덜 미끄러지게. ?cadence=old 로 예전 */
+const CAD_OLD = typeof location !== 'undefined' && /[?&]cadence=old\b/.test(location.search);
+const _SG = GAIT_OLD ? 1 : CAD_OLD ? 1.1 : 1.18, _SR = GAIT_OLD ? 1.28 : CAD_OLD ? 1.12 : 1.0;
 /** 옆 달리기: 보폭 원본 그대로 · 재생 1.2배 */
-const _LG = GAIT_OLD ? 1 : 1, _LR = GAIT_OLD ? 1.28 : 1.2;
+const _LG = GAIT_OLD || CAD_OLD ? 1 : 1.08, _LR = GAIT_OLD ? 1.28 : CAD_OLD ? 1.2 : 1.06;
 /** 달릴 때 몸 위아래 출렁임 배율 (1 = 낮은 발을 늘 땅에 붙임: 머리 29cm 오르내림 → 0.25: 약 10cm, 디딘 발이 땅 아래로 가면 무릎을 굽힘). ?bob=old 로 1 */
 const BOB = typeof location !== 'undefined' && /[?&]bob=old\b/.test(location.search) ? 1 : 0.25;
 const RUN_OLD = typeof location !== 'undefined' && /[?&]run=old\b/.test(location.search);
@@ -82,7 +84,8 @@ const STRIDE: Record<string, [gain: number, rate: number]> = STRIDE_OFF ? {} : R
   // 앞 · 대각 · 옆: Run_02 (똑바로 선 자연스러운 달리기). 다리 흔들림은 원본 그대로, 재생만 1.28배 → 초당 약 3.6걸음 · 디딘 발 미끄러짐 0.93~1.04
   run2: [_SG, _SR], runFire: [_SG, _SR], fl: [_SG, _SR], fr: [_SG, _SR], l: [_LG, _LR], r: [_LG, _LR],
   // 뒤: 예전 1.3배는 무릎이 과하게 굽어 앉은 듯 → 1.12배, 재생을 조금 빠르게
-  b: [1.12, 0.98], bRun: [1.12, 0.98], bl: [1.12, 0.98], br: [1.12, 0.98],
+  ...(CAD_OLD ? { b: [1.12, 0.98], bRun: [1.12, 0.98], bl: [1.12, 0.98], br: [1.12, 0.98] } as Record<string, [number, number]>
+    : { b: [1.18, 0.9], bRun: [1.18, 0.9], bl: [1.18, 0.9], br: [1.18, 0.9] } as Record<string, [number, number]>),
 };
 const STRIDE_BONES = /UpLeg$|^UpperLeg|(Left|Right)Leg$|^LowerLeg/;
 export const PLANT = { stepAt: (55 * Math.PI) / 180, maxTwist: (100 * Math.PI) / 180, settleAt: (22 * Math.PI) / 180, settleDelay: 0.45, stepScale: 1.7, release: 14 };

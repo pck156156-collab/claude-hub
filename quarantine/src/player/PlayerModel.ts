@@ -97,7 +97,10 @@ const RELOAD_POSE = RL_OLD
  * 명치 높이로 올리고 몸에서 앞으로 띄워 팔꿈치가 아래로 떨어지는 준비 자세 (총구는 앞 아래 45도쯤). ?pis=old 로 예전
  */
 const PIS_OLD = typeof location !== 'undefined' && /[?&]pis=old\b/.test(location.search);
-const PISTOL_REST = PIS_OLD ? { x: 0.05, y: 0.06, z: 0, rx: 0, down: 0, out: 0 } : { x: 0, y: 0.2, z: 0.12, rx: 0.1, down: 0.22, out: 0.02 };
+// 권총 대기: 압축 준비 자세(참고: compressed ready) — 두 손으로 명치 앞 가까이, 팔꿈치는 옆구리로. 예전(?ready=old)은 팔을 쭉 뻗어 사타구니 앞으로 내렸음
+const PISTOL_REST = PIS_OLD ? { x: 0.05, y: 0.06, z: 0, rx: 0, down: 0, out: 0 }
+  : /[?&]ready=old\b/.test(typeof location !== 'undefined' ? location.search : '') ? { x: 0, y: 0.2, z: 0.12, rx: 0.1, down: 0.22, out: 0.02 }
+  : { x: 0, y: 0.36, z: 0.02, rx: 0.08, down: 0.3, out: 0.06 };
 /** 근접 공격 중 소총 위치 이동 (상체 좌표): 왼손에 든 채 왼쪽 허리 옆, 총구는 앞 아래로 */
 const MELEE_GUN = new THREE.Vector3(0.36, -0.42, 0.08);
 const GUN_POS = new THREE.Vector3(MUZ.x, MUZ.y - HIP_H, MUZ.z - GUN_TIP_Z);
@@ -116,7 +119,7 @@ const SQUARE = SHOULDER_OLD ? 0 : 0.55;
 /** 준비 자세(로우 레디): 총구 내림 각도(rad) · 개머리판 자리(어깨 기준 앞 · 안쪽 · 아래 m) */
 const READY_OLD = typeof location !== 'undefined' && /[?&]ready=old\b/.test(location.search);
 const ELBOW_READY = { down: [0.3, 0.32] as const, out: [0.02, 0.04] as const };
-const READY = { down: 0.6, yaw: 0.35, fwd: 0.06, in: 0.05, dn: 0.06 };
+const READY = { down: 0.6, yaw: 0.15, fwd: 0.06, in: 0.05, dn: 0.06 };
 /** 뺨 대기: 고개 숙임 · 개머리판 쪽 기울임 (rad) */
 const CHEEK = SHOULDER_OLD ? { pitch: 0, roll: 0 } : { pitch: 0.12, roll: -0.07 };
 /**
@@ -1028,13 +1031,15 @@ export class PlayerModel {
       // 달리기 ↔ 준비 자세 전환은 0.3초쯤에 걸쳐 (속도로 바로 바꾸면 출발 · 정지 때 왼팔이 한 프레임에 40° 넘게 튐)
       const rt = 1 - clamp((this.anim.speed - 2.5) / 2, 0, 1);
       this.readyRun += (rt - this.readyRun) * damp(7, this.anim.dt || 1 / 60);
-      const lr = READY_OLD || GUNS[this.shownGun].pistol ? 0
+      const isP = !!GUNS[this.shownGun].pistol;
+      const lr = READY_OLD || isP ? 0
         : (1 - Math.min(1, this.aimBlend)) * (1 - this.reloadBlend) * (1 - P.meleeW) * w * this.readyRun;
       if (lr > 0.01) {
         const fwd = this.v1.set(Math.sin(this.lastYaw), 0, Math.cos(this.lastYaw));
         // 총구는 앞 아래 + 몸 가운데 쪽으로 조금 (받침 손이 총열 덮개에 닿게)
         const inw = this.v3.crossVectors(this.up, fwd);
-        const hz = this.v2.copy(fwd).multiplyScalar(Math.cos(READY.yaw)).addScaledVector(inw, Math.sin(READY.yaw));
+        const yaw = READY.yaw;
+        const hz = this.v2.copy(fwd).multiplyScalar(Math.cos(yaw)).addScaledVector(inw, Math.sin(yaw));
         const dn = this.shownGun === 'viper' ? READY.down * 0.7 : READY.down;
         const dir = hz.multiplyScalar(Math.cos(dn)).addScaledVector(this.up, -Math.sin(dn));
         const xa = this.v3.crossVectors(this.up, dir).normalize();

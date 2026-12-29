@@ -518,12 +518,13 @@ export class AudioManager {
   bossDeath(): void {
     const c = this.gate('bossDeath', 2.4, 1, 1, true);
     if (!c) return;
-    if (this.smp('boss_death', 1.0)) return;
+    // 너무 크다는 의견: 1.0 → 0.5 (약 -6dB)
+    if (this.smp('boss_death', 0.5)) return;
     const t = c.currentTime;
-    this.tone(t, 'sawtooth', 160, 40, 0.3, 2.0, 800);
-    this.tone(t, 'square', 80, 25, 0.1, 2.0, 500);
-    this.noiseBurst(t + 0.6, 1.4, 260, 0.8, 'lowpass', 0.6);
-    this.tone(t + 0.7, 'sine', 50, 25, 0.8, 1.2);
+    this.tone(t, 'sawtooth', 160, 40, 0.15, 2.0, 800);
+    this.tone(t, 'square', 80, 25, 0.05, 2.0, 500);
+    this.noiseBurst(t + 0.6, 1.4, 260, 0.4, 'lowpass', 0.6);
+    this.tone(t + 0.7, 'sine', 50, 25, 0.4, 1.2);
   }
 
   // ───────────────────────────────────────── 9단계: 환경 이벤트
