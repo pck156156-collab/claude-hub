@@ -27,11 +27,15 @@ import heroHfUrl from '../assets/models/hero-hf.glb?url';
 const heroUrl = /[?&]hero=old\b/.test(typeof location === 'undefined' ? '' : location.search) ? heroOldUrl : heroHfUrl;
 import heroAnimsUrl from '../assets/models/hero-anims.glb?url';
 // Higgsfield 리깅 동작을 주인공 뼈대로 옮긴 것 (scripts/convert-hero-anim-hf.mjs). 기본으로 같은 이름 동작의 다리를 대신함 (?anim=old 면 예전 동작)
-import heroAnimsHfUrl from '../assets/models/hero-anims-hf.glb?url';
+import heroAnimsHfNewUrl from '../assets/models/hero-anims-hf.glb?url';
+import heroAnimsHfChargeUrl from '../assets/models/hero-anims-hf-charge.glb?url';
+/** 앞 · 옆 달리기: Higgsfield Run_02 (?run=old 면 예전 Rifle_Charge) */
+const RUN_OLD = /[?&]run=old\b/.test(typeof location === 'undefined' ? '' : location.search);
+const heroAnimsHfUrl = RUN_OLD ? heroAnimsHfChargeUrl : heroAnimsHfNewUrl;
 /** Higgsfield 동작별 원본 이동 속도 (m/s, 변환 보고값) */
-// 달리기는 모든 방향을 같은 Rifle_Charge 로 (다리만 진행 방향으로 돌림 · 뒤는 거꾸로) → 방향이 바뀌어도 한 가지 달리기
+// 달리기는 모든 방향을 같은 달리기(Run_02, 예전 Rifle_Charge)로 (다리만 진행 방향으로 돌림 · 뒤는 거꾸로) → 방향이 바뀌어도 한 가지 달리기
 const HF_CLIP_SPEED: Record<string, number> = {
-  run2: 6.08, runFire: 6.08, fl: 6.08, fr: 6.08, l: 6.08, r: 6.08, b: 2.95, bRun: 2.95, bl: 2.95, br: 2.95, walkFire2: 1.05, walkBack: 1.21,
+  ...(RUN_OLD ? { run2: 6.08, runFire: 6.08, fl: 6.08, fr: 6.08, l: 6.08, r: 6.08 } : { run2: 3.8, runFire: 3.8, fl: 3.8, fr: 3.8, l: 3.8, r: 3.8 }), b: 2.95, bRun: 2.95, bl: 2.95, br: 2.95, walkFire2: 1.05, walkBack: 1.21,
 };
 const HF_ANIM = typeof location === 'undefined' || new URLSearchParams(location.search).get('anim') !== 'old';
 import bossAnimsUrl from '../assets/models/boss-anims.glb?url';
