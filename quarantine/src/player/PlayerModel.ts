@@ -92,8 +92,14 @@ const CHEST_TWIST = -0.35;
  * fwd = 조준 방향 앞, in = 몸 안쪽(왼쪽), down = 아래 (m)
  */
 const SHOULDER_POCKET = { fwd: 0.07, in: 0.05, down: 0.04 };
-/** 기관단총(Viper): 개머리판을 어깨에 바짝 붙이지 않고 가슴 앞으로 멀리 떼어 든다 (어깨 기준 앞 · 안쪽 · 아래, m) */
-const POINT_POCKET: Partial<Record<GunId, { fwd: number; in: number; down: number }>> = { viper: { fwd: 0.3, in: 0.07, down: 0.12 } };
+/**
+ * 기관단총(Viper): 어깨에 견착하지 않는 지향사격 — 총을 가슴 아래 · 명치 높이로 내려 앞으로 내밀어 든다
+ * (개머리판은 오른쪽 옆구리 앞). 어깨 기준 앞 · 안쪽 · 아래 (m). 예전(가슴 앞 턱 높이): ?smg=old
+ */
+const SMG_OLD = typeof location !== 'undefined' && /[?&]smg=old\b/.test(location.search);
+const POINT_POCKET: Partial<Record<GunId, { fwd: number; in: number; down: number }>> = {
+  viper: SMG_OLD ? { fwd: 0.3, in: 0.07, down: 0.12 } : { fwd: 0.3, in: 0.04, down: 0.3 },
+};
 /** 긴 총 팔꿈치 방향 목표: 어깨 · 손 가운데에서 아래 · 바깥으로 (m). [왼팔(받침), 오른팔(방아쇠)] */
 const ELBOW_DOWN = { weight: 0.85, down: [0.3, 0.22] as const, out: [0.02, 0.12] as const };
 const ZERO = new THREE.Vector3();
