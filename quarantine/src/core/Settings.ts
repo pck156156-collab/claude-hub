@@ -41,7 +41,7 @@ export function loadSettings(): GameSettings {
       if (typeof v.damageNumbers === 'boolean') s.damageNumbers = v.damageNumbers;
       if (typeof v.meleeAutoTarget === 'boolean') s.meleeAutoTarget = v.meleeAutoTarget;
       if (typeof v.vibration === 'boolean') s.vibration = v.vibration;
-      if (typeof v.models3d === 'boolean') s.models3d = v.models3d;
+      // 3D 캐릭터 모델 켜고 끄기 설정은 없앰 → 예전에 꺼 둔 저장값도 무시하고 항상 켬
       if (v.controls === 'auto' || v.controls === 'touch' || v.controls === 'mouse') s.controls = v.controls;
     }
   } catch { /* 저장소 접근 불가 · 손상된 값 → 기본값 */ }

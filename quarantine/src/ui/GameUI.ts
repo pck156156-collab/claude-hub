@@ -105,7 +105,6 @@ export class GameUI {
   onDamageNumbers: ((on: boolean) => void) | null = null;
   onMeleeAuto: ((on: boolean) => void) | null = null;
   onVibration: ((on: boolean) => void) | null = null;
-  onModels3d: ((on: boolean) => void) | null = null;
   private readonly difficultyButtons: HTMLButtonElement[] = [];
   /** 소리 설정 변경 (슬라이더 · 음소거) */
   onVolume: ((kind: 'master' | 'sfx' | 'music', value: number) => void) | null = null;
@@ -137,7 +136,6 @@ export class GameUI {
       el.addEventListener('keydown', (e) => e.stopPropagation());
     }
     for (const el of document.querySelectorAll<HTMLInputElement>('[data-dmgnum]')) el.addEventListener('change', () => this.onDamageNumbers?.(el.checked));
-    for (const el of document.querySelectorAll<HTMLInputElement>('[data-models3d]')) el.addEventListener('change', () => this.onModels3d?.(el.checked));
     for (const el of document.querySelectorAll<HTMLInputElement>('[data-vibrate]')) el.addEventListener('change', () => this.onVibration?.(el.checked));
     for (const el of document.querySelectorAll<HTMLInputElement>('[data-meleeauto]')) el.addEventListener('change', () => this.onMeleeAuto?.(el.checked));
     for (const group of document.querySelectorAll('.difficulty-group')) {
@@ -269,7 +267,6 @@ export class GameUI {
     for (const el of document.querySelectorAll<HTMLInputElement>('[data-dmgnum]')) el.checked = st.damageNumbers;
     for (const el of document.querySelectorAll<HTMLInputElement>('[data-meleeauto]')) el.checked = st.meleeAutoTarget !== false;
     for (const el of document.querySelectorAll<HTMLInputElement>('[data-vibrate]')) el.checked = st.vibration !== false;
-    for (const el of document.querySelectorAll<HTMLInputElement>('[data-models3d]')) el.checked = st.models3d !== false;
   }
 
   /** 소리 설정 화면 값 동기화 (시작 · 일시정지 화면 양쪽) */

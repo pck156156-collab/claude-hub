@@ -310,7 +310,7 @@ export class Game {
     this.blobs = new BlobShadows(this.scene);
     this.zombieModels = new ZombieModels(this.scene);
     // 주소 뒤 ?models=off 또는 설정에서 끄면 이전 모델로
-    this.zombieModels.enabled = this.settings.models3d && !/[?&]models=off\b/.test(location.search);
+    this.zombieModels.enabled = !/[?&]models=off\b/.test(location.search);
     this.zombieRenderer.modeled = (z) => this.zombieModels.handles(z);
     const push = { hit: false, nx: 0, nz: 0 };
     // 쓰러지는 몸이 차 · 벽 속으로 들어가지 않게 (낮은 점만)
@@ -1459,7 +1459,6 @@ export class Game {
     this.ui.onDifficulty = (id) => { if (this.state === 'playing' || this.state === 'levelup') return; this.settings.difficulty = id; save(); this.refreshMenu(); };
     this.ui.onShake = (v) => { this.settings.shake = v; this.gameCamera.shakeScale = v; save(); };
     this.ui.onMeleeAuto = (on) => { this.settings.meleeAutoTarget = on; save(); };
-    this.ui.onModels3d = (on) => { this.settings.models3d = on; this.zombieModels.enabled = on; this.model.setSkinEnabled(on); save(); this.renderFrame(0, 1); };
     this.ui.onVibration = (on) => { this.settings.vibration = on; setHapticsEnabled(on); save(); };
     this.ui.onDamageNumbers = (on) => { this.settings.damageNumbers = on; if (!on) this.damageNumbers.clear(); save(); };
     this.gameCamera.shakeScale = this.settings.shake;
