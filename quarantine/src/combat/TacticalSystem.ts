@@ -251,8 +251,21 @@ export class TacticalSystem {
     const dr = kitMesh('kit_drone', 1.1, 'z', false, [0, Q, 0]);
     if (dr) {
       hideExcept(this.droneMesh, [this.droneLight, this.droneFlash, ...this.rotors, ...this.droneMesh.children.filter((c) => (c as THREE.Mesh).geometry?.type === 'TorusGeometry')]);
-      for (const r of this.rotors) { r.scale.setScalar(0.85); r.position.y = 0.11; }
       this.droneMesh.add(dr);
+      // 모델에 붙어 있는 날개 4개를 떼어 따로 돌린다 (둥근 원판만 돌면 도는 게 안 보였음). 원판은 흐린 잔상으로만
+      const props = splitProps(dr);
+      if (props.length === 4) {
+        for (let i = 0; i < 4; i++) {
+          const disc = this.rotors[i];
+          disc.position.set(props[i].position.x, 0.19, props[i].position.z);
+          disc.scale.set(1.3, 1, 1.3);
+          ((disc as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.16;
+          this.droneMesh.add(props[i]);
+        }
+        this.rotors.splice(0, 4, ...props);
+      } else {
+        for (const r of this.rotors) { r.scale.setScalar(0.85); r.position.y = 0.11; }
+      }
     }
     const se = kitMesh('kit_sentry', 0.95, 'z', false, [0, Q, 0]);
     if (se) {
@@ -580,7 +593,11 @@ export class TacticalSystem {
     if (dr.active) {
       this.droneMesh.position.set(dr.x, dr.y, dr.z);
       this.droneMesh.rotation.set(this.droneTarget ? 0.12 : 0.04, dr.yaw, Math.sin(this.clock * 1.3) * 0.08);
-      for (let i = 0; i < this.rotors.length; i++) this.rotors[i].rotation.y = this.clock * (i % 2 ? -60 : 60);
+      for (let i = 0; i < this.rotors.length; i++) {
+        // 2날개라 너무 빠르면 프레임마다 반 바퀴 가까이 돌아 멈춘 듯 · 거꾸로 보임 → 60fps 에서 한 프레임 약 36도
+        const r = this.rotors[i], dir = r.userData.dir as number | undefined;
+        r.rotation.y = dir !== undefined ? this.clock * 38 * dir : this.clock * (i % 2 ? -60 : 60);
+      }
       // 남은 시간 3초부터 상태 등이 깜빡임
       this.droneLight.visible = dr.t > 3 || Math.sin(this.clock * 14) > 0;
       this.flashT -= dt;
@@ -627,4 +644,73 @@ export class TacticalSystem {
     for (const x of this.kitRes.geos) x.dispose();
     for (const x of this.kitRes.mats) x.dispose();
   }
+}
+
+/**
+ * 드론 모델에서 프로펠러(위쪽 · 네 모서리 모터 둘레 삼각형)를 떼어 4개의 메시로 만든다.
+ * 각 메시는 모터 축이 원점이라 rotation.y 로 제자리에서 돈다. 본체 메시에서는 그 삼각형을 뺀다.
+ */
+function splitProps(body: THREE.Mesh): THREE.Object3D[] {
+  const src = body.geometry as THREE.BufferGeometry;
+  const idx = src.index;
+  if (!idx) return [];
+  const P = src.attributes.position;
+  src.computeBoundingBox();
+  const bb = src.boundingBox!;
+  const y0 = bb.min.y + (bb.max.y - bb.min.y) * 0.74;
+  const n = idx.count / 3;
+  const quad = new Int8Array(n).fill(-1);
+  const cen = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  const cx = new Float32Array(n), cz = new Float32Array(n), ok = new Uint8Array(n);
+  for (let t = 0; t < n; t++) {
+    let x = 0, z = 0, ymin = Infinity;
+    for (let k = 0; k < 3; k++) { const i = idx.getX(t * 3 + k); x += P.getX(i); z += P.getZ(i); ymin = Math.min(ymin, P.getY(i)); }
+    x /= 3; z /= 3; cx[t] = x; cz[t] = z;
+    if (ymin > y0 && Math.abs(x) > 0.2) {
+      ok[t] = 1;
+      if (Math.hypot(x, z) > 0.3) { const q = (x > 0 ? 1 : 0) + (z > 0 ? 2 : 0); cen[q][0] += x; cen[q][1] += z; cen[q][2]++; }
+    }
+  }
+  if (cen.some((c) => c[2] < 20)) return [];
+  const C = cen.map((c) => [c[0] / c[2], c[1] / c[2]]);
+  for (let t = 0; t < n; t++) {
+    if (!ok[t]) continue;
+    const q = (cx[t] > 0 ? 1 : 0) + (cz[t] > 0 ? 2 : 0);
+    if (Math.hypot(cx[t] - C[q][0], cz[t] - C[q][1]) < 0.34) quad[t] = q;
+  }
+  const out: THREE.Object3D[] = [];
+  const keep: number[] = [];
+  const lists: number[][] = [[], [], [], []];
+  for (let t = 0; t < n; t++) {
+    const a = idx.getX(t * 3), b = idx.getX(t * 3 + 1), c = idx.getX(t * 3 + 2);
+    if (quad[t] < 0) keep.push(a, b, c); else lists[quad[t]].push(a, b, c);
+  }
+  for (let q = 0; q < 4; q++) {
+    // 모터 축 = 이 날개 꼭짓점들의 xz 상자 가운데 (날개가 대칭이라 축과 맞음)
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const i of lists[q]) { const x = P.getX(i), z = P.getZ(i); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    const ax = (x0 + x1) / 2, az = (z0 + z1) / 2;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', src.attributes.position);
+    for (const k of ['normal', 'uv']) if (src.attributes[k]) g.setAttribute(k, src.attributes[k]);
+    g.setIndex(lists[q]);
+    const m = new THREE.Mesh(g, body.material);
+    // 공유 꼭짓점을 그대로 쓰므로 메시 위치로 축을 옮긴다: 축이 원점에 오게 안쪽 그룹으로 감싼다
+    const inner = m;
+    inner.position.set(-ax, 0, -az);
+    const pivot = new THREE.Group();
+    pivot.position.set(ax, 0, az);
+    // 대각선끼리 같은 방향 (실제 쿼드콥터처럼)
+    pivot.userData.dir = q === 0 || q === 3 ? 1 : -1;
+    pivot.add(inner);
+    inner.castShadow = true;
+    inner.frustumCulled = false;
+    out.push(pivot);
+  }
+  const g = new THREE.BufferGeometry();
+  for (const k of Object.keys(src.attributes)) g.setAttribute(k, src.attributes[k]);
+  g.setIndex(keep);
+  g.computeBoundingBox(); g.computeBoundingSphere();
+  body.geometry = g;
+  return out;
 }

@@ -332,6 +332,16 @@ const _g3 = new THREE.Vector3();
 const _q2 = new THREE.Quaternion();
 const _q3 = new THREE.Quaternion();
 const _yawQ = new THREE.Quaternion();
+const _leanQ = new THREE.Quaternion();
+const _lv = new THREE.Vector3();
+const _la = new THREE.Vector3();
+/**
+ * 가속 기울기: 출발하면 앞으로, 멈추면 살짝 뒤로, 달리다 방향을 틀면 안쪽으로 몸이 기운다 (발 디딘 땅을 축으로 몸 전체).
+ * 게임 이동은 0.1초 만에 최고 속도 · 0.08초 만에 정지라, 몸이 반응하지 않으면 미끄러지듯 딱딱 멈췄다.
+ * 기울기 = k × (지금 속도 - 늦게 따라오는 속도). 늦은 속도가 lag 초 정도로 따라오므로 출발 · 정지 · 꺾기 뒤 약 0.3초 동안 기운다.
+ * 계속 원을 그리며 달리면 원 안쪽으로 기운 채 유지. ?lean=old 로 끔
+ */
+const LEAN = { k: 0.03, max: (10 * Math.PI) / 180, lag: 0.22, w: 18, off: typeof location !== 'undefined' && /[?&]lean=old\b/.test(location.search) };
 const DEG = Math.PI / 180;
 const _m2 = new THREE.Matrix4();
 const _Y = new THREE.Vector3(0, 1, 0);
@@ -378,6 +388,10 @@ export class PlayerSkin {
   private readonly weightV = new Map<string, number>();
   private moveFlat = 0;
   private strideGain = 1;
+  /** 가속 기울기: 지난 프레임 속도 (조준 기준 앞 · 왼쪽) · 기울기 스프링 (앞 · 왼쪽, rad) */
+  private readonly velLag = new THREE.Vector3();
+  private readonly leanW = new THREE.Vector3();
+  private readonly leanWV = new THREE.Vector3();
   private tracked: { bone: THREE.Object3D; leg: boolean; restQ: THREE.Quaternion; procQ: THREE.Quaternion }[] = [];
   private readonly restBodyP = new THREE.Vector3();
   private readonly procBodyP = new THREE.Vector3();
@@ -869,6 +883,7 @@ export class PlayerSkin {
       const parts = this.abdomen ? [this.abdomen, this.torso] : [this.torso];
       for (const o of parts) { o.getWorldQuaternion(_q2); setWorld(o, _q2.premultiply(_yawQ.setFromAxisAngle(_Y, -hy / parts.length)), null); }
     }
+    this.applyLean(a);
     // 동작 다리: 발(IK 뼈)을 정강이 끝에 놓고, 낮은 발이 땅에 닿게 몸 높이 보정
     if (this.legW > 1e-3) {
       const hy = this.holder.matrixWorld.elements[13];
@@ -934,6 +949,36 @@ export class PlayerSkin {
     this.clipGunQ.setFromRotationMatrix(_m);
     for (let i = 0; i < 2; i++) this.arms[i].b.getWorldPosition(this.clipElbow[i]);
     this.clipW = this.upW;
+  }
+
+  /** 가속 기울기 (LEAN): 몸이 받는 가속 방향으로 몸 전체를 발밑 땅을 축으로 기울인다 */
+  private applyLean(a: AnimInput): void {
+    if (LEAN.off || a.dt <= 0) return;
+    // 세계 속도 = 조준 기준 앞(+z) · 왼쪽(+x) 성분을 세계로
+    this.holder.getWorldQuaternion(_q2);
+    const v = _lv.set(a.lateral, 0, a.forward).applyQuaternion(_q2).setY(0);
+    if (a.dead || a.plant === false) v.set(0, 0, 0);
+    this.velLag.lerp(v, 1 - Math.exp(-a.dt / LEAN.lag));
+    // 목표 기울기 (세계 수평 벡터, 크기 = rad)
+    const t = _la.subVectors(v, this.velLag).multiplyScalar(LEAN.k);
+    if (t.length() > LEAN.max) t.setLength(LEAN.max);
+    // 임계 감쇠 스프링으로 부드럽게 (속도가 0.1초 만에 바뀌어도 툭 꺾이지 않게)
+    const w = LEAN.w, dt = a.dt, e = Math.exp(-w * dt);
+    const d = _g3.subVectors(this.leanW, t);
+    const c = _f.copy(this.leanWV).addScaledVector(d, w).multiplyScalar(dt);
+    this.leanW.copy(t).add(d.add(c).multiplyScalar(e));
+    this.leanWV.addScaledVector(c, -w).multiplyScalar(e);
+    const ang = this.leanW.length() * this.legW;
+    if (ang < 1e-3) return;
+    _la.crossVectors(_Y, _lv.copy(this.leanW).normalize()).normalize();
+    _leanQ.setFromAxisAngle(_la, ang);
+    // 축: 몸 바로 아래 땅
+    const gy = this.holder.matrixWorld.elements[13];
+    this.root.getWorldPosition(_e);
+    _f.set(_e.x, gy, _e.z);
+    _e.sub(_f).applyQuaternion(_leanQ).add(_f);
+    this.root.getWorldQuaternion(_q2);
+    setWorld(this.root, _q2.premultiply(_leanQ), _e);
   }
 
   /**
