@@ -339,6 +339,10 @@ const _q3 = new THREE.Quaternion();
 const _yawQ = new THREE.Quaternion();
 const _leanQ = new THREE.Quaternion();
 const _q4 = new THREE.Quaternion();
+/** 서 있을 때 골반이 앞으로 나와 보이는 것 다듬기. ?stand=old 로 끔 */
+const STAND_OLD = typeof location !== 'undefined' && /[?&]stand=old\b/.test(location.search);
+/** [배 숙임, 가슴 숙임 (rad), 골반을 발 위로 뒤로 옮기는 거리 (m)] */
+const STAND_PITCH = [0.11, 0.05, 0.09];
 const _lv = new THREE.Vector3();
 const _la = new THREE.Vector3();
 /**
@@ -891,6 +895,31 @@ export class PlayerSkin {
       for (const o of parts) { o.getWorldQuaternion(_q2); setWorld(o, _q2.premultiply(_yawQ.setFromAxisAngle(_Y, -hy / parts.length)), null); }
     }
     this.applyLean(a);
+    // 서 있을 때: 대기 동작이 골반을 앞으로 내밀고 상체를 뒤로 젖혀 배가 튀어나온 듯 보였다 → 허리 위를 앞으로 조금 숙여 어깨를 골반 위로
+    if (!STAND_OLD && !a.dead && this.abdomen) {
+      const st = (1 - Math.min(1, a.speed / 1.5)) * this.legW;
+      if (st > 0.01) {
+        this.holder.getWorldQuaternion(_q2);
+        const fw = _lv.set(0, 0, 1).applyQuaternion(_q2).setY(0).normalize();
+        const ax = _la.crossVectors(_Y, fw).normalize();
+        // 골반을 발 위로 뒤로 옮기고(발은 제자리 · 무릎으로 받음)
+        if (STAND_PITCH[2] > 0) {
+          const tips = [this.tipPos(this.legs[0], _g1).clone(), this.tipPos(this.legs[1], _g2).clone()];
+          const fq = [this.legs[0].c.getWorldQuaternion(new THREE.Quaternion()), this.legs[1].c.getWorldQuaternion(new THREE.Quaternion())];
+          this.root.getWorldPosition(_e).addScaledVector(fw, -STAND_PITCH[2] * st);
+          this.root.getWorldQuaternion(_q2);
+          setWorld(this.root, _q2, _e);
+          for (let i = 0; i < 2; i++) {
+            const L = this.legs[i];
+            this.solve(L, tips[i], L.b.getWorldPosition(_g3).addScaledVector(fw, 0.3));
+            this.tipPos(L, _f);
+            setWorld(L.c, fq[i], _f);
+          }
+        }
+        const parts: [THREE.Object3D, number][] = [[this.abdomen, STAND_PITCH[0]], [this.torso, STAND_PITCH[1]]];
+        for (const [o, ang] of parts) { o.getWorldQuaternion(_q2); setWorld(o, _q2.premultiply(_leanQ.setFromAxisAngle(ax, ang * st)), null); }
+      }
+    }
     // 동작 다리: 발(IK 뼈)을 정강이 끝에 놓고, 낮은 발이 땅에 닿게 몸 높이 보정
     if (this.legW > 1e-3) {
       const hy = this.holder.matrixWorld.elements[13];
