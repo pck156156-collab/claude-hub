@@ -119,6 +119,7 @@ const SQUARE = SHOULDER_OLD ? 0 : 0.55;
 /** 준비 자세(로우 레디): 총구 내림 각도(rad) · 개머리판 자리(어깨 기준 앞 · 안쪽 · 아래 m) */
 const READY_OLD = typeof location !== 'undefined' && /[?&]ready=old\b/.test(location.search);
 const ELBOW_READY = { down: [0.3, 0.22] as const, out: [0.04, 0.12] as const };
+const MOVEGUN_OLD = typeof location !== 'undefined' && /[?&]movegun=old\b/.test(location.search);
 const READY_LOW: Record<string, number> = { bulldog: 0.12, havoc: 0.12, hawk: 0.1 };
 const READY = { down: 0.5, yaw: 0.05, fwd: 0.05, in: 0.0, dn: 0.02 };
 /** 뺨 대기: 고개 숙임 · 개머리판 쪽 기울임 (rad) */
@@ -1030,7 +1031,8 @@ export class PlayerModel {
       // 준비 자세 (쏘지 않을 때, 참고: 로우 레디): 개머리판은 오른쪽 어깨 · 겨드랑이에 붙이고 총구는 앞 아래 약 40도.
       // 동작 원본은 총을 몸 앞을 가로질러(총구가 왼쪽 아래) 들어 어색했음. 빨리 달릴 때는 원본(가슴 앞 비껴 들기) 그대로. ?ready=old 로 예전
       // 달리기 ↔ 준비 자세 전환은 0.3초쯤에 걸쳐 (속도로 바로 바꾸면 출발 · 정지 때 왼팔이 한 프레임에 40° 넘게 튐)
-      const rt = 1 - clamp((this.anim.speed - 2.5) / 2, 0, 1);
+      // 이동 중에도 준비 자세 (참고: 이동 · 순찰 땐 로우 레디). 예전엔 달리면 동작 원본대로 총을 눈높이에 견착한 채 달려 조준하는 것처럼 보였음. ?movegun=old 로 예전
+      const rt = MOVEGUN_OLD ? 1 - clamp((this.anim.speed - 2.5) / 2, 0, 1) : 1;
       this.readyRun += (rt - this.readyRun) * damp(7, this.anim.dt || 1 / 60);
       const isP = !!GUNS[this.shownGun].pistol;
       const lr = READY_OLD || isP ? 0
