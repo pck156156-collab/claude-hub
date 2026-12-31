@@ -12,7 +12,9 @@ import { SPECIAL_EVENTS } from './SpecialEvents';
 /** ?decor=old: 장식 단색 재질 합치기 끔 */
 const DECOR_OLD = typeof location !== 'undefined' && /[?&]decor=old\b/.test(location.search);
 import { StaticBatch, worldUV } from './StaticBatch';
-import { contactShadowTexture, decalTexture, facadeTexture, setTextureSink, shutterTexture } from './textures';
+import { contactShadowTexture, decalTexture, facadeTexture, noiseDecal, setTextureSink, shutterTexture } from './textures';
+import { DECAL_OLD } from './scatter';
+import { WEATHER_OFF, weatherTree } from '../render/Weathering';
 
 interface FacadeMats { trim: THREE.MeshStandardMaterial; plinth: THREE.MeshStandardMaterial; metal: THREE.MeshStandardMaterial; ac: THREE.MeshStandardMaterial; shutter: THREE.MeshStandardMaterial; dark: THREE.MeshStandardMaterial }
 import { pbrMaterial, setPbrDetail } from './pbrTextures';
@@ -102,6 +104,8 @@ export class World {
     this.placeHfProps();
     this.batch.build(this.root, 'props');
     for (const [key, c] of this.decorCells) { c.group.name = `decor-${key}`; c.batch.build(c.group, 'decor'); this.root.add(c.group); }
+    // 비주얼 개편 2단계: 벽 · 바닥 · 소품 재질에 풍화 (작은 바닥 장식 · 먼 실루엣은 제외)
+    for (const ch of this.root.children) if (!ch.name.startsWith('decor-')) weatherTree(ch);
     this.skyline.name = 'skyline';
     this.root.add(this.skyline);
     this.buildAsh();
@@ -463,6 +467,7 @@ export class World {
   private buildMarkings(): void {
     const white = new THREE.MeshStandardMaterial({ color: 0xd6d3c8, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
     const yellow = new THREE.MeshStandardMaterial({ color: 0xc89a2a, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+    white.userData.paint = yellow.userData.paint = true;
     const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     const y = 0.008;
     const L = 80;
@@ -747,7 +752,11 @@ export class World {
         const pz = horizontal ? cz : cz + off;
         const pw = horizontal ? len / pieces : 0.4;
         const pd = horizontal ? 0.4 : len / pieces;
-        this.batch.add(box, mat, px, h / 2, pz, 0, 0, 0, pw, h, pd);
+        // 비주얼 개편 2단계: 반듯한 상자가 줄지어 선 느낌 → 조각마다 살짝 기울고 어긋남 (충돌 상자는 그대로)
+        // (맵 난수는 건드리지 않음 — 이후 배치가 바뀌지 않게 위치로 만든 값)
+        const hh = (k: number) => { const v = Math.sin(px * 12.9898 + pz * 78.233 + k) * 43758.5453; return v - Math.floor(v) - 0.5; };
+        const tilt = WEATHER_OFF ? 0 : hh(1) * 0.1, yaw = WEATHER_OFF ? 0 : hh(2) * 0.12;
+        this.batch.add(box, mat, px, h / 2, pz, horizontal ? 0 : tilt, yaw, horizontal ? tilt : 0, pw, h, pd);
         this.collision.addBox(px, pz, pw, pd, 0, h);
       }
     }
@@ -877,8 +886,8 @@ export class World {
 
   private buildDecals(): void {
     const kinds: ('stain' | 'scorch' | 'blood')[] = ['stain', 'scorch', 'blood'];
-    const mats = kinds.map((k) => new THREE.MeshStandardMaterial({
-      map: decalTexture(k), transparent: true, depthWrite: false, roughness: k === 'stain' ? 0.25 : 0.9,
+    const mats = kinds.map((k, i) => new THREE.MeshStandardMaterial({
+      map: DECAL_OLD ? decalTexture(k) : noiseDecal(k === 'stain' ? 'stain' : k, 13 + i * 7), transparent: true, depthWrite: false, roughness: k === 'stain' ? 0.25 : 0.9,
       polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
     }));
     const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);

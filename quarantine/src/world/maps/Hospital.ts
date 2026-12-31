@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { World } from '../World';
-import { groundScatter } from '../scatter';
+import { DECAL_OLD, groundScatter } from '../scatter';
+import { pbrMaterial } from '../pbrTextures';
 import { clutter, deco, ground, lampPost, paint, paintMaterial, perimeter, solid, stains, tallStructure } from './common';
 
 /**
@@ -28,8 +29,10 @@ export function buildHospital(w: World): void {
     paint(w, white, 0, zr - 2.5, 70, 0.12);
   }
   paint(w, blue, -10, -14, 3.2, 5); // 장애인 주차 칸
-  paint(w, curb, 4, 22, 46, 6); // 응급실 앞 보도
-  paint(w, curb, -14, 20, 28, 3.2); // 외부 복도 바닥
+  // 비주얼 개편 2단계: 하얗게 뜨던 단색 보도 → 콘크리트 블록 사진 재질 (?decal=old 로 예전)
+  const walk = (sx: number, sz: number) => DECAL_OLD ? curb : pbrMaterial('pavement', sx / 3, sz / 3, { roughness: 1, color: 0x939b9b, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  paint(w, walk(46, 6), 4, 22, 46, 6); // 응급실 앞 보도
+  paint(w, walk(28, 3.2), -14, 20, 28, 3.2); // 외부 복도 바닥
   // 응급차 진입로 화살표 · "EMERGENCY" 띠
   const red = paintMaterial(0xa02a22);
   paint(w, red, 4, 15.5, 14, 0.5);
@@ -41,7 +44,7 @@ export function buildHospital(w: World): void {
   // ── 본관 (북쪽): 높은 병원 건물 + 응급실 출입구
   w.building(4, 36, 40, 16, 16, 0.25, ['#c4c6bc', '#8a8e88'], 600);
   // 응급실 캐노피: 기둥 4개(충돌) + 지붕(충돌 없음, 머리 위)
-  const pillar = new THREE.MeshStandardMaterial({ color: 0xb8bab2, roughness: 0.8 });
+  const pillar = new THREE.MeshStandardMaterial({ color: DECAL_OLD ? 0xb8bab2 : 0x9fa39d, roughness: 0.85 });
   for (const [x, z] of [[-3, 23], [11, 23], [-3, 27.6], [11, 27.6]] as [number, number][]) {
     w.batch.add(new THREE.CylinderGeometry(0.28, 0.28, 4, 10), pillar, x, 2, z);
     w.collision.addCircle(x, z, 0.3, 4);
@@ -110,7 +113,7 @@ export function buildHospital(w: World): void {
   w.props.truck(36, -38, 0.2);
 
   // ── 임시 의료 천막 구역 (동쪽)
-  const canvas = new THREE.MeshStandardMaterial({ color: 0xa8a88c, roughness: 1 });
+  const canvas = new THREE.MeshStandardMaterial({ color: DECAL_OLD ? 0xa8a88c : 0x7c7e64, roughness: 1 }); // 군용 천막 올리브빛 (하얗게 뜨지 않게)
   const cross = new THREE.MeshStandardMaterial({ color: 0xc02a20, roughness: 0.8 });
   const tent = (x: number, z: number, ry: number) => {
     solid(w, canvas, x, z, 5, 1.8, 4, ry);

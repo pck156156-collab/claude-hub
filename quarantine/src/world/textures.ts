@@ -343,3 +343,74 @@ export function contactShadowTexture(): THREE.CanvasTexture {
   ctx.fillRect(0, 0, W, H);
   return toTexture(c);
 }
+
+/**
+ * 비주얼 개편 2단계: 바닥 데칼을 잡음 모양으로 (둥글고 흐린 '떠 있는 그림자 덩어리' 대신 가장자리가 불규칙하고 또렷한 얼룩).
+ * 픽셀 단위로 만든다 — 바깥 테두리는 항상 투명 (사각형 경계 안 보이게)
+ */
+export type NoiseDecalKind = 'puddle' | 'oil' | 'stain' | 'scorch' | 'blood' | 'grime';
+export function noiseDecal(kind: NoiseDecalKind, seed: number, size = 128): THREE.CanvasTexture {
+  const S = size;
+  const [c, ctx] = canvas(S, S);
+  const img = ctx.createImageData(S, S);
+  const rng = new Random(seed);
+  const G = 64;
+  const grid = new Float32Array((G + 1) * (G + 1));
+  for (let i = 0; i < grid.length; i++) grid[i] = rng.next();
+  const vn = (x: number, y: number) => {
+    x = ((x % G) + G) % G; y = ((y % G) + G) % G;
+    const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const a = grid[iy * (G + 1) + ix], b = grid[iy * (G + 1) + ix + 1], c2 = grid[(iy + 1) * (G + 1) + ix], d = grid[(iy + 1) * (G + 1) + ix + 1];
+    return a + (b - a) * sx + (c2 - a) * sy + (a - b - c2 + d) * sx * sy;
+  };
+  const fbm = (x: number, y: number) => vn(x, y) * 0.5 + vn(x * 2.03 + 5.2, y * 2.03 + 1.7) * 0.28 + vn(x * 4.1 + 9.1, y * 4.1 + 3.3) * 0.14 + vn(x * 8.3 + 2.2, y * 8.3 + 7.7) * 0.08;
+  const sm = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const col: Record<NoiseDecalKind, [number, number, number]> = {
+    puddle: [34, 38, 42], oil: [10, 10, 12], stain: [30, 26, 20], scorch: [12, 10, 9], blood: [62, 6, 6], grime: [44, 38, 28],
+  };
+  const [cr, cg, cb] = col[kind];
+  // 데칼마다 무작위 오프셋 (같은 종류도 모양이 다르게)
+  const ox = rng.range(0, 40), oy = rng.range(0, 40);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = x / S - 0.5, v = y / S - 0.5;
+    const r = Math.hypot(u, v) * 2; // 0 중심 → 1 가장자리
+    const n = fbm(ox + u * 6, oy + v * 6);
+    let a = 0, k = 1;
+    if (kind === 'puddle') {
+      const m = n - r * 0.75;
+      a = sm(0.02, 0.05, m) * 0.42 + sm(0.02, 0.035, m) * (1 - sm(0.035, 0.09, m)) * 0.2; // 젖은 가장자리가 조금 더 진함
+      k = 1 - fbm(ox + u * 20, oy + v * 20) * 0.25;
+    } else if (kind === 'oil' || kind === 'stain') {
+      const m = n - r * 0.8;
+      a = sm(0.0, 0.05, m) * (kind === 'oil' ? 0.62 : 0.45);
+      // 주변에 떨어진 작은 방울
+      const d = fbm(ox + 30 + u * 22, oy + v * 22);
+      a = Math.max(a, sm(0.72, 0.76, d) * (1 - sm(0.6, 0.95, r)) * 0.5);
+      k = 0.8 + fbm(ox + u * 18, oy + v * 18) * 0.4;
+    } else if (kind === 'scorch') {
+      const ang = Math.atan2(v, u);
+      const ray = vn(ang * 4 + 20 + ox, 3.3) * 0.5 + vn(ang * 11 + ox, 9.1) * 0.5; // 사방으로 뻗는 그을음 줄기
+      const reach = 0.35 + ray * 0.6 + (n - 0.5) * 0.3;
+      a = (1 - sm(reach * 0.35, reach, r)) * 0.85;
+      a *= 0.75 + n * 0.35;
+    } else if (kind === 'blood') {
+      const m = n - r * 0.95;
+      a = sm(0.0, 0.03, m) * 0.7;
+      const d = fbm(ox + 50 + u * 26, oy + v * 26);
+      a = Math.max(a, sm(0.74, 0.77, d) * (1 - sm(0.5, 0.9, r)) * 0.7);
+    } else {
+      const m = fbm(ox + u * 3.2, oy + v * 3.2);
+      a = sm(0.35, 0.8, m) * (1 - sm(0.45, 1.0, r)) * 0.26;
+      a *= 0.6 + fbm(ox + u * 16, oy + v * 16) * 0.7;
+    }
+    if (r > 0.98) a = 0;
+    const i = (y * S + x) * 4;
+    img.data[i] = cr * k; img.data[i + 1] = cg * k; img.data[i + 2] = cb * k; img.data[i + 3] = Math.max(0, Math.min(1, a)) * 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  textureSink?.push(t);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}

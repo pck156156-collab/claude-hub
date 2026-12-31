@@ -17,7 +17,7 @@ export class PropFactory {
   constructor(private batch: StaticBatch, private readonly collision: CollisionWorld, private readonly rng: Random) {
     const rust = rustTexture(31, '#6a6a66');
     this.mats = {
-      concrete: new THREE.MeshStandardMaterial({ color: 0x9a978f, roughness: 0.95 }),
+      concrete: new THREE.MeshStandardMaterial({ color: /[?&]weather=old\b/.test(location.search) ? 0x9a978f : 0x86837b, roughness: 0.95 }),
       concreteDark: new THREE.MeshStandardMaterial({ color: 0x6a6862, roughness: 0.95 }),
       hazard: new THREE.MeshStandardMaterial({ map: hazardTexture(), roughness: 0.8 }),
       crate: new THREE.MeshStandardMaterial({ map: crateTexture(), roughness: 0.9 }),
@@ -182,7 +182,7 @@ export class PropFactory {
   barrier(x: number, z: number, ry: number, hazard = false) {
     const lean = this.rng.range(-0.03, 0.03);
     // Higgsfield 콘크리트 방호벽 모델 (경고 무늬 줄은 노란빛)
-    if (this.model('prop_barrier', x, z, ry, 3.0, propMaterial('prop_barrier', hazard ? 0xe0c870 : 0xffffff), [lean, 0], 0, 0.86 / ((propUnit('prop_barrier')?.h ?? 0.29) * 3.0))) {
+    if (this.model('prop_barrier', x, z, ry, 3.0, propMaterial('prop_barrier', hazard ? 0xc4b070 : 0xa9a59c), [lean, 0], 0, 0.86 / ((propUnit('prop_barrier')?.h ?? 0.29) * 3.0))) {
       this.collision.addBox(x, z, 3.0, 0.62, ry, 0.82);
       return;
     }

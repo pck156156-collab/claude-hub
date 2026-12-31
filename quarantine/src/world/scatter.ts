@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import type { World } from './World';
-import { setTextureSinkPush } from './textures';
+import { noiseDecal, setTextureSinkPush } from './textures';
+
+/** 비주얼 개편 2단계: 잡음 모양 데칼 (?decal=old 로 예전 둥근 얼룩) */
+export const DECAL_OLD = typeof location !== 'undefined' && /[?&]decal=old\b/.test(location.search);
 
 /**
  * 바닥 디테일 (판정 · 충돌 없음, 장식 구역에 넣어 품질별 표시 거리 · 낮음 품질에서 숨김):
@@ -189,8 +192,9 @@ export function groundScatter(w: World, o: ScatterOptions): void {
     map, transparent: true, depthWrite: false, roughness: rough, metalness: metal,
     polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5,
   });
-  const puddleMats = [decal(puddleTexture(false, 7), 0.08), decal(puddleTexture(false, 19), 0.08)];
-  const oilMat = decal(puddleTexture(true, 31), 0.2);
+  const puddleMats = DECAL_OLD ? [decal(puddleTexture(false, 7), 0.08), decal(puddleTexture(false, 19), 0.08)]
+    : [decal(noiseDecal('puddle', 7, 256), 0.04), decal(noiseDecal('puddle', 19, 256), 0.04), decal(noiseDecal('puddle', 43, 256), 0.04)];
+  const oilMat = DECAL_OLD ? decal(puddleTexture(true, 31), 0.2) : decal(noiseDecal('oil', 31), 0.25);
   const noCast = { cast: false };
   const free = (x: number, z: number, rad: number) => !w.isReserved(x, z, 0.5) && !w.collision.overlapsCircle(x, z, rad);
   const pick = <T>(a: T[]) => a[r.int(0, a.length - 1)];
@@ -246,7 +250,8 @@ export function groundScatter(w: World, o: ScatterOptions): void {
   }
 
   // 4. 넓은 때 · 흙먼지 얼룩 (크고 옅게): 바닥 색에 얼룩덜룩한 변화
-  const grimeMats = [grimeTexture(5, [58, 48, 34]), grimeTexture(23, [30, 30, 28]), grimeTexture(41, [72, 64, 50])].map((t) => decal(t, 1));
+  const grimeMats = (DECAL_OLD ? [grimeTexture(5, [58, 48, 34]), grimeTexture(23, [30, 30, 28]), grimeTexture(41, [72, 64, 50])]
+    : [noiseDecal('grime', 5), noiseDecal('grime', 23), noiseDecal('grime', 41)]).map((t) => decal(t, 1));
   for (let i = 0; i < (o.grime ?? 0); i++) {
     const x = r.range(-half, half), z = r.range(-half, half);
     if (w.isReserved(x, z, 0)) continue;

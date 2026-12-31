@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PostFX, POSTFX_OFF } from '../render/PostFX';
+import { WX_LITE } from '../render/Weathering';
 import { installGrade } from '../render/Grade';
 import { makeEnvMap } from '../render/Environment';
 /** 환경광 지도 세기 */
@@ -570,6 +571,7 @@ export class Game {
     // 화면 후처리(블룸 · 합성)는 보통 이상, 앰비언트 오클루전은 높음만
     this.postfx.enabled = q.post;
     this.postfx.aoEnabled = level === 'high';
+    WX_LITE.value = level === 'low' ? 1 : 0;
     // 그림자 가장자리: 높음은 부드럽게(PCFSoft), 보통은 PCF
     const shadowType = level === 'high' && !POSTFX_OFF ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     const typeChanged = this.renderer.shadowMap.type !== shadowType;

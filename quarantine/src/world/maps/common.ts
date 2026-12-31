@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { WORLD_CONFIG } from '../../config/GameConfig';
 import { Random } from '../../core/random';
-import { decalTexture, rustTexture } from '../textures';
+import { decalTexture, noiseDecal, rustTexture } from '../textures';
+import { DECAL_OLD } from '../scatter';
 import { pbrMaterial } from '../pbrTextures';
 import type { World } from '../World';
 
@@ -28,7 +29,9 @@ export function paint(w: World, mat: THREE.Material, x: number, z: number, sx: n
 const PAINT = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 
 export function paintMaterial(color: number, offset = -3): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ color, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: offset, polygonOffsetUnits: offset });
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: offset, polygonOffsetUnits: offset });
+  m.userData.paint = true;
+  return m;
 }
 
 /** 외곽 벽 (실제 이동 제한은 CollisionWorld.bound) */
@@ -101,8 +104,8 @@ const POLE = new THREE.CylinderGeometry(0.09, 0.12, 1, 8);
 
 /** 바닥 얼룩 (장식 구역에 넣어 품질별 표시 거리 적용) */
 export function stains(w: World, count: number, kinds: ('stain' | 'scorch' | 'blood')[], half = 46): void {
-  const mats = kinds.map((k) => new THREE.MeshStandardMaterial({
-    map: decalTexture(k), transparent: true, depthWrite: false, roughness: k === 'stain' ? 0.25 : 0.9,
+  const mats = kinds.map((k, i) => new THREE.MeshStandardMaterial({
+    map: DECAL_OLD ? decalTexture(k) : noiseDecal(k, 61 + i * 11), transparent: true, depthWrite: false, roughness: k === 'stain' ? 0.25 : 0.9,
     polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
   }));
   for (let i = 0; i < count; i++) {
