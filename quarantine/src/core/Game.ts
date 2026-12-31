@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import { PostFX, POSTFX_OFF } from '../render/PostFX';
+import { installGrade } from '../render/Grade';
+import { makeEnvMap } from '../render/Environment';
+/** 환경광 지도 세기 */
+const ENV_INTENSITY = 0.6;
 import { CAMERA_CONFIG, DEFAULT_QUALITY, MOBILE_DEFAULT_QUALITY, PLAYER_CONFIG, QUALITY_PRESETS, QualityLevel, RENDER_CONFIG, SIMULATION, ZOMBIE_TYPES } from '../config/GameConfig';
 import { GameCamera } from '../camera/GameCamera';
 import { DamageableRegistry } from '../combat/Damageable';
@@ -267,6 +272,16 @@ export class Game {
   /** 탈출 모드인지 (이번 판 규칙 기준) */
   get extractionMode(): boolean { return EXTRACTION.modes.includes(this.rules.mode.id); }
   /** 이번 판 생존 시간 (WaveSystem 기준, 실제 진행된 게임 시간만) */
+  private readonly postfx: PostFX;
+  /** 맵 조명색으로 환경광 지도 (하늘 → 안개(지평선) → 바닥) */
+  private applyEnv(): void {
+    if (POSTFX_OFF) return;
+    const L = this.world.def.lighting;
+    this.world.setEnvironment(makeEnvMap(this.renderer, L.hemiSky, L.fog, L.hemiGround), ENV_INTENSITY);
+  }
+  /** 시험용: 다른 카메라로 같은 후처리를 거쳐 그림 */
+  drawScene(cam: THREE.PerspectiveCamera): void { this.postfx.render(this.scene, cam); }
+
   get playTime(): number {
     return this.waves.time;
   }
@@ -284,10 +299,13 @@ export class Game {
     // PCFSoft 보다 가벼운 PCF (그림자 가장자리 4배 샘플 → 1배)
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    installGrade(this.renderer);
     this.renderer.toneMappingExposure = RENDER_CONFIG.exposure;
+    this.postfx = new PostFX(this.renderer);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.world = new World(this.scene, this.collision, MAPS[this.settings.map] ?? MAPS.city);
+    this.applyEnv();
     this.gameCamera = new GameCamera(window.innerWidth / window.innerHeight);
     this.input = new InputManager(canvas);
 
@@ -549,9 +567,16 @@ export class Game {
     this.effects.setDensity(q.particles);
     this.damageNumbers.limit = q.damageNumbers;
     document.getElementById('app')?.classList.toggle('post', q.post);
+    // 화면 후처리(블룸 · 합성)는 보통 이상, 앰비언트 오클루전은 높음만
+    this.postfx.enabled = q.post;
+    this.postfx.aoEnabled = level === 'high';
+    // 그림자 가장자리: 높음은 부드럽게(PCFSoft), 보통은 PCF
+    const shadowType = level === 'high' && !POSTFX_OFF ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    const typeChanged = this.renderer.shadowMap.type !== shadowType;
+    this.renderer.shadowMap.type = shadowType;
     this.renderer.shadowMap.enabled = q.shadowMapSize > 0;
     this.blobs?.setRealShadows(q.shadowMapSize > 0);
-    if (shadowsBefore !== this.renderer.shadowMap.enabled) {
+    if (shadowsBefore !== this.renderer.shadowMap.enabled || typeChanged) {
       // 그림자 켜기/끄기는 셰이더가 바뀌므로 재질을 다시 컴파일
       this.scene.traverse((o) => {
         const m = (o as THREE.Mesh).material;
@@ -1580,6 +1605,7 @@ export class Game {
     this.retiredFrames = 3;
     this.world.dispose();
     this.world = new World(this.scene, this.collision, MAPS[id]);
+    this.applyEnv();
     this.zombies.nav.rebuild(this.collision);
     this.zombies.nav.update(this.world.spawnPoint.x, this.world.spawnPoint.z, true);
     this.env.setWorld(this.world);
@@ -2286,7 +2312,7 @@ export class Game {
     this.damageNumbers.update(dt, this.gameCamera.camera, window.innerWidth, window.innerHeight);
     if (draw && !this.contextLost) {
       this.gameCamera.applyShake();
-      this.renderer.render(this.scene, this.gameCamera.camera);
+      this.postfx.render(this.scene, this.gameCamera.camera);
       this.gameCamera.restoreShake();
       if (this.retiredFrames > 0 && --this.retiredFrames === 0) { for (const t of this.retiredTextures) t.dispose(); this.retiredTextures = []; }
     }

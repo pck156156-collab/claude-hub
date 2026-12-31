@@ -224,6 +224,7 @@ export class World {
 
   /** 맵 정리: 메시 · 재질 · 텍스처 · 조명 · 충돌 데이터 제거 (다른 맵을 불러오기 전에 호출) */
   dispose(): void {
+    if (this.envMap) { this.envMap.dispose(); this.envMap = null; this.sceneRef.environment = null; this.sceneRef.environmentIntensity = 1; }
     this.root.traverse((o) => {
       // 메시 · 점(재) · 선 모두: 지오메트리 · 재질 · 텍스처 정리
       const m = o as THREE.Mesh;
@@ -349,6 +350,18 @@ export class World {
     this.applyLights();
   }
 
+  private envMap: THREE.WebGLRenderTarget | null = null;
+  private envI = 0;
+  private sceneRef!: THREE.Scene;
+  /** 환경광 지도 설정 (Game 이 렌더러로 만들어 넘김). null 이면 끔 */
+  setEnvironment(rt: THREE.WebGLRenderTarget | null, intensity: number): void {
+    this.envMap?.dispose();
+    this.envMap = rt; this.envI = intensity;
+    this.sceneRef.environment = rt ? rt.texture : null;
+    if (!rt) this.sceneRef.environmentIntensity = 1;
+    this.applyLights();
+  }
+
   private applyLights(): void {
     if (!this.hemi) return;
     const L = this.def.lighting, k = this.showcaseK;
@@ -358,6 +371,11 @@ export class World {
     this.hemi.groundColor.setHex(L.hemiGround).lerp(_gray, 0.7 * k);
     this.hemi.color.setHex(L.hemiSky).lerp(_white, 0.35 * k);
     this.sun.intensity = L.sunIntensity * (1 + 0.6 * k) * dim;
+    // 환경광 지도를 쓰면 주변광의 일부를 그쪽으로 (같은 밝기 · 방향이 있는 부드러운 음영)
+    if (this.envMap) {
+      this.hemi.intensity *= 1 - ENV_SHARE;
+      this.sceneRef.environmentIntensity = this.envI * (1 + 1.2 * k) * dim;
+    }
   }
 
   /**
@@ -377,6 +395,7 @@ export class World {
 
   private buildLighting(scene: THREE.Scene): THREE.DirectionalLight {
     const L = this.def.lighting;
+    this.sceneRef = scene;
     const sky = skyTexture(L.sky);
     scene.background = sky;
     this.disposables.push(sky);
@@ -909,6 +928,8 @@ function skyTexture(stops: [string, string, string, string]): THREE.CanvasTextur
   return tex;
 }
 
+/** 환경광 지도가 가져가는 주변광 몫 */
+const ENV_SHARE = 0.45;
 const _gray = new THREE.Color(0x8a8a8a);
 const _white = new THREE.Color(0xffffff);
 const _fogTint = new THREE.Color();

@@ -941,7 +941,8 @@ function buildPolyTemplates(g: { scene: THREE.Object3D }): Template[] {
     mat.flatShading = false;
     mat.side = THREE.FrontSide;
     mat.emissive = new THREE.Color(0, 0, 0);
-    if (mat.map) { mat.map.magFilter = THREE.NearestFilter; mat.map.colorSpace = THREE.SRGBColorSpace; }
+    // 비주얼 개편: 가까이서 피부가 모자이크처럼 네모나게 보이던 것(가장 가까운 텍셀) → 부드럽게 보간. ?zfilter=old 로 예전
+    if (mat.map) { mat.map.magFilter = /[?&]zfilter=old\b/.test(location.search) ? THREE.NearestFilter : THREE.LinearFilter; mat.map.colorSpace = THREE.SRGBColorSpace; }
     out.push({ root, clips: new Map(), regions: new Uint8Array(0), fixed: new Float32Array(0), detail: detailFor(mesh, { grime: 0.55, blood: 0.6, cloth: 0.12, feet: 0.45, rim: 0.16 }) });
   }
   if (!out.length) throw new Error('새 좀비 모델이 비어 있음');

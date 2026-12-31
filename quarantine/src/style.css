@@ -251,7 +251,7 @@ kbd.wide { min-width: 0; }
 /* ── 색보정(그래픽 개편): 가장자리를 살짝 어둡고 차갑게 → 시선이 가운데(캐릭터)로. 셰이더 없이 화면 위에 얹는 그라데이션 */
 .grade-vignette {
   position: absolute; inset: 0; pointer-events: none;
-  background: radial-gradient(ellipse 75% 70% at 50% 50%, rgba(10, 16, 22, 0) 55%, rgba(10, 16, 22, 0.42) 100%);
+  background: radial-gradient(ellipse 75% 70% at 50% 50%, rgba(10, 14, 18, 0) 58%, rgba(10, 14, 18, 0.34) 100%);
 }
 #app.at-menu .grade-vignette { opacity: 0.5; }
 #app:not(.post) .grade-vignette { display: none; }
@@ -440,7 +440,8 @@ h2 { margin: 8px 0 12px; font-size: clamp(22px, 4.6vw, 30px); letter-spacing: 0.
 /* 후처리 (그래픽 '보통' 이상): 가장자리 비네트 + 해 질 녘 색 보정. 화면 중앙은 그대로 → 전투 가독성 유지 */
 .post-fx { position: absolute; inset: 0; pointer-events: none; display: none; }
 .post .post-fx {
-  display: block;
+  /* 비주얼 개편: 색 보정은 셰이더(톤 매핑)로 옮김 · 비네트는 .grade-vignette 하나만 (겹쳐 두 배로 어두웠음) */
+  display: none;
   background:
     radial-gradient(ellipse at 50% 55%, rgba(0, 0, 0, 0) 55%, rgba(8, 6, 10, 0.42) 100%),
     linear-gradient(180deg, rgba(70, 90, 130, 0.08) 0%, rgba(0, 0, 0, 0) 40%, rgba(150, 90, 40, 0.07) 100%);
