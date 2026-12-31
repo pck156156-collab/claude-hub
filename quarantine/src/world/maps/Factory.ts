@@ -57,7 +57,7 @@ export function buildFactory(w: World): void {
     const tints = [0xb04a38, 0x4a7ea8, 0xa89a40, 0x5e8a54, 0x9a9a96];
     const cm = propMaterial('prop_container', tints[ci], true);
     if (cm && w.props.model('prop_container', x, z, alongX ? 0 : Math.PI / 2, 6, cm)) {
-      w.collision.addBox(x, z, sx, sz, 0, 2.6);
+      w.collision.addBox(x, z, sx, sz, 0, 2.6).surface = 'metal';
       if (stacked) {
         // 2단: 투명 처리되는 별도 메시 (재질도 따로)
         const u = propUnit('prop_container')!;
@@ -75,7 +75,7 @@ export function buildFactory(w: World): void {
       }
       return;
     }
-    solid(w, mat, x, z, sx, 2.6, sz);
+    solid(w, mat, x, z, sx, 2.6, sz, 0, 0, 'metal');
     // 골 모양 리브
     for (let k = -2; k <= 2; k++) {
       if (alongX) deco(w, mat, x + k * 1.2, 1.3, z + sz / 2 + 0.03, 0.12, 2.5, 0.06, 0, false);
@@ -112,9 +112,9 @@ export function buildFactory(w: World): void {
     w.batch.add(new THREE.CylinderGeometry(1.45, 1.45, 0.2, 20), metal, x, 4.25, z);
     w.collision.addCircle(x, z, 1.45, 4.3);
   }
-  solid(w, rustMat(342, '#4a5a3a'), 7, 7.5, 3, 1.8, 2); // 발전기
+  solid(w, rustMat(342, '#4a5a3a'), 7, 7.5, 3, 1.8, 2, 0, 0, 'metal'); // 발전기
   deco(w, metal, 7, 2.1, 7.5, 0.4, 0.6, 0.4);
-  solid(w, w.props.mats.wood, -7, -7.5, 3.2, 0.95, 1.4); // 작업대
+  solid(w, w.props.mats.wood, -7, -7.5, 3.2, 0.95, 1.4, 0, 0, 'wood'); // 작업대
   w.props.crateStack(-4, -8.5, 0.2, [[0]]);
 
   // ── 파이프 랙 (북: x = 0, z 30~44 / 남: z = -26, x -10~10 / 동 · 서 연결): 받침 기둥만 충돌, 파이프는 머리 위
@@ -126,7 +126,7 @@ export function buildFactory(w: World): void {
       const t = i / n;
       const x = x0 + (x1 - x0) * t;
       const z = z0 + (z1 - z0) * t;
-      solid(w, metal, x, z, 0.45, 3.9, 0.45, ry);
+      solid(w, metal, x, z, 0.45, 3.9, 0.45, ry, 0, 'metal');
     }
     for (const [h, r] of [[3.4, 0.28], [3.95, 0.2], [3.7, 0.16]] as [number, number][]) {
       const g = new THREE.CylinderGeometry(r, r, len, 10).rotateX(Math.PI / 2);
@@ -165,7 +165,7 @@ export function buildFactory(w: World): void {
   w.props.crateStack(24, 22, 0.3, [[0, 1, 2], [1]]);
   w.props.crateStack(-24, -21, -0.2, [[0, 1]]);
   const forklift = rustMat(350, '#c89a2a', 0.6);
-  solid(w, forklift, 34, 10, 1.4, 1.6, 2.4, 0.3);
+  solid(w, forklift, 34, 10, 1.4, 1.6, 2.4, 0.3, 0, 'metal');
   deco(w, metal, 34.2, 2.2, 9.1, 1.2, 1.4, 0.12, 0.3);
 
   // ── 드럼통 · 불타는 드럼 (따뜻한 빛)

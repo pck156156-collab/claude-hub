@@ -3,6 +3,17 @@ import { EFFECTS_CONFIG } from '../config/GameConfig';
 import { ParticlePool } from './ParticlePool';
 import { GroundDecals } from './GroundDecals';
 import { FX_OFF, fxTexture, type FxKind } from './FxTextures';
+import type { Surface } from '../world/Collision';
+
+/** 비주얼 개편 3단계 이전 전투 연출 (?hitfx=old) */
+export const FX3_OLD = typeof location !== 'undefined' && /[?&]hitfx=old\b/.test(location.search);
+/** 표면별 탄착 (불꽃 수 · 속도 · 수명 · 색, 섬광, 먼지 수 · 색, 파편 수 · 속도 · 크기 · 색) */
+const SURF: Record<Surface, { sparks: number; sparkSpeed: number; sparkLife: number; spark: number[]; flash: number; dust: number; dustCol: number[]; chips: number; chipSpeed: number; chipSize: number; chipCol: number[] }> = {
+  metal: { sparks: 10, sparkSpeed: 8, sparkLife: 0.2, spark: [1.5, 0.78, 0.3], flash: 1.2, dust: 1, dustCol: [0.42, 0.41, 0.4], chips: 0, chipSpeed: 0, chipSize: 0, chipCol: [0, 0, 0] },
+  concrete: { sparks: 2, sparkSpeed: 6, sparkLife: 0.08, spark: [1.4, 1.0, 0.6], flash: 0.5, dust: 3, dustCol: [0.62, 0.6, 0.56], chips: 5, chipSpeed: 3.2, chipSize: 0.045, chipCol: [0.26, 0.255, 0.24] },
+  wood: { sparks: 0, sparkSpeed: 0, sparkLife: 0, spark: [0, 0, 0], flash: 0, dust: 2, dustCol: [0.55, 0.45, 0.32], chips: 6, chipSpeed: 3, chipSize: 0.03, chipCol: [0.3, 0.18, 0.08] },
+  sand: { sparks: 0, sparkSpeed: 0, sparkLife: 0, spark: [0, 0, 0], flash: 0, dust: 4, dustCol: [0.7, 0.62, 0.46], chips: 7, chipSpeed: 2.2, chipSize: 0.025, chipCol: [0.4, 0.33, 0.21] },
+};
 
 const tmpColor = new THREE.Color();
 
@@ -133,7 +144,9 @@ export class Effects {
     this.flashLight.position.copy(pos);
     this.flashLight.color.setHex(0xffb45c);
     this.lightTimer = 0;
-    this.flashLight.intensity = 14 * Math.min(1.6, scale);
+    // 3단계: 위에서 볼 때 바닥에 커다란 주황 원이 번지던 것 → 총 주변만 짧게 밝힘
+    this.flashLight.intensity = (FX3_OLD ? 14 : 7) * Math.min(1.6, scale);
+    this.flashLight.distance = FX3_OLD ? 9 : 4.5;
 
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
@@ -158,8 +171,50 @@ export class Effects {
   }
 
   /** 장애물 피격: 불꽃 + 먼지 + 작은 파편 */
-  /** @param scale 탄착 효과 크기 (산탄은 작게) */
-  impactSurface(point: THREE.Vector3, normal: THREE.Vector3, scale = 1): void {
+  /**
+   * @param scale 탄착 효과 크기 (산탄은 작게)
+   * @param surface 비주얼 개편 3단계: 표면마다 다른 탄착 — 금속 = 불꽃 많이 · 콘크리트 = 먼지 · 돌가루 · 나무 = 갈색 파편 · 모래주머니 = 모래 튐
+   */
+  impactSurface(point: THREE.Vector3, normal: THREE.Vector3, scale = 1, surface: Surface = 'concrete'): void {
+    if (FX3_OLD) { this.impactSurfaceOld(point, normal, scale); return; }
+    const S = SURF[surface];
+    const n = Math.round(S.sparks * scale);
+    for (let i = 0; i < n; i++) {
+      const v = randomHemisphere(normal, 0.85);
+      const speed = S.sparkSpeed * (0.6 + Math.random() * 0.8);
+      this.sparks.spawn({
+        x: point.x, y: point.y, z: point.z, vx: v.x * speed, vy: v.y * speed + 1, vz: v.z * speed,
+        life: 0.08 + Math.random() * S.sparkLife, size: 1, endScale: 0.25, gravity: 11, drag: 2, stretch: 0.022, shape: [0.018, 0.018, 0.045],
+        color: tmpColor.setRGB(S.spark[0], S.spark[1], S.spark[2]),
+      });
+    }
+    // 맞은 순간 작은 섬광 (금속은 밝게, 그 밖은 아주 짧고 약하게)
+    if (S.flash > 0) this.fire.spawn({ x: point.x + normal.x * 0.05, y: point.y, z: point.z + normal.z * 0.05, vx: 0, vy: 0, vz: 0, life: 0.05, size: 0.22 * S.flash * Math.max(0.7, scale), endScale: 1.4, color: tmpColor.setRGB(1, 0.7, 0.35) });
+    // 먼지: 표면에서 법선 방향으로 뿜고 천천히 퍼짐 (색은 표면 색)
+    for (let i = 0; i < S.dust; i++) {
+      const sp = 0.7 + Math.random() * 1.1;
+      this.smoke.spawn({
+        x: point.x + normal.x * 0.08, y: point.y + (Math.random() - 0.3) * 0.1, z: point.z + normal.z * 0.08,
+        vx: normal.x * sp + (Math.random() - 0.5) * 0.4, vy: 0.25 + Math.random() * 0.45, vz: normal.z * sp + (Math.random() - 0.5) * 0.4,
+        life: 0.55 + Math.random() * 0.45, size: 0.2 + Math.random() * 0.12, endScale: 3.4, drag: 3, spin: 0.8,
+        color: tmpColor.setRGB(S.dustCol[0], S.dustCol[1], S.dustCol[2]),
+      });
+    }
+    // 파편: 콘크리트 돌가루 · 나무 조각(길쭉) · 모래 알갱이
+    for (let i = 0; i < Math.round(S.chips * Math.max(0.6, scale)); i++) {
+      const v = randomHemisphere(normal, 0.9);
+      const sp = S.chipSpeed * (0.5 + Math.random());
+      const sz = S.chipSize * (0.6 + Math.random() * 0.8);
+      this.debris.spawn({
+        x: point.x, y: point.y, z: point.z, vx: v.x * sp, vy: 1.2 + Math.random() * 2.2, vz: v.z * sp,
+        life: 0.8, size: 1, endScale: 0.7, gravity: 14, bounce: 0.2, spin: 12,
+        shape: surface === 'wood' ? [sz * 0.4, sz * 0.4, sz * 2.4] : [sz, sz * 0.8, sz],
+        color: tmpColor.setRGB(S.chipCol[0] * (0.85 + Math.random() * 0.3), S.chipCol[1] * (0.85 + Math.random() * 0.3), S.chipCol[2] * (0.85 + Math.random() * 0.3)),
+      });
+    }
+  }
+
+  private impactSurfaceOld(point: THREE.Vector3, normal: THREE.Vector3, scale = 1): void {
     const n = Math.max(2, Math.round(7 * scale));
     for (let i = 0; i < n; i++) {
       const v = randomHemisphere(normal, 0.8);
@@ -192,9 +247,14 @@ export class Effects {
    */
   impactFlesh(point: THREE.Vector3, direction: THREE.Vector3, scale = 1): void {
     // 명중 순간 밝은 섬광 (항상 표시 → 피해가 들어가면 반드시 보이는 반응)
-    this.sparks.spawn({
+    // (3단계: 흰 정육면체 섬광 → 짙은 붉은 피 안개 한 번. ?hitfx=old 로 예전)
+    if (FX3_OLD) this.sparks.spawn({
       x: point.x - direction.x * 0.05, y: point.y, z: point.z - direction.z * 0.05, vx: 0, vy: 0, vz: 0,
       life: 0.06, size: 1, endScale: 0.3, shape: [0.22 * scale, 0.22 * scale, 0.22 * scale], color: tmpColor.setRGB(1.6, 0.9, 0.7),
+    }, true);
+    else this.smoke.spawn({
+      x: point.x - direction.x * 0.08, y: point.y, z: point.z - direction.z * 0.08, vx: direction.x * 0.6, vy: 0.1, vz: direction.z * 0.6,
+      life: 0.22, size: 0.28 * Math.max(0.7, scale), endScale: 2.0, drag: 4, spin: 1, color: tmpColor.setRGB(0.36, 0.035, 0.03),
     }, true);
     const n = Math.max(2, Math.round(6 * scale));
     for (let i = 0; i < n; i++) {
@@ -238,8 +298,10 @@ export class Effects {
 
   /** 처치 확인: 몸 높이의 짧은 흰 고리 + 불꽃 (엘리트는 금색 · 크게) */
   killPop(center: THREE.Vector3, scale = 1, elite = false): void {
-    this.shockwave(center.x, center.z, 1.2 * scale, elite ? 0xffc23a : 0xfff0e0, 0.25, elite ? 0.9 : 0.5);
-    for (let i = 0; i < (elite ? 16 : 6); i++) {
+    // 3단계: 일반 좀비는 바닥에 번지는 흰 고리를 아주 옅고 작게 (엘리트 금색 고리는 그대로 = 보상 신호)
+    if (FX3_OLD || elite) this.shockwave(center.x, center.z, 1.2 * scale, elite ? 0xffc23a : 0xfff0e0, 0.25, elite ? 0.9 : 0.5);
+    else this.shockwave(center.x, center.z, 0.85 * scale, 0xd8cfc4, 0.2, 0.16);
+    for (let i = 0; i < (elite ? 16 : FX3_OLD ? 6 : 3); i++) {
       const v = randomHemisphere(new THREE.Vector3(0, 1, 0), 1);
       const sp = 2 + Math.random() * 3;
       this.sparks.spawn({
@@ -360,6 +422,7 @@ export class Effects {
     this.flashLight.position.set(x, y, z);
     this.flashLight.color.setHex(color);
     this.flashLight.intensity = this.lightPeak = intensity;
+    this.flashLight.distance = 9;
     this.lightTimer = this.lightMax = time;
     this.flashTimer = 0;
   }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FX3_OLD } from '../effects/Effects';
 import { PROGRESSION_CONFIG } from '../config/GameConfig';
 
 /**
@@ -42,7 +43,8 @@ export class ExperienceOrbs {
     this.attracted = new Uint8Array(n);
 
     const crystalMat = new THREE.MeshStandardMaterial({
-      color: 0x5ff6ff, emissive: 0x22e6ff, emissiveIntensity: 1.6, roughness: 0.25, metalness: 0.1, toneMapped: false,
+      // 비주얼 개편 3단계: 형광 청록 → 채도 · 밝기를 낮춘 청록 (보이되 네온처럼 튀지 않게, ?hitfx=old 로 예전)
+      color: FX3_OLD ? 0x5ff6ff : 0x7fd2de, emissive: FX3_OLD ? 0x22e6ff : 0x1c98aa, emissiveIntensity: FX3_OLD ? 1.6 : 1.0, roughness: 0.25, metalness: 0.1, toneMapped: false,
     });
     this.crystals = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.16, 0).scale(1, 1.5, 1), crystalMat, n);
     this.crystals.castShadow = false;
@@ -51,7 +53,7 @@ export class ExperienceOrbs {
     this.crystals.renderOrder = 3;
 
     const glowMat = new THREE.MeshBasicMaterial({
-      map: glowTexture(), color: 0x34e8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+      map: glowTexture(), color: FX3_OLD ? 0x34e8ff : 0x1f8ea0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
     });
     this.glows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), glowMat, n);
     this.glows.frustumCulled = false;
@@ -184,7 +186,7 @@ export class ExperienceOrbs {
       this.m.compose(this.p.set(this.x[i], bob * (this.attracted[i] ? 1.6 : 1), this.z[i]), this.q, this.s.set(size, size, size));
       this.crystals.setMatrixAt(k, this.m);
       this.q.identity();
-      const g = size * 1.1 * (0.9 + Math.sin(t * 4 + this.seed[i]) * 0.1);
+      const g = size * (FX3_OLD ? 1.1 : 0.85) * (0.9 + Math.sin(t * 4 + this.seed[i]) * 0.1);
       this.m.compose(this.p.set(this.x[i], 0.03, this.z[i]), this.q, this.s.set(g, 1, g));
       this.glows.setMatrixAt(k, this.m);
       k++;

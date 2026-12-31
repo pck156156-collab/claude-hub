@@ -6,8 +6,12 @@
  * - 균일 격자로 후보 장애물만 검사한다.
  */
 
+/** 탄착 표면 종류 (연출 전용: 불꽃 · 먼지 · 파편 색). 없으면 콘크리트 */
+export type Surface = 'concrete' | 'metal' | 'wood' | 'sand';
+
 export interface BoxCollider {
   kind: 'box';
+  surface?: Surface;
   x: number;
   z: number;
   /** 로컬 절반 크기 */
@@ -22,6 +26,7 @@ export interface BoxCollider {
 
 export interface CircleCollider {
   kind: 'circle';
+  surface?: Surface;
   x: number;
   z: number;
   r: number;

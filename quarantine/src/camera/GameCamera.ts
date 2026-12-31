@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FX3_OLD } from '../effects/Effects';
 import { CAMERA_CONFIG } from '../config/GameConfig';
 import { damp } from '../core/random';
 import { Occluder } from '../world/World';
@@ -37,7 +38,9 @@ export class GameCamera {
   shake(amount: number): void {
     amount *= this.shakeScale;
     if (amount <= 0) return;
-    this.shakeAmount = Math.min(0.5, Math.max(this.shakeAmount, amount));
+    // 비주얼 개편 3단계: 폭발 · 보스 강타의 흔들림 상한 0.5 → 0.32 (작은 흔들림은 그대로, 큰 것만 눌러 줌)
+    if (!FX3_OLD && amount > 0.2) amount = 0.2 + (amount - 0.2) * 0.45;
+    this.shakeAmount = Math.min(FX3_OLD ? 0.5 : 0.32, Math.max(this.shakeAmount, amount));
   }
 
   /** 사격 반동 (dirX/dirZ = 조준 방향, amount = 밀리는 거리). 쿼터뷰라 아주 약하게, 누적 상한 0.15 */

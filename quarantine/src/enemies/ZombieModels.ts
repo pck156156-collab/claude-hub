@@ -10,6 +10,8 @@
  * 모델 파일은 scripts/convert-models.mjs 로 원본 FBX 에서 줄인 GLB.
  */
 import * as THREE from 'three';
+import { FX3_OLD } from '../effects/Effects';
+const HIT_WARM = new THREE.Color(1, 0.82, 0.72);
 import { applyCharacterDetail, smoothNormals, type DetailOptions } from '../render/CharacterDetail';
 import { bossHitTime } from './EnemyBehaviors';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -699,7 +701,8 @@ export class ZombieModels {
       const rage = z.alive && z.phase === 2 ? 0.16 + 0.06 * Math.sin(this.clock * 6) : 0;
       // 약점 노출(공격 뒤 빈틈): 노란빛 맥동
       const weak = z.alive && z.exposed ? 0.22 + 0.1 * Math.sin(this.clock * 14) : 0;
-      m.emissive.setRGB(z.flash * 0.7 + rage + weak, z.flash * 0.55 + rage * 0.15 + weak * 0.8, z.flash * 0.5);
+      const fk = FX3_OLD ? 1 : 0.4; // 3단계: 맞을 때 하얗게 타는 섬광 → 짧고 옅은 따뜻한 밝아짐
+      m.emissive.setRGB(z.flash * 0.7 * fk + rage + weak, z.flash * 0.55 * fk + rage * 0.15 + weak * 0.8, z.flash * 0.5 * fk);
       return;
     }
     const flash = Math.round(z.flash * 8) / 8;
@@ -711,14 +714,14 @@ export class ZombieModels {
     const dark = z.alive ? 1 : 0.7;
     const cols = [inst.skin, inst.shirt, inst.pants].map((c) => {
       const o = this.tmp.copy(c).multiplyScalar(dark);
-      if (flash > 0) o.lerp(this.white, flash * 0.6).multiplyScalar(1 + flash * 0.8);
+      if (flash > 0) { if (FX3_OLD) o.lerp(this.white, flash * 0.6).multiplyScalar(1 + flash * 0.8); else o.lerp(HIT_WARM, flash * 0.14).multiplyScalar(1 + flash * 0.22); }
       return [o.r, o.g, o.b];
     });
     for (let i = 0, n = regions.length; i < n; i++) {
       const r = regions[i];
       if (r === R.Fixed) {
         let fr = fixed[i * 3], fg = fixed[i * 3 + 1], fb = fixed[i * 3 + 2];
-        if (flash > 0) { const k = flash * 0.6; fr += (1 - fr) * k; fg += (1 - fg) * k; fb += (1 - fb) * k; }
+        if (flash > 0) { const k = flash * (FX3_OLD ? 0.6 : 0.2); fr += (1 - fr) * k; fg += (0.85 - fg) * k; fb += (0.75 - fb) * k; }
         arr[i * 3] = fr * dark; arr[i * 3 + 1] = fg * dark; arr[i * 3 + 2] = fb * dark;
       } else {
         const c = cols[r];
@@ -754,7 +757,7 @@ export class ZombieModels {
         e.scale.setScalar(k * H);
         e.scale.y *= 0.92;
         inst.bellyMat!.color.copy(inst.skin).multiplyScalar(kind === 'exploder' ? 1.05 : 0.9);
-        if (z.flash > 0) inst.bellyMat!.color.lerp(this.white, z.flash * 0.6);
+        if (z.flash > 0) inst.bellyMat!.color.lerp(this.white, z.flash * (FX3_OLD ? 0.6 : 0.2));
         continue;
       }
       // 발광 부위

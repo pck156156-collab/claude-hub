@@ -276,7 +276,7 @@ export class World {
       if (this.collision.overlapsCircle(x, z, spec.len * 0.5 + 1.4)) continue;
       const ry = rng.range(0, Math.PI * 2);
       placed.push([x, z]);
-      this.collision.addBox(x, z, spec.len, spec.w, ry, spec.h);
+      this.collision.addBox(x, z, spec.len, spec.w, ry, spec.h).surface = 'metal';
       this.hfSlots.push({ name: spec.name, x, z, ry, len: spec.len, w: spec.w, h: spec.h, mesh: null });
     }
     this.attachHfProps();

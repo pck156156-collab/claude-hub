@@ -1257,7 +1257,7 @@ export class Game {
         sp.direction.copy(e.direction);
         this.combat.apply(e.target, sp);
       } else {
-        this.effects.impactSurface(e.point, e.normal, GUNS[e.sourceId as GunId]?.fx.impactScale ?? 1);
+        this.effects.impactSurface(e.point, e.normal, GUNS[e.sourceId as GunId]?.fx.impactScale ?? 1, e.surface);
         if (Math.hypot(e.point.x - this.player.position.x, e.point.z - this.player.position.z) < 18) this.audio.ricochet();
       }
     };

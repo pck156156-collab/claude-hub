@@ -5,6 +5,7 @@ import { decalTexture, noiseDecal, rustTexture } from '../textures';
 import { DECAL_OLD } from '../scatter';
 import { pbrMaterial } from '../pbrTextures';
 import type { World } from '../World';
+import type { Surface } from '../Collision';
 
 /**
  * 새 맵(공장 · 병원)이 함께 쓰는 만들기 도구. 모두 World 의 묶음(batch) · 충돌 · 카메라 가림 목록에 등록한다.
@@ -52,9 +53,10 @@ export function perimeter(w: World, mat: THREE.Material, height: number, post?: 
 }
 
 /** 충돌이 있는 상자 (회전 가능) */
-export function solid(w: World, mat: THREE.Material, x: number, z: number, sx: number, h: number, sz: number, ry = 0, y = 0): void {
+export function solid(w: World, mat: THREE.Material, x: number, z: number, sx: number, h: number, sz: number, ry = 0, y = 0, surface?: Surface): void {
   w.batch.add(box, mat, x, y + h / 2, z, 0, ry, 0, sx, h, sz);
-  w.collision.addBox(x, z, sx, sz, ry, y + h);
+  const c = w.collision.addBox(x, z, sx, sz, ry, y + h);
+  if (surface) c.surface = surface;
 }
 
 /** 장식 상자 (충돌 없음) */

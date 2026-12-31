@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PROJECTILE_CONFIG } from '../config/GameConfig';
 import { Damageable, DamageableRegistry } from '../combat/Damageable';
-import { CollisionWorld, RayHit } from '../world/Collision';
+import { CollisionWorld, RayHit, type Surface } from '../world/Collision';
 
 /** 탄 1발 발사 정보 (GunShooter 가 산탄마다 하나씩 만든다) */
 /** 관통 후 남는 피해 비율 (8단계 밸런스) */
@@ -46,6 +46,8 @@ export interface ImpactEvent {
   sourceId: string;
   attackId: number;
   knockback: number;
+  /** 벽 · 장애물 탄착 표면 (연출용) */
+  surface?: Surface;
 }
 
 interface Projectile {
@@ -87,7 +89,7 @@ export class ProjectileSystem {
   private cursor = 0;
   private readonly hit: RayHit = { t: 0, x: 0, z: 0, nx: 0, nz: 0, collider: null as never };
   private readonly impact: ImpactEvent = {
-    point: new THREE.Vector3(), normal: new THREE.Vector3(), direction: new THREE.Vector3(), target: null, damage: 0, sourceId: '', attackId: 0, knockback: 0,
+    point: new THREE.Vector3(), normal: new THREE.Vector3(), direction: new THREE.Vector3(), target: null, damage: 0, sourceId: '', attackId: 0, knockback: 0, surface: 'concrete',
   };
   private readonly geometry: THREE.BufferGeometry;
   private readonly material: THREE.MeshBasicMaterial;
@@ -272,6 +274,7 @@ export class ProjectileSystem {
         e.point.set(wall.x, p.pos.y, wall.z);
         e.normal.set(wall.nx, 0, wall.nz);
         e.target = null;
+        e.surface = wall.collider.surface ?? 'concrete';
         this.stats.hitWorld++;
         this.finish(p, e, move * wall.t);
         return;

@@ -104,7 +104,7 @@ export class PropFactory {
     const CAR_TINTS = [0xffffff, 0xb8c4d0, 0xd8c8a8, 0xc0b0b0, 0xa8b8a0];
     const tint = CAR_TINTS[(opts.paint ?? r.int(0, 4)) % CAR_TINTS.length];
     if (this.model('prop_car', x, z, ry, 4.45, propMaterial('prop_car', tint), [tiltX, tiltZ], wrecked ? -0.05 : 0)) {
-      this.collision.addBox(x, z, 4.45, 1.95, ry, 1.45);
+      this.collision.addBox(x, z, 4.45, 1.95, ry, 1.45).surface = 'metal';
       return;
     }
     const m = new THREE.Matrix4().compose(
@@ -155,7 +155,7 @@ export class PropFactory {
       const [dx, dz] = PropFactory.local(x, z, ry, r.range(-1, 1), r.chance(0.5) ? 1.6 : -1.6);
       this.box(paint, dx, 0.04, dz, 1.1, 0.06, 0.8, 0, ry + r.range(-0.5, 0.5), 0);
     }
-    this.collision.addBox(x, z, 4.45, 1.95, ry, 1.45);
+    this.collision.addBox(x, z, 4.45, 1.95, ry, 1.45).surface = 'metal';
   }
 
   /** 화물 트럭: 큰 엄폐물 */
@@ -174,8 +174,8 @@ export class PropFactory {
         this.batch.add(this.geo.wheel, this.mats.rubber, wx, 0.4, wz, 0, ry, 0, 1.15, 1.15, 1);
       }
     }
-    this.collision.addBox(cx, cz, 2.1, 2.35, ry, 2.2);
-    this.collision.addBox(bx, bz, 6.5, 2.45, ry, 3.2);
+    this.collision.addBox(cx, cz, 2.1, 2.35, ry, 2.2).surface = 'metal';
+    this.collision.addBox(bx, bz, 6.5, 2.45, ry, 3.2).surface = 'metal';
   }
 
   /** 콘크리트 방호벽 (저지 배리어). 길이 방향 = 로컬 X */
@@ -213,10 +213,10 @@ export class PropFactory {
       if (tipped) {
         const c = (u.h * 0.62) / 2;
         this.model('prop_drum', x + c * Math.cos(ry), z - c * Math.sin(ry), ry, 0.62, propMaterial('prop_drum', tint), [0, Math.PI / 2], 0.31);
-        this.collision.addBox(x, z, 0.9, 0.62, ry, 0.62);
+        this.collision.addBox(x, z, 0.9, 0.62, ry, 0.62).surface = 'metal';
       } else {
         this.model('prop_drum', x, z, ry, 0.62, propMaterial('prop_drum', tint));
-        this.collision.addCircle(x, z, 0.32, 0.92);
+        this.collision.addCircle(x, z, 0.32, 0.92).surface = 'metal';
       }
       return;
     }
@@ -224,12 +224,12 @@ export class PropFactory {
     if (tipped) {
       const ry = r.range(0, Math.PI);
       this.batch.add(this.geo.drum, mat, x, 0.3, z, 0, ry, Math.PI / 2);
-      this.collision.addBox(x, z, 0.9, 0.62, ry, 0.62);
+      this.collision.addBox(x, z, 0.9, 0.62, ry, 0.62).surface = 'metal';
     } else {
       this.batch.add(this.geo.drum, mat, x, 0.45, z, 0, r.range(0, 6), 0);
       for (const y of [0.25, 0.65]) this.batch.add(this.geo.drumRing, this.mats.metal, x, y, z);
       this.batch.add(this.geo.cylLow, this.mats.metal, x, 0.905, z, 0, 0, 0, 0.58, 0.012, 0.58);
-      this.collision.addCircle(x, z, 0.32, 0.92);
+      this.collision.addCircle(x, z, 0.32, 0.92).surface = 'metal';
     }
   }
 
@@ -269,7 +269,7 @@ export class PropFactory {
     const minC = Math.min(...cols);
     const maxC = Math.max(...cols);
     const [cx, cz] = PropFactory.local(x, z, ry, ((minC + maxC) / 2) * s, 0);
-    this.collision.addBox(cx, cz, (maxC - minC + 1) * s + 0.05, s + 0.1, ry, layout.length * s);
+    this.collision.addBox(cx, cz, (maxC - minC + 1) * s + 0.05, s + 0.1, ry, layout.length * s).surface = 'wood';
   }
 
   /** 나무 팔레트 */
@@ -301,7 +301,7 @@ export class PropFactory {
     // 등 머리: 팔 끝 근처 (모델 앞쪽 끝의 92%), 꼭대기 약간 아래
     const bb = u.geometry.boundingBox!;
     const hx = bb.max.x * 0.9 * len, hy = h * 0.955;
-    this.collision.addCircle(x, z, 0.26, h);
+    this.collision.addCircle(x, z, 0.26, h).surface = 'metal';
     if (!on) return new THREE.Vector3(NaN, 0, 0);
     const lm = new THREE.Matrix4().compose(new THREE.Vector3(hx, hy - 0.06, 0), new THREE.Quaternion(), new THREE.Vector3(0.5, 0.04, 0.24));
     this.batch.addMatrix(this.geo.box, glow, new THREE.Matrix4().multiplyMatrices(new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, armDir, tilt * 0.5)), new THREE.Vector3(1, 1, 1)), lm), { cast: false });
@@ -329,7 +329,7 @@ export class PropFactory {
     part(this.geo.cyl, this.mats.metal, 0.9, h - 0.15, 0, 0.09, 1.9, 0.09, Math.PI / 2 - 0.12);
     part(this.geo.box, this.mats.metal, 1.75, h - 0.1, 0, 0.7, 0.16, 0.34);
     part(this.geo.box, state === 'on' ? this.mats.lampOn : this.mats.lampOff, 1.75, h - 0.2, 0, 0.56, 0.05, 0.26);
-    this.collision.addCircle(x, z, 0.26, h);
+    this.collision.addCircle(x, z, 0.26, h).surface = 'metal';
     if (state !== 'on') return null;
     const p = new THREE.Vector3(1.75, h - 0.35, 0).applyMatrix4(m);
     return p;
@@ -399,7 +399,7 @@ export class PropFactory {
         const [px, pz] = PropFactory.local(x, z, ry, (i - (segs - 1) / 2) * L, 0);
         this.model('prop_sandbags', px, pz, ry + this.rng.range(-0.05, 0.05) + (i % 2 ? Math.PI : 0), L * 1.04);
       }
-      this.collision.addBox(x, z, n * 0.62, 0.6, ry, 0.7);
+      this.collision.addBox(x, z, n * 0.62, 0.6, ry, 0.7).surface = 'sand';
       return;
     }
     this.usedFallback = true;
@@ -410,7 +410,7 @@ export class PropFactory {
         this.batch.add(this.geo.bag, this.mats.sandbag, px, 0.13 + row * 0.22, pz, 0, ry + this.rng.range(-0.15, 0.15), 0, 0.85, 0.34, 0.6);
       }
     }
-    this.collision.addBox(x, z, n * 0.62, 0.6, ry, 0.7);
+    this.collision.addBox(x, z, n * 0.62, 0.6, ry, 0.7).surface = 'sand';
   }
 }
 
