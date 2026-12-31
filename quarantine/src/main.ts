@@ -1,5 +1,7 @@
 import './style.css';
 import './ui-game.css';
+import './ui-v4.css';
+import { UI4 } from './ui/uiflags';
 import './ui/i18n-en';
 import { applyStatic, L } from './ui/i18n';
 import WebGL from 'three/examples/jsm/capabilities/WebGL.js';
@@ -18,6 +20,8 @@ function showFatal(text: string): void {
 
 // ?ui=old : UI 개선 전 모습 (아이콘 · 탄약 강조 · 조이스틱 눈금 없음)
 if (/[?&]ui=old\b/.test(location.search)) document.body.classList.add('ui-old');
+// ?ui4=old : 비주얼 개편 4단계 UI 전 모습
+if (UI4 && !document.body.classList.contains('ui-old')) document.body.classList.add('u4');
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 

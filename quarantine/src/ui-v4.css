@@ -1,0 +1,184 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   비주얼 개편 4단계: UI / UX (?ui4=old 로 이전 모습 · body.u4 일 때만 적용)
+   방향: 어두운 군용 장비 느낌 — 평평한 판 · 얇은 선 · 절제된 붉은 강조.
+   네온 빛(글자 빛 번짐 · 청록 형광) · 경고 테이프 줄무늬 · 그라데이션 판을 걷어 낸다.
+   구조: 아래 독 11칸 → 6칸(묶음 + 위 작은 탭), 출격 버튼 항상 보이게, 결과 화면 가로 2칸.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+body.u4 {
+  --u4-panel: rgba(13, 14, 15, 0.93);
+  --u4-panel2: rgba(24, 25, 27, 0.96);
+  --u4-line: rgba(255, 255, 255, 0.09);
+  --u4-line2: rgba(255, 255, 255, 0.17);
+  --u4-dim: #8e8a83;
+  --u4-amber: #d3a24a;
+  --u4-olive: #8aa05f;
+  --u4-steel: #9a958b;
+  --g-plate: rgba(11, 12, 13, 0.82);
+  --g-hazard: none;
+}
+body:not(.u4) .dock-grp, body:not(.u4) .subtabs { display: none !important; }
+
+/* ─────────────────────────── 메인 메뉴 ─────────────────────────── */
+body.u4 .menu-view::before { background: rgba(8, 9, 10, 0.9) !important; border-bottom: 1px solid var(--u4-line) !important; }
+body.u4 .nav-logo b { transform: none !important; text-shadow: none !important; font-size: 17px !important; letter-spacing: 0.2em !important; font-style: normal; }
+body.u4 .nav-logo::after { display: none !important; }
+body.u4 .wallet { clip-path: none !important; border-radius: 2px !important; background: rgba(8, 9, 10, 0.85) !important; border: 1px solid var(--u4-line2) !important; padding: 4px 12px 4px 6px !important; }
+
+/* 아래 독: 6칸, 글자 다 보이게 · 평평한 띠 · 선택 = 위 2px 선 + 밝은 바탕 */
+body.u4 .nav-list {
+  justify-content: center; gap: 0 !important;
+  background: rgba(7, 8, 9, 0.96) !important; box-shadow: none !important; border-top: 1px solid var(--u4-line) !important;
+}
+body.u4 .nav-list > .nav-item { flex: 1 1 0 !important; max-width: 168px; min-height: 50px; color: var(--u4-dim); border-left: 1px solid rgba(255, 255, 255, 0.04) !important; }
+body.u4 .nav-list > .nav-item:first-child { border-left: 0 !important; }
+body.u4 .nav-list > .nav-item b { font-size: 11px !important; letter-spacing: 0.1em !important; text-transform: uppercase; }
+body.u4 .nav-list > .nav-item b::before { width: 21px !important; height: 21px !important; }
+body.u4 .nav-item::before { box-shadow: none !important; left: 0 !important; right: 0 !important; height: 2px !important; }
+body.u4 .nav-list > .nav-item[aria-pressed='true'], body.u4 .nav-list > .dock-grp.on { color: #f1ede6; background: rgba(255, 255, 255, 0.055) !important; padding-left: 6px !important; }
+body.u4 .dock-grp.on::before { transform: scaleX(1) !important; }
+body.u4 .dock-grp.on b::before { background: var(--accent); opacity: 1; }
+body.u4 .nav-item[data-tab='play'] { color: #e9b2a6; }
+body.u4 .nav-item[data-tab='play'] b::before { filter: none !important; }
+body.u4 .dock-grp[data-group='gear'] { --ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 1l9 3.5V11c0 5.6-3.8 10.3-9 12-5.2-1.7-9-6.4-9-12V4.5z'/></svg>"); }
+body.u4 .dock-grp[data-group='system'] { --ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill-rule='evenodd' d='M10 1h4l.7 3.2 2.3 1.3 3.1-1 2 3.5-2.4 2.2v2.6l2.4 2.2-2 3.5-3.1-1-2.3 1.3L14 23h-4l-.7-3.2L7 18.5l-3.1 1-2-3.5 2.4-2.2v-2.6L1.9 7l2-3.5 3.1 1 2.3-1.3zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z'/></svg>"); }
+/* 좁은 가로 화면에서도 6칸이면 글자가 들어간다 (예전: 아이콘만) */
+@media (max-width: 780px) {
+  body.u4 .nav-list > .nav-item { padding: 4px 2px !important; }
+  body.u4 .nav-list > .nav-item b { font-size: 9.5px !important; gap: 4px !important; letter-spacing: 0.04em !important; }
+  body.u4 .nav-list > .nav-item[aria-pressed='true'] { flex-grow: 1 !important; }
+  body.u4 .nav-list > .nav-item[aria-pressed='true'] b { font-size: 9.5px !important; }
+}
+
+/* 위 작은 탭 줄 (장비 · 설정 묶음 안) */
+body.u4 .subtabs { position: absolute; top: 4px; right: max(10px, var(--sar)); z-index: 4; display: flex; max-width: calc(100% - 20px); }
+body.u4 .menu-view[data-grp='system'] .subtabs { right: auto; left: max(10px, var(--sal)); }
+body.u4 .sub-row { display: flex; border: 1px solid var(--u4-line2); background: rgba(8, 9, 10, 0.92); overflow-x: auto; scrollbar-width: none; }
+body.u4 .sub-row[hidden] { display: none; }
+body.u4 .subtabs .nav-item {
+  flex: none !important; display: flex !important; flex-direction: row !important; align-items: center; justify-content: center;
+  min-width: 0 !important; min-height: 40px; padding: 0 14px !important; color: var(--u4-dim); background: transparent;
+  border: 0 !important; border-left: 1px solid var(--u4-line) !important; text-align: left;
+}
+body.u4 .subtabs .nav-item:first-child { border-left: 0 !important; }
+body.u4 .subtabs .nav-item b { flex-direction: row !important; gap: 7px !important; font-size: 12px !important; letter-spacing: 0.06em !important; white-space: nowrap; }
+body.u4 .subtabs .nav-item b::before { width: 14px !important; height: 14px !important; }
+body.u4 .subtabs .nav-item::before { top: auto !important; bottom: 0 !important; }
+body.u4 .subtabs .nav-item[aria-pressed='true'] { color: #fff; background: rgba(224, 69, 47, 0.14) !important; padding-left: 14px !important; }
+body.u4 .menu-view.has-sub .menu-content > .menu-tab:not([hidden]) { margin-top: 50px !important; }
+
+/* 내용 판: 평평 · 위 2px 붉은 선 · 흐림 없음(휴대폰 부담 ↓) */
+body.u4 .menu-tab {
+  background: var(--u4-panel) !important; border: 1px solid var(--u4-line) !important; border-top: 2px solid var(--accent) !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45) !important;
+  padding-top: 14px !important; animation: u4-tab-in 0.18s ease-out both !important;
+}
+@keyframes u4-tab-in { from { opacity: 0; } to { opacity: 1; } }
+body.u4 .menu-tab::before { display: none !important; }
+body.u4 .menu-tab::after { opacity: 0.25 !important; }
+body.u4 .tab-h { font-style: normal !important; letter-spacing: 0.22em !important; font-size: 15px !important; }
+body.u4 .tab-h span::before { transform: none !important; width: 3px !important; }
+body.u4 .menu-h { letter-spacing: 0.2em; color: var(--u4-dim); }
+
+/* 지역 · 모드 · 난이도 */
+body.u4 .map-card, body.u4 .mode-card {
+  clip-path: none !important; border-radius: 2px !important; background: var(--u4-panel2) !important; border: 1px solid var(--u4-line) !important; box-shadow: none !important;
+}
+body.u4 .map-card[aria-pressed='true'], body.u4 .mode-card[aria-pressed='true'] {
+  border-color: rgba(224, 69, 47, 0.55) !important; background: rgba(224, 69, 47, 0.08) !important; box-shadow: inset 3px 0 0 var(--accent) !important;
+}
+body.u4 .difficulty-group .q-btn[aria-pressed='true'] { background: #55603a; }
+body.u4 .q-btn { border-radius: 0 !important; }
+
+/* 출격: 어느 화면 크기에서도 항상 보이는 큰 버튼 (오른쪽 아래, 캐릭터 발치) */
+body.u4 .play-foot { position: static !important; display: block !important; margin: 8px 0 0 !important; padding: 0 !important; background: none !important; border: 0 !important; box-shadow: none !important; }
+body.u4 .menu-tab[data-panel='play'] { max-width: min(640px, calc(100vw - 250px)) !important; }
+body.u4 .menu-tab[data-panel='play'] #btn-start {
+  position: fixed; right: max(16px, var(--sar)); bottom: calc(var(--dock-h) + max(4px, var(--sab)) + 12px); z-index: 6;
+  width: auto; min-width: 200px; min-height: 56px; padding: 0 34px; font-size: 18px; letter-spacing: 0.3em;
+  background: var(--accent); color: #fff; filter: none !important; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+}
+body.u4 .menu-tab[data-panel='play'] #btn-start:active { transform: scale(0.97); }
+@media (orientation: portrait) {
+  body.u4 .menu-tab[data-panel='play'] #btn-start { left: 12px; right: 12px; }
+  body.u4 .menu-tab[data-panel='play'] { margin-bottom: 84px; }
+}
+
+/* 상점 · 장비 카드: 개발용 '임시 모델' 표시 숨김 · 각진 평판 */
+body.u4 .st.tmp { display: none !important; }
+body.u4 .eq-card, body.u4 .arm-card, body.u4 .ct-card { background-image: none; }
+
+/* ─────────────────────────── 전투 HUD ─────────────────────────── */
+body.u4 .health, body.u4 .xp, body.u4 .wave-box, body.u4 .stat { background: rgba(11, 12, 13, 0.8) !important; }
+body.u4 .health .bar-fill { box-shadow: none !important; }
+body.u4 .health.low .bar-fill { box-shadow: none !important; }
+body.u4 .xp-bar { background: rgba(255, 255, 255, 0.07) !important; }
+body.u4 .xp-bar i { background: var(--u4-amber) !important; box-shadow: none !important; }
+/* 레벨 배지: 청록 형광 → 강철 테 · 흰 숫자 */
+body.touch.u4 .xp-level { color: #bdb7ab !important; background: #141517 !important; box-shadow: inset 0 0 0 2px #77726a !important; }
+body.touch.u4 .xp-level::before { background: #121315 !important; }
+body.touch.u4 .xp-level b { text-shadow: none !important; color: #f3efe7 !important; }
+body.touch.u4 .hud-bc::before { background: #77726a !important; filter: none !important; opacity: 1 !important; }
+body.touch.u4 .xp-text { color: #c8c1b3 !important; }
+body.u4 .wave-label { font-style: normal !important; }
+body.u4 .wave-banner .wb-wave { font-style: normal !important; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.6) !important; letter-spacing: 0.16em; }
+body.touch.u4 .tc-slot { background: rgba(11, 12, 13, 0.8) !important; }
+body.touch.u4 .tc-slot.active { background: rgba(44, 18, 14, 0.9) !important; }
+body.touch.u4 .tc-pause { background: rgba(11, 12, 13, 0.8) !important; }
+
+/* 데미지 숫자: 덜 번쩍이게 (글자 빛 번짐 대신 검은 테) */
+body.u4 .dmg { text-shadow: 0 1px 0 #000, 0 0 3px rgba(0, 0, 0, 0.9) !important; }
+
+/* ─────────────────────────── 화면 판 (일시정지 · 레벨업 · 탈출 · 결과) ─────────────────────────── */
+body.u4 .screen { background: rgba(0, 0, 0, 0.62) !important; }
+body.u4 .screen-gameover { background: rgba(14, 2, 2, 0.72) !important; }
+body.u4 .screen .panel, body.u4 .levelup { background: var(--u4-panel) !important; border: 1px solid var(--u4-line2) !important; border-top: 2px solid var(--accent) !important; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6) !important; }
+body.u4 .levelup { padding: 14px 16px 12px; }
+body.u4 .screen .panel::before { display: none !important; }
+body.u4 .screen .panel::after { opacity: 0.3 !important; }
+body.u4 .screen .panel h2 { font-style: normal !important; text-shadow: none !important; letter-spacing: 0.14em !important; }
+body.u4 .gameover-title { letter-spacing: 0.18em; }
+body.u4 .screen .btn { box-shadow: none !important; }
+
+/* 레벨업: 청록 형광 제목 · 효과 → 흰 제목 + 호박색 수치, 카드는 등급색 윗선 */
+body.u4 .lv-title { color: #f1ece2 !important; text-shadow: none !important; font-style: normal !important; letter-spacing: 0.32em !important; }
+body.u4 .card { clip-path: none !important; border-radius: 2px !important; background: var(--u4-panel2) !important; border: 1px solid var(--u4-line2) !important; border-top: 3px solid var(--rc) !important; box-shadow: none !important; }
+body.u4 .card:hover, body.u4 .card:focus-visible { border-color: var(--rc) !important; box-shadow: 0 0 0 1px var(--rc) !important; }
+body.u4 .card.chosen { box-shadow: 0 0 0 2px var(--rc) !important; }
+body.u4 .card .icon { background: rgba(255, 255, 255, 0.04); border-color: color-mix(in srgb, var(--rc) 70%, #000); }
+body.u4 .card .effect { color: var(--u4-amber) !important; }
+
+/* 탈출: 형광 초록 · 붉은 판 → 올리브 · 짙은 적갈색 */
+body.u4 .ex-go { background: #4b6236 !important; }
+body.u4 .ex-stay { background: #6a271f !important; }
+body.u4 .ex-kicker { color: var(--u4-olive) !important; }
+body.u4 .ex-stats div { border-radius: 0 !important; background: rgba(255, 255, 255, 0.035) !important; }
+
+/* 결과 화면: 휴대폰 가로에서 넘쳐 버튼이 안 보이던 것 → 2칸 (왼쪽 기록 · 오른쪽 보상), 버튼 줄은 아래 고정 */
+body.u4 .go-reward { border-radius: 0 !important; background: rgba(211, 162, 74, 0.05) !important; border-color: rgba(211, 162, 74, 0.3) !important; }
+@media (max-height: 560px) and (orientation: landscape) {
+  body.u4 #screen-gameover .panel {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 16px; align-items: start; align-content: start;
+    width: min(920px, calc(100vw - 20px)); max-height: calc(100% - 12px); overflow-y: auto; padding: 10px 16px 0 !important;
+  }
+  body.u4 #screen-gameover .panel > * { grid-column: 1; min-width: 0; }
+  body.u4 #screen-gameover .kicker { margin: 0; font-size: 10px; }
+  body.u4 #screen-gameover .gameover-title { margin: 0 0 2px; font-size: 28px; }
+  body.u4 #screen-gameover .go-meta { margin: 0 0 4px; font-size: 12px; }
+  body.u4 #screen-gameover .result { margin: 6px 0 4px; gap: 6px; }
+  body.u4 #screen-gameover .result div { padding: 5px 6px; }
+  body.u4 #screen-gameover .result dd { font-size: 20px; }
+  body.u4 #screen-gameover .result-sub { margin-top: 0; }
+  body.u4 #screen-gameover .best { margin: 2px 0; font-size: 11px; }
+  body.u4 #screen-gameover .go-reward, body.u4 #screen-gameover .go-save-err { grid-column: 2; grid-row: 1 / span 9; margin: 0; max-width: none; font-size: 12px; }
+  body.u4 #screen-gameover .go-reward dl div { font-size: 12px; }
+  body.u4 #screen-gameover .go-buttons {
+    grid-column: 1 / -1; position: sticky; bottom: 0; z-index: 2; margin: 8px -16px 0; padding: 8px 16px 10px;
+    background: rgba(13, 14, 15, 0.98); border-top: 1px solid var(--u4-line);
+  }
+  body.u4 #screen-gameover .go-buttons .btn { min-height: 44px; padding: 0 18px; }
+}
+/* PC 결과 화면: 버튼 4개가 두 줄로 꺾이지 않게 */
+body.u4 #screen-gameover .panel { width: min(660px, calc(100vw - 24px)); }
+body.u4 #screen-gameover .go-buttons .btn { white-space: nowrap; }

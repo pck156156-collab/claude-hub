@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { UI4 } from './uiflags';
 
 export type DamageKind = 'normal' | 'crit' | 'melee' | 'boss';
 
@@ -72,16 +73,19 @@ export class DamageNumbers {
       if (d.active) { active++; if (!oldest || d.age > oldest.age) oldest = d; } else if (!slot) slot = d;
     }
     if (!slot || active >= this.limit) { slot = oldest!; this.stats.recycled++; }
+    // 비주얼 개편 4단계: 같은 대상에 아직 떠 있는 숫자가 있으면 위로 한 칸씩 쌓아 겹치지 않게 (연사 시 25 25 25 가 한 자리에 뭉치던 것)
+    let stack = 0;
+    if (UI4) for (const d of this.nums) if (d.active && d !== slot && d.key === key && d.age < 0.45) stack++;
     slot.active = true;
-    slot.x = x + (Math.random() - 0.5) * 0.3;
-    slot.y = y;
-    slot.z = z + (Math.random() - 0.5) * 0.3;
+    slot.x = x + (Math.random() - 0.5) * (UI4 ? 0.12 : 0.3);
+    slot.y = y + (UI4 ? Math.min(stack, 4) * 0.34 : 0);
+    slot.z = z + (Math.random() - 0.5) * (UI4 ? 0.12 : 0.3);
     slot.age = 0;
     slot.life = kind === 'crit' || kind === 'boss' ? 0.85 : 0.7;
     slot.value = value;
     slot.kind = kind;
     slot.key = key;
-    slot.drift = (Math.random() - 0.5) * 30;
+    slot.drift = UI4 ? (stack % 2 ? 10 : -10) : (Math.random() - 0.5) * 30;
     slot.el.style.display = '';
     this.render(slot);
     this.stats.added++;

@@ -26,6 +26,12 @@ async function open(b, url, opts = {}, init, keepTitle = false) {
   return { ctx, p, errs };
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// 비주얼 개편 4단계: 메뉴 독 6칸 — 장비(관리 · 상점 · 상자 · 도감) · 설정(설정 · 조작법 · 크레딧) 은 묶음 버튼을 먼저 눌러 위 탭 줄을 연다 (?ui4=old 는 그대로)
+async function navTab(p, t) {
+  const grp = await p.evaluate((t) => { const e = document.querySelector(`.nav-item[data-tab="${t}"]`); return e && !e.offsetParent && e.dataset.group ? e.dataset.group : null; }, t);
+  if (grp) await p.click(`.dock-grp[data-group="${grp}"]`);
+  await p.click(`.nav-item[data-tab="${t}"]`);
+}
 
 (async () => {
   const b = await chromium.launch({ args: ARGS });
@@ -281,13 +287,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     r.afterKey = { title: await p.isVisible('#title-view'), menu: await p.isVisible('#menu-view'), state: await p.evaluate(() => window.__game.state) };
     r.koLeft = await hangul();
     r.start = await p.textContent('#btn-start');
-    await p.click('.nav-item[data-tab="settings"]');
+    await navTab(p, 'settings');
     await p.click('#menu-view .lang-group button[data-lang="ko"]');
-    await p.click('.nav-item[data-tab="play"]');
+    await navTab(p, 'play');
     r.ko = { start: await p.textContent('#btn-start'), card: await p.textContent('.mode-card[data-mode="endless"] b'), saved: await p.evaluate(() => localStorage.getItem('quarantine.lang')) };
-    await p.click('.nav-item[data-tab="settings"]');
+    await navTab(p, 'settings');
     await p.click('#menu-view .lang-group button[data-lang="en"]');
-    await p.click('.nav-item[data-tab="play"]');
+    await navTab(p, 'play');
     await p.click('#btn-start');
     await wait(500);
     await p.keyboard.press('Escape');
@@ -328,7 +334,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await p.evaluate(() => { const b = document.querySelector('#shop-detail [data-act="buy"]'); b.click(); b.click(); b.click(); });
     await wait(200);
     r.buy = await p.evaluate((c0) => ({ spent: c0 - window.__game.profile.credits, owned: window.__game.profile.owns('carrier_plate') }), cr0);
-    await p.click('.nav-item[data-tab="gear"]');
+    await navTab(p, 'gear');
     await p.click('#gear-slots .eq-slot[data-slot="armor"]');
     await p.click('#gear-list .eq-card[data-item="carrier_plate"]');
     await wait(150);
@@ -351,7 +357,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     });
     // 보급 상자: 결과는 연출 전에 저장 · 천장 20 이면 전설 확정
     await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('quarantine.profile.v1')); d.pity = 20; localStorage.setItem('quarantine.profile.v1', JSON.stringify(d)); });
-    await p.click('.nav-item[data-tab="crate"]');
+    await navTab(p, 'crate');
     const c1 = await p.evaluate(() => window.__game.profile.credits);
     await p.evaluate(() => { const b = document.getElementById('btn-crate'); b.click(); b.click(); });
     await wait(150); // 연출(0.9초) 전
@@ -379,12 +385,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const { ctx, p, errs } = await open(b, fileUrl);
     await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
     const r = {};
-    await p.click('.nav-item[data-tab="contracts"]');
+    await navTab(p, 'contracts');
     r.cards = await p.evaluate(() => document.querySelectorAll('#ct-list .ct-card[data-id]:not([data-id=""])').length);
     await p.click('#ct-list .ct-card[data-id="sweep_first"]');
     await wait(150);
     r.sel = await p.evaluate(() => ({ c: window.__game.profile.contract, on: document.querySelector('#ct-list .ct-card[data-id="sweep_first"]').getAttribute('aria-pressed'), play: document.getElementById('play-contract').innerText }));
-    await p.click('.nav-item[data-tab="play"]');
+    await navTab(p, 'play');
     await p.click('#btn-start');
     await wait(300);
     r.kill = await p.evaluate(() => {
@@ -447,7 +453,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await p.evaluate(() => window.__game.goToMenu());
     // 조각 상자: 크레딧 차감 없음 · 조각 −10 · 천장 +1 (같은 천장) · 함께 저장
     await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('quarantine.profile.v1')); d.fragments = 10; d.pity = 3; localStorage.setItem('quarantine.profile.v1', JSON.stringify(d)); window.__game.profile.data = d; });
-    await p.click('.nav-item[data-tab="crate"]');
+    await navTab(p, 'crate');
     const c0 = await p.evaluate(() => window.__game.profile.credits);
     await p.evaluate(() => { const b = document.getElementById('btn-crate-frag'); b.click(); b.click(); });
     await wait(800); // 저장 완료 대기 (전체 실행 뒤쪽은 느려서 150ms 로는 모자랄 때가 있음)
@@ -1051,7 +1057,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await p.waitForFunction(() => window.__game, null, { timeout: 120000 });
     await p.evaluate(() => { const t = document.getElementById('title-view'); if (t && !t.hidden) t.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); });
     await p.waitForFunction(() => window.__game.model.skinned, null, { timeout: 30000 });
-    await p.click('.nav-item[data-tab="codex"]');
+    await navTab(p, 'codex');
     await wait(300);
     const r = {};
     r.load = await p.evaluate(() => { const g = window.__game, pf = g.profile; return { v: pf.data.v, cr: pf.credits, fr: pf.fragments, plays: pf.data.stats.plays, col: pf.data.collected.slice().sort(), sum: document.getElementById('codex-sum').innerText.split('\n')[0], locked: document.querySelectorAll('#codex-list .eq-card.locked').length, cards: document.querySelectorAll('#codex-list .eq-card').length }; });
@@ -1074,11 +1080,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       e.selectCodex('helmet_hazmat');
       return { look1, parts1, geoAdd: geo1 - geo0, geoRepeat: geo2 - geo1, same, yawBack: +yawBack.toFixed(2), lockedLook, lockedTxt: /미획득/.test(lockedTxt) && /획득 방법/.test(lockedTxt), temp: /임시 3D 모델/.test(document.getElementById('codex-detail').innerText) };
     });
-    await p.click('.nav-item[data-tab="play"]');
+    await navTab(p, 'play');
     await wait(200);
     r.restore = await p.evaluate(() => { const g = window.__game; return { sel: g.equipUI.codexSelection, head: g.model.looks.head?.kind ?? null, real: g.profile.data.equipped.head }; });
     // 신규 발견: 상점 구매(처음) 1회 · 상자 같은 결과 중복은 알림 없음
-    await p.click('.nav-item[data-tab="shop"]');
+    await navTab(p, 'shop');
     r.disc = await p.evaluate(async () => {
       const g = window.__game, e = g.equipUI; const d0 = e.discovered;
       e.selectShop('beanie');
@@ -1088,7 +1094,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const afterBuy = e.discovered - d0, shown = !document.getElementById('discover').hidden, txt = document.getElementById('discover').innerText;
       return { afterBuy, shown, txt: txt.slice(0, 60), col: g.profile.hasCollected('beanie') };
     });
-    await p.click('.nav-item[data-tab="crate"]');
+    await navTab(p, 'crate');
     r.crate = await p.evaluate(async () => {
       const g = window.__game, e = g.equipUI; const rnd = Math.random; Math.random = () => 0.5;
       const d0 = e.discovered, c0 = g.profile.data.collected.length;
@@ -1235,11 +1241,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await wait(450);
         return p.evaluate((s) => document.querySelector(s).scrollTop, sel);
       };
-      const r = { minH: await p.evaluate(() => Math.min(...[...document.querySelectorAll('.nav-item')].map((e) => e.getBoundingClientRect().height))) };
+      const r = { minH: await p.evaluate(() => Math.min(...[...document.querySelectorAll('.nav-item')].filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect().height))) };
       // 탭이 많으면(4차: 10개) 손가락으로 여러 번 밀어 맨 아래까지 (더 이상 안 내려갈 때까지, 최대 4번)
       // UI 개편(아래 아이콘 독): 탭이 모두 한 화면에 들어오면 밀 필요가 없음 (navFits). 이전 구조(?ui=old)는 세로 목록을 밀어 내림
       r.navFits = await p.evaluate(() => { const l = document.querySelector('.nav-list'); return [...document.querySelectorAll('.nav-item')].every((e) => { const b = e.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth + 0.5 && b.top >= 0 && b.bottom <= innerHeight + 0.5; }) && l.scrollWidth <= l.clientWidth + 1; });
       if (n[0] === 'L' && !r.navFits) { let last = -1; for (let k = 0; k < 4; k++) { r.navScroll = await swipe('.menu-nav'); if (r.navScroll === last) break; last = r.navScroll; } }
+      { const g = await p.evaluate(() => { const e = document.querySelector('.nav-item[data-tab=credits]'); if (e.offsetParent || !e.dataset.group) return null; const b = document.querySelector(`.dock-grp[data-group="${e.dataset.group}"]`).getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; }); if (g) { await p.touchscreen.tap(g[0], g[1]); await wait(300); } }
       const c = await p.evaluate(() => { const e = document.querySelector('.nav-item[data-tab=credits]').getBoundingClientRect(); return [e.x + e.width / 2, e.y + e.height / 2, e.top >= 0 && e.bottom <= innerHeight && e.right <= innerWidth]; });
       r.creditsVisible = c[2]; await p.touchscreen.tap(c[0], c[1]); await wait(300); r.tab = await p.evaluate(() => window.__game.ui.currentTab);
       await p.evaluate(() => window.__game.ui.showTab('settings')); await wait(400);
@@ -1471,14 +1478,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await p.waitForFunction(() => window.__game, null, { timeout: 120000 });
     await p.waitForTimeout(300);
     await p.evaluate(() => { const t = document.getElementById('title-view'); if (t && !t.hidden) t.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); });
-    await p.click('.nav-item[data-tab="achievements"]');
+    await navTab(p, 'achievements');
     const ui = await p.evaluate(() => ({ flag: localStorage.getItem('__s30'),
       v: window.__game.profile.data.v, credits: window.__game.profile.credits, ach: Object.keys(window.__game.profile.data.achievements).length,
       got: document.querySelectorAll('.ach-card.got').length, cards: document.querySelectorAll('.ach-card').length,
       medal: !!document.querySelector('.ach-card.got .ach-medal svg.medal-ico:not(.locked)') && document.querySelectorAll('.ach-card:not(.got) .ach-medal svg.locked').length === 2, tac: [...window.__game.profile.data.tactical], frag: window.__game.profile.fragments,
       tabVisible: !document.querySelector('.menu-tab[data-panel="achievements"]').hidden,
     }));
-    await p.click('.nav-item[data-tab="contracts"]');
+    await navTab(p, 'contracts');
     const pick = await p.evaluate(() => [...document.querySelectorAll('.tac-card.on')].map((e) => e.dataset.id));
     const gained = r.d1.credits - r.d0.credits;
     const ok = r.d0.v === 4 && r.d0.credits === 4321 && r.d0.frag === 6 && r.d0.owned && r.d0.eq === 'jacket_riot' &&

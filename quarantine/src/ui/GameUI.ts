@@ -1,4 +1,5 @@
 import { CRATE, REWARD } from '../meta/Equipment';
+import { UI4 } from './uiflags';
 import type { RunSettlement } from '../meta/Profile';
 import { DIFFICULTIES, DifficultyId, QUALITY_PRESETS, QualityLevel, WAVE_CONFIG } from '../config/GameConfig';
 import { RecordEntry, RecordResult, RecordSet } from '../core/Records';
@@ -206,8 +207,37 @@ export class GameUI {
     };
     title.addEventListener('pointerdown', go);
     window.addEventListener('keydown', (e) => { if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) go(e); }, true);
-    for (const b of document.querySelectorAll<HTMLButtonElement>('.nav-item')) {
+    for (const b of document.querySelectorAll<HTMLButtonElement>('.nav-item[data-tab]')) {
       b.addEventListener('click', () => this.showTab(b.dataset.tab ?? 'play'));
+    }
+    if (UI4 && !document.body.classList.contains('ui-old')) this.buildNavGroups();
+  }
+
+  /**
+   * 비주얼 개편 4단계: 아래 독 11칸 → 6칸 (출격 · 무기고 · 장비 · 계약 · 업적 · 설정).
+   * '장비'(관리 · 상점 · 보급 상자 · 도감) 와 '설정'(설정 · 조작법 · 크레딧) 은 독에 묶음 버튼 하나,
+   * 안의 탭 버튼(.nav-item 그대로 · 같은 클릭 처리)은 내용 위쪽 작은 탭 줄로 옮긴다.
+   */
+  private readonly navGroupOf: Record<string, string> = {};
+  private readonly navGroupLast: Record<string, string> = {};
+  private buildNavGroups(): void {
+    const groups: Record<string, string[]> = { gear: ['gear', 'shop', 'crate', 'codex'], system: ['settings', 'howto', 'credits'] };
+    const strip = document.getElementById('subtabs');
+    if (!strip) return;
+    for (const [g, tabs] of Object.entries(groups)) {
+      const row = document.createElement('div');
+      row.className = 'sub-row';
+      row.dataset.group = g;
+      row.hidden = true;
+      for (const t of tabs) {
+        const b = document.querySelector<HTMLElement>(`.nav-list .nav-item[data-tab="${t}"]`);
+        if (!b) continue;
+        b.dataset.group = g;
+        row.appendChild(b);
+        this.navGroupOf[t] = g;
+      }
+      strip.appendChild(row);
+      document.querySelector<HTMLElement>(`.dock-grp[data-group="${g}"]`)?.addEventListener('click', () => this.showTab(this.navGroupLast[g] ?? tabs[0]));
     }
   }
 
@@ -215,6 +245,12 @@ export class GameUI {
   showTab(tab: string): void {
     for (const b of document.querySelectorAll<HTMLElement>('.nav-item')) b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
     for (const el of document.querySelectorAll<HTMLElement>('.menu-tab')) el.hidden = el.dataset.panel !== tab;
+    const grp = this.navGroupOf[tab];
+    if (grp) this.navGroupLast[grp] = tab;
+    for (const b of document.querySelectorAll<HTMLElement>('.dock-grp')) b.classList.toggle('on', b.dataset.group === grp);
+    for (const r of document.querySelectorAll<HTMLElement>('.sub-row')) r.hidden = r.dataset.group !== grp;
+    const mv = document.getElementById('menu-view');
+    if (mv) { mv.classList.toggle('has-sub', !!grp); mv.dataset.grp = grp ?? ''; }
     if (tab === 'play') $('btn-start').focus({ preventScroll: true });
     this.currentTab = tab;
     this.onTab?.(tab);

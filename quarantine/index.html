@@ -136,6 +136,7 @@
             <nav class="nav-list" aria-label="메인 메뉴" data-en-aria="Main menu">
               <button type="button" class="nav-item" data-tab="play" aria-pressed="true"><b data-en="Play">게임 시작</b><small data-en="Choose a zone and deploy">지역을 골라 출격</small></button>
               <button type="button" class="nav-item" data-tab="armory" aria-pressed="false"><b data-en="Armory">무기고</b><small data-en="Buy · equip · upgrade weapons">무기 구매 · 장착 · 강화</small></button>
+              <button type="button" class="nav-item dock-grp" data-group="gear"><b data-en="Gear">장비</b></button>
               <button type="button" class="nav-item" data-tab="contracts" aria-pressed="false"><b data-en="Contracts">출격 계약</b><small data-en="Bonus goal · tactical items">특별 목표 · 전술 보급품</small></button>
               <button type="button" class="nav-item" data-tab="shop" aria-pressed="false"><b data-en="Gear Shop">장비 상점</b><small data-en="Buy gear with credits">크레딧으로 장비 구매</small></button>
               <button type="button" class="nav-item" data-tab="gear" aria-pressed="false"><b data-en="Equipment">장비 관리</b><small data-en="Equip and check defense">착용 · 방어력 확인</small></button>
@@ -145,12 +146,14 @@
               <button type="button" class="nav-item" data-tab="settings" aria-pressed="false"><b data-en="Settings">설정</b><small data-en="Language · graphics · sound">언어 · 그래픽 · 사운드</small></button>
               <button type="button" class="nav-item" data-tab="howto" aria-pressed="false"><b data-en="How to Play">조작법</b><small data-en="Controls and the infected">조작과 감염체</small></button>
               <button type="button" class="nav-item" data-tab="credits" aria-pressed="false"><b data-en="Credits">크레딧</b><small data-en="Assets and licenses">에셋 · 라이선스</small></button>
+              <button type="button" class="nav-item dock-grp" data-group="system"><b data-en="Settings">설정</b></button>
             </nav>
             <p class="nav-foot" data-en="Records are saved on this device">기록은 이 기기에 저장됩니다</p>
           </aside>
 
           <section class="menu-content">
             <div class="wallets"><div class="wallet frag" id="wallet-frag" title="보급품 조각" data-en-title="Supply fragments"><i aria-hidden="true">◆</i><b id="wallet-fragments">0</b></div><div class="wallet" id="wallet" title="보유 크레딧" data-en-title="Credits"><i aria-hidden="true">CR</i><b id="wallet-credits">0</b></div></div>
+            <div class="subtabs" id="subtabs"></div>
             <div class="discover" id="discover" hidden role="status" aria-live="polite"><p class="dc-kick">NEW EQUIPMENT DISCOVERED</p><p class="dc-name" id="discover-name"></p><p class="dc-meta" id="discover-meta"></p></div>
             <div class="equip-stage" id="equip-stage" hidden>
               <p class="stage-hint" data-en="Drag to rotate">드래그하여 회전</p>

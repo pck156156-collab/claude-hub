@@ -57,6 +57,7 @@ const OVERLAP = () => {
     for (const t of TABS) {
       const nav = p.locator(`.nav-item[data-tab="${t}"]`);
       if (!(await nav.count())) { R.issues.push(`탭 없음 ${t}`); continue; }
+      { const grp = await p.evaluate((t) => { const e = document.querySelector(`.nav-item[data-tab="${t}"]`); return e && !e.offsetParent && e.dataset.group ? e.dataset.group : null; }, t); if (grp) { await p.locator(`.dock-grp[data-group="${grp}"]`).tap().catch(() => {}); await p.waitForTimeout(200); } }
       await nav.scrollIntoViewIfNeeded().catch(() => {});
       await nav.tap().catch((e) => R.issues.push(`탭 터치 실패 ${t}: ${String(e).slice(0, 80)}`));
       await p.waitForTimeout(350);
