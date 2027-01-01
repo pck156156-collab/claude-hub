@@ -17,6 +17,11 @@ import type { Look, SlotId } from '../meta/Equipment';
 import { gearModel, type GearModel } from './GearModels';
 import { BACKPACK_FITS, type BackpackFit } from './BackpackFit';
 
+/** 비주얼 개편 5단계 (장비 착용 검증) 이전 모습: ?gear5=old */
+/** 바지 접단 접힌 선 높이 (발바닥 기준, m): 부츠 색은 이 아래까지 */
+const HEM_FOLD = 0.115;
+const GEAR5 = typeof location === 'undefined' || !/[?&]gear5=old\b/.test(location.search);
+
 export type OutfitLooks = Partial<Record<SlotId, Look>>;
 
 /** 기본 옷 색 (장비 없음) */
@@ -144,7 +149,7 @@ export class OutfitRenderer {
     const legs = looks.legs?.slot === 'legs' ? looks.legs : null;
     const hands = looks.hands?.slot === 'hands' ? looks.hands : null;
     const feet = looks.feet?.slot === 'feet' ? looks.feet : null;
-    const hardHead = looks.head?.slot === 'head' && (looks.head.kind === 'helmet' || looks.head.kind === 'hardhat' || (looks.head.kind === 'cap' && !!gearModel(looks.head.model)));
+    const hardHead = looks.head?.slot === 'head' && (looks.head.kind === 'helmet' || looks.head.kind === 'hardhat' || (GEAR5 && looks.head.kind === 'beanie') || (looks.head.kind === 'cap' && !!gearModel(looks.head.model)));
     const hairCut = this.headMinY + this.headH * 0.64;
     // 모델 조끼 아래 몸통: 조끼 안쪽 면보다 바깥에 있는 셔츠 정점(어깨뼈 · 등)을 조끼 안으로 넣음 → 셔츠가 조끼 밖으로 비치지 않음
     const vestCap = looks.armor?.slot === 'armor' && gearModel(looks.armor.model) ? this.vestCap(looks.armor) : null;
@@ -158,11 +163,13 @@ export class OutfitRenderer {
     const footMinY = this.footMinY();
     const sh = this.shade;
     const set = (i: number, c: THREE.Color) => { const s = sh && this.regions[i] < 3 ? sh[i] : 1; C[i * 3] = c.r * s; C[i * 3 + 1] = c.g * s; C[i * 3 + 2] = c.b * s; };
+    const shoeV = [0, 0, 0];
     for (let tri = 0; tri < this.n; tri += 3) {
       // 삼각형 중심 (무늬는 면 단위: 로우폴리 평면 셰이딩과 어울림)
       const cx = (B[tri * 3] + B[tri * 3 + 3] + B[tri * 3 + 6]) / 3, cy = (B[tri * 3 + 1] + B[tri * 3 + 4] + B[tri * 3 + 7]) / 3, cz = (B[tri * 3 + 2] + B[tri * 3 + 5] + B[tri * 3 + 8]) / 3;
       for (let i = tri; i < tri + 3 && i < this.n; i++) {
         const r = this.regions[i], nm = this.boneNames[this.dom[i]];
+        shoeV[i - tri] = 0;
         let bulk = 1;
         if (r === 0) {
           set(i, skin);
@@ -176,11 +183,11 @@ export class OutfitRenderer {
           set(i, pattern(legs?.pattern, cx, cy, cz, pants, pants2, c3));
           bulk = legs?.bulk ?? 1;
           // 부츠: 정강이 아래쪽 (발목 쪽 boot 비율)
-          if (feet && feet.boot > 0 && /^LowerLeg[LR]$/.test(nm)) {
+          if (!GEAR5 && feet && feet.boot > 0 && /^LowerLeg[LR]$/.test(nm)) {
             const t = this.along(i, v);
-            if (t >= 1 - feet.boot) { set(i, c1.set(feet.color)); bulk = (feet.bulk ?? 1) * 1.04; }
+            if (t >= 1 - feet.boot) { set(i, c1.set(feet.color)); bulk = (feet.bulk ?? 1) * 1.04; shoeV[i - tri] = 1; }
           }
-          if (feet && /^Foot[LR]$/.test(nm)) { set(i, c1.set(feet.color)); bulk = feet.bulk ?? 1; }
+          if (feet && /^Foot[LR]$/.test(nm) && (!GEAR5 || feet.boot > 0)) { set(i, c1.set(feet.color)); bulk = feet.bulk ?? 1; shoeV[i - tri] = 1; }
         } else if (hardHead && nm === 'Head' && B[i * 3 + 1] > hairCut) {
           // 딱딱한 헬멧 아래 머리카락: 헬멧을 뚫고 나오지 않게 머리 쪽으로 눌러 넣음
           bulk = 0.82;
@@ -189,6 +196,14 @@ export class OutfitRenderer {
           const y = B[i * 3 + 1];
           set(i, y < footMinY + 0.012 ? c2.set(feet.sole ?? feet.color) : c1.set(feet.color));
           bulk = feet.bulk ?? 1;
+          shoeV[i - tri] = y < footMinY + 0.012 ? 2 : 1;
+          // 5단계: 정강이의 검은 정점 = 바지의 찢어진 밑단 (신발이 아님). 부츠 안이 아니면 바지 색 그대로 → 신발 위 톱니 없앰
+          // 부츠는 접단까지 부츠 색 (접단 윗선은 깨끗한 고리라 경계가 매끈), 운동화는 바지 색
+          if (GEAR5 && y > footMinY + 0.045 && (!(feet.boot > 0) || cy > footMinY + HEM_FOLD) && this.fixed[i * 3] + this.fixed[i * 3 + 1] + this.fixed[i * 3 + 2] < 0.12) {
+            set(i, pattern(legs?.pattern, cx, cy, cz, pants, pants2, c3));
+            bulk = legs?.bulk ?? 1;
+            shoeV[i - tri] = 0;
+          }
         }
         // 원래 색 영역(r ≥ 3)의 푸른 셔츠 자락(찢어진 밑단)도 조끼 아래에선 전투 셔츠 색으로
         if (under && r >= 3 && /^(Hips|Abdomen|Torso|UpperLeg[LR])$/.test(nm) && B[i * 3 + 1] > this.waistY - 0.2 && (this.fixed[i * 3] + this.fixed[i * 3 + 1] + this.fixed[i * 3 + 2]) / 3 > 0.22 && this.fixed[i * 3 + 2] > this.fixed[i * 3] * 1.08) set(i, under);
@@ -197,6 +212,16 @@ export class OutfitRenderer {
           if (o) { const q = o.applyMatrix4(this.fromBody); P[i * 3] = q.x; P[i * 3 + 1] = q.y; P[i * 3 + 2] = q.z; continue; }
         }
         if (bulk !== 1) { const o = this.inflate(i, bulk).applyMatrix4(this.fromBody); P[i * 3] = o.x; P[i * 3 + 1] = o.y; P[i * 3 + 2] = o.z; }
+      }
+      // 5단계: 신발 · 부츠 경계 삼각형은 꼭짓점 색이 섞여 톱니가 생김 → 삼각형 안에서 많은 쪽 색으로 맞춤
+      if (GEAR5 && feet && tri + 2 < this.n) {
+        const k = (shoeV[0] ? 1 : 0) + (shoeV[1] ? 1 : 0) + (shoeV[2] ? 1 : 0);
+        if (k === 1 || k === 2) {
+          const want = k === 2;
+          let src = -1;
+          for (let j = 0; j < 3; j++) if (want ? shoeV[j] === 1 : !shoeV[j]) { src = tri + j; break; }
+          if (src >= 0) for (let j = 0; j < 3; j++) if (!!shoeV[j] !== want) { const d = tri + j; C[d * 3] = C[src * 3]; C[d * 3 + 1] = C[src * 3 + 1]; C[d * 3 + 2] = C[src * 3 + 2]; }
+        }
       }
     }
     this.pos.needsUpdate = true;
@@ -385,6 +410,21 @@ export class OutfitRenderer {
         const minY = this.headMinY + H * cut;
         const head = this.bone('Head');
         const hard = look.kind === 'helmet' || look.kind === 'hardhat';
+        // 5단계: 비니는 머리 껍질(삐죽한 머리카락까지 부풀어 보임) 대신 머리를 감싸는 매끈한 니트 돔 + 머리에 붙는 접단
+        if (GEAR5 && look.kind === 'beanie' && head) {
+          // 아랫단은 눈썹 위 (머리 높이 62%), 위는 정수리보다 조금 솟게 (니트 모자의 끝이 살짝 뾰족)
+          const top = this.headMinY + H, y0 = this.headMinY + H * 0.62;
+          const g = new THREE.SphereGeometry(1, 20, 9, 0, Math.PI * 2, 0, Math.PI * 0.5);
+          const gp = g.getAttribute('position') as THREE.BufferAttribute;
+          for (let i = 0; i < gp.count; i++) { const y = gp.getY(i); gp.setY(i, y * (1 + 0.22 * y * y)); }
+          g.computeVertexNormals();
+          const dome = this.onBone(new THREE.Mesh(this.geo(g), this.mat(look.color)), head,
+            new THREE.Vector3(this.headC.x, y0, this.headC.z - this.headD * 0.04), new THREE.Euler(-0.12, 0, 0), new THREE.Vector3(this.headW * 0.57, (top - y0) * 1.02, this.headD * 0.58));
+          // 접단: 머리에 붙는 납작한 띠 (원통 옆면, 아래가 살짝 좁음)
+          const cuff = this.onBone(new THREE.Mesh(this.geo(new THREE.CylinderGeometry(1.03, 1.0, 1, 28, 1, true)), this.mat(new THREE.Color(look.color).multiplyScalar(0.8).getHex())), head,
+            new THREE.Vector3(this.headC.x, y0 + H * 0.045, this.headC.z - this.headD * 0.04), new THREE.Euler(-0.12, 0, 0), new THREE.Vector3(this.headW * 0.585, H * 0.11, this.headD * 0.595));
+          return [dome, cuff];
+        }
         // 천 모자(야구모자 · 비니)는 머리 모양을 따라가는 껍질, 딱딱한 헬멧 · 안전모는 머리에 맞춘 매끈한 돔
         const shell = hard
           ? this.onBone(new THREE.Mesh(this.geo(new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI * 0.5)), this.mat(look.color, { metal: look.kind === 'hardhat' ? 0.15 : 0.05, smooth: true })), head,
