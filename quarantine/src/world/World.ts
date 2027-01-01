@@ -1,5 +1,7 @@
 import { gearModelsDone, propModel } from '../player/GearModels';
 import * as THREE from 'three';
+/** 비주얼 개편 6단계 (모바일 최적화) 이전: ?perf6=old */
+export const PERF6 = typeof location === 'undefined' || !/[?&]perf6=old\b/.test(location.search);
 import { RENDER_CONFIG, WORLD_CONFIG } from '../config/GameConfig';
 import { Random } from '../core/random';
 import { CollisionWorld } from './Collision';
@@ -102,7 +104,8 @@ export class World {
     }
 
     this.placeHfProps();
-    this.batch.build(this.root, 'props');
+    // 6단계: 큰 소품 묶음은 20m 구역별로 (보이는 구역만 그림). ?perf6=old 는 맵 전체 한 덩어리
+    this.batch.build(this.root, 'props', PERF6 ? 20 : 0);
     for (const [key, c] of this.decorCells) { c.group.name = `decor-${key}`; c.batch.build(c.group, 'decor'); this.root.add(c.group); }
     // 비주얼 개편 2단계: 벽 · 바닥 · 소품 재질에 풍화 (작은 바닥 장식 · 먼 실루엣은 제외)
     for (const ch of this.root.children) if (!ch.name.startsWith('decor-')) weatherTree(ch);

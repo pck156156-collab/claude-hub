@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PERF6 } from '../world/World';
 import { PostFX, POSTFX_OFF } from '../render/PostFX';
 import { WX_LITE } from '../render/Weathering';
 import { installGrade } from '../render/Grade';
@@ -642,6 +643,30 @@ export class Game {
     }
     const animate = this.state === 'playing' || this.state === 'gameover';
     this.renderFrame(animate ? dt : 0, alpha, draw);
+  }
+
+  /** 6단계: 인스턴스 0 개인 묶음(빈 파편 · 경험치 · 좀비 부위 풀)은 그리기 목록에서 뺌. 보이기 설정(visible)은 그대로 두고 레이어로 */
+  private instList: THREE.InstancedMesh[] = [];
+  private instListAge = 0;
+  private hideEmptyInstances(): void {
+    if (!PERF6) return;
+    if (--this.instListAge <= 0) {
+      this.instListAge = 60;
+      for (const m of this.instList) m.layers.mask = m.userData.layerMask ?? 1;
+      this.instList = [];
+      this.scene.traverse((o) => {
+        if (!(o as THREE.InstancedMesh).isInstancedMesh) return;
+        const m = o as THREE.InstancedMesh;
+        if (m.userData.layerMask === undefined) {
+          m.userData.layerMask = m.layers.mask;
+          // 한 번은 그려서 셰이더를 미리 만들어 둠 (처음 나타날 때 멈칫하지 않게) → 그 뒤부터 빈 묶음은 건너뜀
+          const prev = m.onAfterRender;
+          m.onAfterRender = function (...a) { m.userData.drawn = true; prev.apply(this, a); };
+        }
+        this.instList.push(m);
+      });
+    }
+    for (const m of this.instList) m.layers.mask = m.count > 0 || !m.userData.drawn ? m.userData.layerMask : 0;
   }
 
   /** 발밑 그림자: 주인공(살아 있을 때) · 살아 있는 좀비 · 보스. 화면 밖은 건너뜀 */
@@ -2314,6 +2339,7 @@ export class Game {
     this.damageNumbers.update(dt, this.gameCamera.camera, window.innerWidth, window.innerHeight);
     if (draw && !this.contextLost) {
       this.gameCamera.applyShake();
+      this.hideEmptyInstances();
       this.postfx.render(this.scene, this.gameCamera.camera);
       this.gameCamera.restoreShake();
       if (this.retiredFrames > 0 && --this.retiredFrames === 0) { for (const t of this.retiredTextures) t.dispose(); this.retiredTextures = []; }

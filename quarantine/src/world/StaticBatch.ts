@@ -77,11 +77,32 @@ export class StaticBatch {
     b.geometries.push(g);
   }
 
-  build(parent: THREE.Object3D, name = 'static'): THREE.Mesh[] {
+  /**
+   * @param cell 0 보다 크면: 삼각형이 minTris 넘는 재질 묶음을 cell(m) 격자 구역별로 나눠 합친다 →
+   *   카메라에 안 보이는 구역은 통째로 건너뜀 (맵 전체를 한 덩어리로 그리던 것 → 보이는 구역만). 비주얼 개편 6단계
+   */
+  build(parent: THREE.Object3D, name = 'static', cell = 0, minTris = 3000): THREE.Mesh[] {
     const meshes: THREE.Mesh[] = [];
+    const groups: { b: Bucket; geos: THREE.BufferGeometry[] }[] = [];
     for (const b of this.buckets.values()) {
-      const merged = mergeGeometries(b.geometries, false);
-      for (const g of b.geometries) g.dispose();
+      let tris = 0;
+      for (const g of b.geometries) tris += g.getAttribute('position').count / 3;
+      if (cell <= 0 || tris <= minTris) { groups.push({ b, geos: b.geometries }); continue; }
+      const cells = new Map<string, THREE.BufferGeometry[]>();
+      const c = new THREE.Vector3();
+      for (const g of b.geometries) {
+        if (!g.boundingBox) g.computeBoundingBox();
+        g.boundingBox!.getCenter(c);
+        const k = `${Math.floor(c.x / cell)},${Math.floor(c.z / cell)}`;
+        let l = cells.get(k);
+        if (!l) cells.set(k, (l = []));
+        l.push(g);
+      }
+      for (const l of cells.values()) groups.push({ b, geos: l });
+    }
+    for (const { b, geos } of groups) {
+      const merged = mergeGeometries(geos, false);
+      for (const g of geos) g.dispose();
       if (!merged) continue;
       merged.computeBoundingSphere();
       const mesh = new THREE.Mesh(merged, b.material);
