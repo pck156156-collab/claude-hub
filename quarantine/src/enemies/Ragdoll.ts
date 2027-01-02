@@ -44,6 +44,10 @@ const TORSO = [J.Hips, J.Chest, J.Neck, J.LSh, J.RSh, J.LHip, J.RHip];
 const DRIVEN: [J, J][] = [[J.Neck, J.Top], [J.LSh, J.LEl], [J.LEl, J.LHa], [J.RSh, J.REl], [J.REl, J.RHa], [J.LHip, J.LKn], [J.LKn, J.LFt], [J.RHip, J.RKn], [J.RKn, J.RFt]];
 
 const GRAVITY = 9.8;
+/** 렉돌 개선 이전: ?rag=old (바닥 튕김 없음) */
+const RAG_OLD = typeof location !== 'undefined' && /[?&]rag=old\b/.test(location.search);
+/** 바닥에 세게 떨어질 때 튕기는 정도 (몸통 · 머리) */
+const BOUNCE = RAG_OLD ? 0 : 0.28;
 const STEP = 1 / 60;
 const ITER = 7;
 
@@ -277,7 +281,10 @@ export class Ragdoll {
     for (let j = 0; j < COUNT; j++) {
       const i = j * 3;
       if (P[i + 1] < r) {
+        // 세게 떨어진 몸통 · 머리는 살짝 튕겨 오름 (털썩 · 출렁) — 느린 접촉은 그대로 멈춤
+        const vy = P[i + 1] - Q[i + 1];
         P[i + 1] = r;
+        if (BOUNCE > 0 && last && j <= J.RSh && vy < -0.035) { Q[i + 1] = r + vy * BOUNCE; Q[i] += (P[i] - Q[i]) * 0.55; Q[i + 2] += (P[i + 2] - Q[i + 2]) * 0.55; continue; }
         // 바닥 마찰: 미끄러지지 않게 이전 위치를 끌어당김
         Q[i] += (P[i] - Q[i]) * 0.55;
         Q[i + 2] += (P[i + 2] - Q[i + 2]) * 0.55;

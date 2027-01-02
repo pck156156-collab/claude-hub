@@ -89,6 +89,15 @@ const PISTOL_AIM = new THREE.Vector3(0.1, /[?&]shoulder=old\b/.test(typeof locat
  */
 const STANCE_OLD = typeof location !== 'undefined' && /[?&]stance=old\b/.test(location.search);
 const RL_OLD = typeof location !== 'undefined' && /[?&]rl=old\b/.test(location.search);
+/**
+ * 샷건 재장전 (튜브 탄창): 탄창을 빼고 끼우는 소총 동작 대신 왼손이 왼쪽 허리에서 탄을 한 발씩 꺼내
+ * 총 아래 장전구에 밀어 넣기 4번 → 펌프 당겼다 밀기. 총은 장전구가 왼손 쪽을 보게 더 눕힘. ?sgrl=old 로 예전(탄창식)
+ */
+const SGRL_OLD = typeof location !== 'undefined' && /[?&]sgrl=old\b/.test(location.search);
+const SHELL_FED: Partial<Record<GunId, boolean>> = SGRL_OLD ? {} : { bulldog: true };
+const SG_SHELLS = 4;
+const SG_T0 = 0.08, SG_CYCLE = 0.18;
+const SG_POSE = { x: -0.02, y: -0.03, z: -0.02, rx: 0.12, rz: 0.35 };
 const RELOAD_POSE = RL_OLD
   ? { x: 0.07, y: 0.06, z: 0.12, rx: 0.28, ry: 0.32, rz: 0.6, chest: 0.1, pz: 0, py: 0 }
   : { x: 0.05, y: 0.03, z: 0.22, rx: 0.42, ry: 0.36, rz: 0.72, chest: 0.16, pz: 0.1, py: 0.06 };
@@ -167,6 +176,8 @@ export class PlayerModel {
   private shownMelee: MeleeId = 'knife';
   private gunMag!: THREE.Mesh;
   private readonly handMag: THREE.Mesh;
+  private handShell!: THREE.Mesh;
+  private rwMixNow = 0;
   private meleeBlend = 0;
   private readonly legs: { thigh: THREE.Group; knee: THREE.Group; foot: THREE.Mesh }[] = [];
   private readonly arms: ArmRig[] = [];
@@ -422,6 +433,8 @@ export class PlayerModel {
     this.setGunModel('ar12');
     this.handMag = mesh(box(0.045, 0.17, 0.08), M.gunMetal, this.upper);
     this.handMag.visible = false;
+    this.handShell = mesh(box(0.026, 0.026, 0.07), M2.shell, this.upper);
+    this.handShell.visible = false;
 
     // ── 근접 무기 4종 (길이 방향 +Y, 손잡이 끝이 원점). 들고 있지 않을 때는 허리 · 등에
     const meleeModel = (id: MeleeId, holster: number[], rot: number[], build: (g: THREE.Group) => void) => {
@@ -819,7 +832,8 @@ export class PlayerModel {
     const rp = s.reloading ? s.reloadProgress : 0;
     this.reloadBlend += ((s.reloading ? 1 : 0) - this.reloadBlend) * damp(14, dt);
     if (s.rest) this.reloadBlend = 0;
-    if (s.reloading && this.lastReload < 0.32 && rp >= 0.32) this.dropMagazine();
+    const shellFed = !!SHELL_FED[this.shownGun as GunId];
+    if (s.reloading && !shellFed && this.lastReload < 0.32 && rp >= 0.32) this.dropMagazine();
     this.lastReload = rp;
 
     // 총: 대기 자세는 총구를 아래로, 재장전 중에는 옆으로 기울여 탄창 쪽을 보여 줌,
@@ -829,9 +843,19 @@ export class PlayerModel {
     // 시작 · 끝에서 두 자세가 바로 이어진다 (A.override)
     const rw = this.reloadBlend;
     const rwMix = this.reloadBlend * envelope(rp, 0.1, 0.9);
+    // 재장전 시작 · 끝: 준비 자세 ↔ 재장전 자세로 바로 이어지게 (예전엔 그 사이에 동작 원본의 '가슴 앞 가로 들기'가 끼어 총이 휙 돌았음)
+    this.rwMixNow = rwMix;
     const low = (1 - this.aimBlend) * (1 - rw) * (1 - this.meleeBlend);
     // 탄창을 밀어 넣는 순간 총이 살짝 튀어 오름
-    const seat = this.reloadBlend * Math.max(0, 1 - Math.abs(rp - 0.74) / 0.05);
+    let seat = this.reloadBlend * Math.max(0, 1 - Math.abs(rp - 0.74) / 0.05);
+    // 샷건: 탄을 밀어 넣을 때마다 · 펌프를 밀 때 총이 살짝 튐
+    let sgOn = 0;
+    if (shellFed) {
+      seat = 0;
+      for (let k = 0; k < SG_SHELLS; k++) seat = Math.max(seat, 1 - Math.abs(rp - (SG_T0 + SG_CYCLE * k + 0.11)) / 0.03);
+      seat = this.reloadBlend * Math.max(seat, 1 - Math.abs(rp - 0.93) / 0.03) * 0.6;
+      sgOn = this.reloadBlend;
+    }
     const mb = this.meleeBlend;
     // 권총 조준: 몸 가운데 · 어깨 높이로 앞으로 쭉 (두 팔을 뻗어 감싸 쥠)
     this.pistolAim = GUNS[this.shownGun].pistol ? this.aimBlend * (1 - mb) * (1 - dip) * (1 - rw) : 0;
@@ -839,12 +863,12 @@ export class PlayerModel {
     // 권총 대기: 두 손으로 쥔 채 배 앞 가운데, 총구는 앞 아래로 (허벅지 앞까지 내리지 않음)
     const pl = GUNS[this.shownGun].pistol ? low : 0;
     this.gun.position.set(
-      GUN_POS.x + low * 0.04 + pl * PISTOL_REST.x + rw * RELOAD_POSE.x + mb * MELEE_GUN.x + pa * PISTOL_AIM.x,
-      GUN_POS.y - low * 0.1 + pl * PISTOL_REST.y + rw * (RELOAD_POSE.y + (GUNS[this.shownGun].pistol ? RELOAD_POSE.py : 0)) + seat * 0.025 - dip * 0.14 + mb * MELEE_GUN.y + pa * PISTOL_AIM.y,
-      GUN_POS.z + GUNS[this.shownGun].holdZ + this.gunModels[this.shownGun].shift - this.recoil - low * 0.05 + pl * PISTOL_REST.z - rw * (RELOAD_POSE.z + (GUNS[this.shownGun].pistol ? RELOAD_POSE.pz : 0)) - dip * 0.06 + mb * MELEE_GUN.z + pa * PISTOL_AIM.z,
+      GUN_POS.x + low * 0.04 + pl * PISTOL_REST.x + rw * RELOAD_POSE.x + sgOn * SG_POSE.x + mb * MELEE_GUN.x + pa * PISTOL_AIM.x,
+      GUN_POS.y - low * 0.1 + pl * PISTOL_REST.y + rw * (RELOAD_POSE.y + (GUNS[this.shownGun].pistol ? RELOAD_POSE.py : 0)) + sgOn * SG_POSE.y + seat * 0.025 - dip * 0.14 + mb * MELEE_GUN.y + pa * PISTOL_AIM.y,
+      GUN_POS.z + GUNS[this.shownGun].holdZ + this.gunModels[this.shownGun].shift - this.recoil - low * 0.05 + pl * PISTOL_REST.z - rw * (RELOAD_POSE.z + (GUNS[this.shownGun].pistol ? RELOAD_POSE.pz : 0)) + sgOn * SG_POSE.z - dip * 0.06 + mb * MELEE_GUN.z + pa * PISTOL_AIM.z,
     );
     // 재장전: 총구를 조금 내리고 몸 가운데로 돌리며, 탄창 구멍이 왼손 쪽을 보게 눕힘
-    this.gun.rotation.set(low * 0.55 + pl * PISTOL_REST.rx - this.recoil * 1.1 + rw * RELOAD_POSE.rx - seat * 0.08 + dip * 0.6 + mb * 1.15, (low - (PIS_OLD ? 0 : pl)) * 0.25 + rw * RELOAD_POSE.ry - mb * 0.15, rw * RELOAD_POSE.rz + dip * 0.4 - mb * 0.25);
+    this.gun.rotation.set(low * 0.55 + pl * PISTOL_REST.rx - this.recoil * 1.1 + rw * RELOAD_POSE.rx + sgOn * SG_POSE.rx - seat * 0.08 + dip * 0.6 + mb * 1.15, (low - (PIS_OLD ? 0 : pl)) * 0.25 + rw * RELOAD_POSE.ry - mb * 0.15, rw * RELOAD_POSE.rz + sgOn * SG_POSE.rz + dip * 0.4 - mb * 0.25);
     let chestYaw = CHEST_TWIST * (0.55 + 0.45 * this.aimBlend);
     // 피격 시 상체가 뒤로 움찔 (조준 방향 유지)
     // 재장전 중에는 총을 내려다보듯 상체를 살짝 숙임
@@ -864,8 +888,12 @@ export class PlayerModel {
     this.chest.updateMatrix();
 
     // ── 탄창 표시
-    const magOut = s.reloading && rp > 0.32 && rp < 0.8;
-    const magInHand = s.reloading && rp > 0.48 && rp < 0.8;
+    const magOut = s.reloading && !shellFed && rp > 0.32 && rp < 0.8;
+    const magInHand = s.reloading && !shellFed && rp > 0.48 && rp < 0.8;
+    // 샷건: 허리에서 꺼낸 탄이 장전구에 들어갈 때까지 왼손에
+    let shellInHand = false;
+    if (shellFed && s.reloading) for (let k = 0; k < SG_SHELLS; k++) { const a = SG_T0 + SG_CYCLE * k; if (rp > a + 0.01 && rp < a + 0.105) shellInHand = true; }
+    this.handShell.visible = shellInHand;
     this.gunMag.visible = !magOut;
     this.handMag.visible = magInHand;
 
@@ -887,6 +915,10 @@ export class PlayerModel {
       this.solveArm(right, this.shoulder(-1, this.kShoulder), grip, -1);
       const leftTarget = this.leftHandTarget(s.reloading ? rp : -1, this.v2);
       this.solveArm(left, this.shoulder(1, this.kShoulder), leftTarget, 1);
+      if (shellInHand) {
+        this.handShell.position.copy(leftTarget).add(this.v4.set(0, 0.045, 0));
+        this.handShell.rotation.copy(this.gun.rotation);
+      }
       if (magInHand) {
         this.handMag.position.copy(leftTarget).add(this.v4.set(0, 0.06, 0));
         this.handMag.rotation.copy(this.gun.rotation);
@@ -1036,7 +1068,7 @@ export class PlayerModel {
       this.readyRun += (rt - this.readyRun) * damp(7, this.anim.dt || 1 / 60);
       const isP = !!GUNS[this.shownGun].pistol;
       const lr = READY_OLD || isP ? 0
-        : (1 - Math.min(1, this.aimBlend)) * (1 - this.reloadBlend) * (1 - P.meleeW) * w * this.readyRun;
+        : (1 - Math.min(1, this.aimBlend)) * (SGRL_OLD ? 1 - this.reloadBlend : 1 - Math.min(1, this.rwMixNow * 1.3)) * (1 - P.meleeW) * w * this.readyRun;
       if (lr > 0.01) {
         const fwd = this.v1.set(Math.sin(this.lastYaw), 0, Math.cos(this.lastYaw));
         // 몸을 총 뒤로 돌려 세움 (어깨선을 정면으로): 비틀린 채면 오른팔이 몸 뒤로 숨어 손이 안 보였음
@@ -1161,6 +1193,7 @@ export class PlayerModel {
     const magwell = this.gunPoint(gm.magwell.x, gm.magwell.y, gm.magwell.z, this.kMagwell);
     const magLow = this.gunPoint(gm.magwell.x, gm.magwell.y - 0.16, gm.magwell.z, this.kMagLow);
     // 배 앞 탄창 주머니 (왼쪽 배 앞, 상체 좌표): 팔꿈치를 굽혀 짧게 오감
+    if (SHELL_FED[this.shownGun as GunId]) return this.shellHandTarget(p, handguard, out);
     const pouch = this.kPouch.set(0.08, 0.17, 0.24);
     const keys = this.reloadKeys;
     keys[0][1] = handguard; keys[1][1] = magwell; keys[2][1] = magLow; keys[3][1] = pouch;
@@ -1173,6 +1206,31 @@ export class PlayerModel {
         return out.lerpVectors(a, b, t);
       }
     }
+    return out.copy(handguard);
+  }
+
+  /** 샷건 왼손: 펌프 → (허리 탄 주머니 → 장전구 아래 → 밀어 넣기) × 4 → 펌프 당겼다 밀기 */
+  private shellHandTarget(p: number, handguard: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    const gm = this.gunModels[this.shownGun];
+    const port = this.gunPoint(gm.magwell.x, gm.magwell.y - 0.02, gm.magwell.z + 0.02, this.kMagwell);
+    const portLow = this.gunPoint(gm.magwell.x, gm.magwell.y - 0.1, gm.magwell.z - 0.04, this.kMagLow);
+    // 왼쪽 허리 앞 탄 띠 (상체 좌표, 팔꿈치 굽혀 짧게)
+    const belt = this.kPouch.set(0.13, 0.1, 0.17);
+    const pumpBack = this.gunPoint(gm.support.x, gm.support.y, gm.support.z - 0.1, this.v5);
+    const seg = (t: number, t0: number, t1: number, a: THREE.Vector3, b: THREE.Vector3) => out.lerpVectors(a, b, smooth((t - t0) / (t1 - t0)));
+    if (p < SG_T0) return seg(p, 0, SG_T0, handguard, belt);
+    const end = SG_T0 + SG_CYCLE * SG_SHELLS;
+    if (p < end) {
+      const k = Math.floor((p - SG_T0) / SG_CYCLE), a = SG_T0 + SG_CYCLE * k, t = p - a;
+      if (t < 0.07) return seg(t, 0, 0.07, belt, portLow);
+      if (t < 0.11) return seg(t, 0.07, 0.11, portLow, port);
+      if (t < 0.12) return out.copy(port);
+      if (k === SG_SHELLS - 1) return seg(t, 0.12, SG_CYCLE, port, handguard);
+      return seg(t, 0.12, SG_CYCLE, port, belt);
+    }
+    if (p < 0.88) return out.copy(handguard);
+    if (p < 0.92) return seg(p, 0.88, 0.92, handguard, pumpBack);
+    if (p < 0.96) return seg(p, 0.92, 0.96, pumpBack, handguard);
     return out.copy(handguard);
   }
 

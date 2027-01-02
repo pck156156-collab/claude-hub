@@ -49,6 +49,8 @@ import { clamp, wrapAngle } from '../core/random';
 import { BOSS_TYPES, ELITE_CONFIG } from './EnemyData';
 import { Zombie, ZombieState } from './Zombie';
 import { J, MEN_RAG, Ragdoll, ZOMBIE_RAG } from './Ragdoll';
+/** 렉돌 개선 이전: ?rag=old */
+const RAG_OLD = typeof location !== 'undefined' && /[?&]rag=old\b/.test(location.search);
 
 /** Polyart 좀비 10종 사용 (false 면 예전 Quaternius · Animated Men 좀비) */
 const POLY_ZOMBIES = true;
@@ -592,7 +594,23 @@ export class ZombieModels {
         out.x += dx * shove * sw; out.z += dz * shove * sw; out.y += shove * 0.18 * sw;
         // 달리던 힘: 앞으로 쏠림
         const run = Math.min(z.moveSpeed, 5) * 0.3 * (w > 0 ? 1 : 0);
-        return out.set(out.x + fx * run, out.y, out.z + fz * run);
+        out.set(out.x + fx * run, out.y, out.z + fz * run);
+        if (RAG_OLD) return out;
+        // 렉돌 개선: 맞은 순간 무릎이 꺾이며 주저앉고(무릎은 맞은 반대쪽 · 아래로, 엉덩이는 아래로),
+        // 가슴 · 머리는 더 세게 젖혀지고(머리 채찍), 손은 몸보다 늦게 따라와 팔이 앞으로 휘날림. 어깨는 반대로 밀려 몸이 돌아감
+        const hard = Math.min(1, (speed - 2) / 3 + shove / 2.6);
+        if (j === J.LKn || j === J.RKn) { out.x -= dx * (0.7 + hard * 0.5); out.z -= dz * (0.7 + hard * 0.5); out.y -= 0.9; }
+        else if (j === J.Hips || j === J.LHip || j === J.RHip) out.y -= 0.9 + hard * 0.4;
+        else if (j === J.Top) { out.x += dx * (0.6 + hard); out.z += dz * (0.6 + hard); out.y -= 0.2; }
+        else if (j === J.Neck) { out.x += dx * (0.3 + hard * 0.5); out.z += dz * (0.3 + hard * 0.5); }
+        else if (j === J.LHa || j === J.RHa) { out.x *= 0.55; out.z *= 0.55; out.y += 0.4; }
+        else if (j === J.LEl || j === J.REl) { out.x *= 0.75; out.z *= 0.75; out.y += 0.2; }
+        if (j === J.LSh || j === J.RSh || j === J.LEl || j === J.REl) {
+          // 몸 돌아감: 어깨를 좌우 반대로 (좀비마다 방향 · 세기 다름)
+          const tw = (0.6 + hard * 1.1) * (Math.sin(seed * 1.7) > 0 ? 1 : -1) * (j === J.LSh || j === J.LEl ? 1 : -1);
+          out.x += -dz * tw; out.z += dx * tw;
+        }
+        return out;
       }, H);
       inst.ragOn = true;
     }
