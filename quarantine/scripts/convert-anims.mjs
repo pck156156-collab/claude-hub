@@ -58,6 +58,8 @@ const CLIPS6 = {
   // 권총 (C3~C5): 앞 · 뒤 걷기 · 달리기, 옆걸음(왼 = strafe, 오른 = strafe (2)), 대기
   p_idle: ['pistol idle', null, 'S'], p_wf: ['pistol walk', null, 'S'], p_wb: ['pistol walk backward', null, 'S'],
   p_rf: ['pistol run', null, 'S'], p_rb: ['pistol run backward', null, 'S'], p_sl: ['pistol strafe', null, 'S'], p_sr: ['pistol strafe (2)', null, 'S'],
+  // 재장전 몸 동작 (C7): 엉덩이 회전 · 배 · 가슴만 — 팔은 직접 만든 재장전 손 동작, 다리는 이동 동작 그대로
+  rl_body: ['Reloading', null, 'S'],
   t90L: ['turn 90 left', 'turn', 'LU'], t90R: ['turn 90 right', 'turn', 'LU'],
 };
 const SET6 = process.argv[7] === 'mx6';
@@ -120,7 +122,7 @@ for (const [name, [file, cut, parts, mirror]] of Object.entries(CLIPS)) {
     }
   }
   t1 -= 1e-4;
-  const n = Math.max(2, Math.round((t1 - t0) * (name === 'idle' || name === 'p_idle' ? 12 : name.startsWith('p_') ? 20 : FPS)) + 1);
+  const n = Math.max(2, Math.round((t1 - t0) * (name === 'idle' ? 12 : name === 'p_idle' || name === 'rl_body' ? 8 : name.startsWith('p_') ? 15 : FPS)) + 1);
   const times = new Float32Array(n);
   const qv = new Map(MAP.map(([m]) => [m, new Float32Array(n * 4)]));
   const bodyP = new Float32Array(n * 3);

@@ -82,6 +82,7 @@
 | 주인공 애니메이션 전면 개선 (Mixamo Pro Rifle Pack 8 방향) 전 | `fde6591` | ?anim6=old (Higgsfield 다리 · 다리 돌려 만든 옆 · 대각 · 보폭 1.18배 보정) |
 | 재장전 · 사격 반동 동기화 · 커서 시선 전 | `0b31e4b` | ?rlsync=old (재장전 손 동작 고정 시점 · 소리 삽입음만) · ?recbody=old (반동 때 몸 · 견착 자리 그대로) · ?gaze=old (고개가 커서를 보지 않음) |
 | 권총 이동 (Mixamo Pistol 상체 동작) 전 | `8ec645a` | ?ploco=old (권총일 때 상체 · 대기 자세가 예전대로) |
+| 권총 달리기 팔 · 재장전 몸 동작 전 | `5b0af2e` | ?parm=old (권총 달릴 때 두 손 가슴 앞) · ?rlbody=old (재장전 중 몸 동작 없음) |
 | 하드코어 크레딧 ×3 전 (어려움과 같은 ×1.8) | `593913d` | 없음 (GameModes.ts creditOverride 지우면 복구) |
 
 ## 되돌리는 방법

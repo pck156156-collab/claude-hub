@@ -96,6 +96,8 @@ const STRIDE: Record<string, [gain: number, rate: number]> = STRIDE_OFF ? {} : R
 const MX6_SPEED: Record<string, number> = { w: 1.718, r: 4.29, s: 6.44 };
 const MX6_DIRS = ['b', 'br', 'r', 'fr', 'f', 'fl', 'l', 'bl', 'b'];
 /** 권총 이동 (Mixamo Pistol 팩 C3~C5): 앞 · 뒤는 걷기/달리기, 옆은 옆걸음 하나. 동작별 실측 속도(주인공 m/s) */
+/** 재장전 몸 동작 세기 (동작 원본의 평균 자세에서 달라진 만큼의 비율) */
+const RLBODY_GAIN = 0.5;
 const PISTOL_OLD = typeof location !== 'undefined' && /[?&]ploco=old\b/.test(location.search);
 const P_SPEED: Record<string, number> = { p_wf: 2.378, p_wb: 1.307, p_rf: 4.42, p_rb: 3.072, p_sl: 2.004, p_sr: 2.25 };
 const P_DIRS = [['p_wb', 'p_rb'], ['p_sr', 'p_sr'], ['p_wf', 'p_rf'], ['p_sl', 'p_sl'], ['p_wb', 'p_rb']];
@@ -717,6 +719,48 @@ export class PlayerSkin {
 
   /** 오른손 손바닥 (총을 손에 붙여 같이 떨어뜨림) */
   get rightPalm(): THREE.Object3D { return this.hands[1].palm; }
+  private rlSmp: { it: THREE.Interpolant[]; dur: number; ref: THREE.Quaternion } | null | undefined;
+  private rlChain(time: number, out: THREE.Quaternion): THREE.Quaternion {
+    out.identity();
+    for (const it of this.rlSmp!.it) { const v = it.evaluate(time); out.multiply(_pq.set(v[0], v[1], v[2], v[3])); }
+    return out;
+  }
+  /**
+   * 재장전 몸 동작 (Mixamo Reloading): 동작 원본의 엉덩이 · 배 · 가슴 회전이 첫 프레임에서 달라진 만큼을
+   * 배 위로 더한다 (u = 재장전 진행 0~1, w = 세기). 팔 IK 전에 불러 손은 총에 그대로 닿는다
+   */
+  reloadBody(u: number, w: number): void {
+    if (w < 0.01 || !this.abdomen) return;
+    if (this.rlSmp === undefined) {
+      const L = this.acts.get('rl_body:L')?.getClip(), U = this.acts.get('rl_body:U')?.getClip();
+      const tr = (c: THREE.AnimationClip | undefined, n: string) => c?.tracks.find((t) => t.name === `${n}.quaternion`);
+      const ts = [tr(L, this.rig.root), tr(U, this.abdomen.name), tr(U, this.torso.name)];
+      this.rlSmp = L && ts.every((t) => t) ? { it: ts.map((t) => t!.createInterpolant()), dur: L.duration, ref: new THREE.Quaternion() } : null;
+      if (this.rlSmp) {
+        // 기준 = 동작 전체의 평균 자세 (첫 프레임은 조준하며 20° 숙인 자세라 기준으로 쓰면 가운데에서 크게 뒤로 젖혀짐)
+        const acc = [0, 0, 0, 0];
+        for (let i = 0; i < 24; i++) {
+          const q = this.rlChain(this.rlSmp.dur * i / 23, _q);
+          const sg = q.w < 0 ? -1 : 1;
+          acc[0] += q.x * sg; acc[1] += q.y * sg; acc[2] += q.z * sg; acc[3] += q.w * sg;
+        }
+        this.rlSmp.ref.set(acc[0], acc[1], acc[2], acc[3]).normalize().invert();
+      }
+    }
+    if (!this.rlSmp) return;
+    const D = this.rlChain(Math.min(1, Math.max(0, u)) * this.rlSmp.dur, _q).multiply(this.rlSmp.ref);
+    _q.copy(_yawQ.identity().slerp(D, Math.min(1, w) * RLBODY_GAIN));
+    this.root.parent!.getWorldQuaternion(_q2);
+    _q.premultiply(_q2).multiply(_q2.invert());
+    this.abdomen.getWorldQuaternion(_q2);
+    setWorld(this.abdomen, _q2.premultiply(_q), null);
+  }
+
+  /** 왼발이 오른발보다 fwd 쪽으로 앞선 거리 (m, 팔 흔들기를 걸음에 맞출 때) */
+  footLead(fwd: THREE.Vector3): number {
+    if (this.legs.length < 2) return 0;
+    return this.legs[0].c.getWorldPosition(_a).sub(this.legs[1].c.getWorldPosition(_b)).dot(fwd);
+  }
 
   /** 리그 자세를 모델 뼈에 옮긴다 (holder 는 이미 장면에 붙어 있어야 함). 팔은 applyArms 에서 */
   apply(p: RigPose, anim?: AnimInput): void {
