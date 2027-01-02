@@ -56,8 +56,8 @@ const CLIPS6 = {
   ...DIR8('s', { f: 'sprint forward', fl: 'sprint forward left', fr: 'Sprint Forward Right', l: 'sprint left', r: 'sprint right', b: 'Sprint Backward', bl: 'sprint backward left', br: 'sprint backward right' }),
   idleA: ['idle aiming', null, 'LU'], idleN: ['idle', null, 'LU'],
   // 권총 (C3~C5): 앞 · 뒤 걷기 · 달리기, 옆걸음(왼 = strafe, 오른 = strafe (2)), 대기
-  p_idle: ['pistol idle', null, 'LU'], p_wf: ['pistol walk', null, 'LU'], p_wb: ['pistol walk backward', null, 'LU'],
-  p_rf: ['pistol run', null, 'LU'], p_rb: ['pistol run backward', null, 'LU'], p_sl: ['pistol strafe', null, 'LU'], p_sr: ['pistol strafe (2)', null, 'LU'],
+  p_idle: ['pistol idle', null, 'S'], p_wf: ['pistol walk', null, 'S'], p_wb: ['pistol walk backward', null, 'S'],
+  p_rf: ['pistol run', null, 'S'], p_rb: ['pistol run backward', null, 'S'], p_sl: ['pistol strafe', null, 'S'], p_sr: ['pistol strafe (2)', null, 'S'],
   t90L: ['turn 90 left', 'turn', 'LU'], t90R: ['turn 90 right', 'turn', 'LU'],
 };
 const SET6 = process.argv[7] === 'mx6';
@@ -120,7 +120,7 @@ for (const [name, [file, cut, parts, mirror]] of Object.entries(CLIPS)) {
     }
   }
   t1 -= 1e-4;
-  const n = Math.max(2, Math.round((t1 - t0) * (name === 'idle' ? 12 : FPS)) + 1);
+  const n = Math.max(2, Math.round((t1 - t0) * (name === 'idle' || name === 'p_idle' ? 12 : name.startsWith('p_') ? 20 : FPS)) + 1);
   const times = new Float32Array(n);
   const qv = new Map(MAP.map(([m]) => [m, new Float32Array(n * 4)]));
   const bodyP = new Float32Array(n * 3);
@@ -184,8 +184,10 @@ for (const [name, [file, cut, parts, mirror]] of Object.entries(CLIPS)) {
     body.parent.worldToLocal(bw);
     bodyP.set([bw.x, bw.y, bw.z], i * 3);
   }
-  const keep = (m) => parts.includes(LEG.has(m) ? 'L' : 'U');
-  const tracks = keep(ROOTB) ? [new T.VectorKeyframeTrack(`${ROOTB}.position`, times, bodyP)] : [];
+  // 'S': 엉덩이 회전 · 배 · 가슴만 (권총 상체 동작 — 다리 · 팔은 쓰지 않아 파일을 줄임)
+  const SPINE = new Set([ROOTB, 'Abdomen', 'Torso']);
+  const keep = (m) => parts === 'S' ? SPINE.has(m) : parts.includes(LEG.has(m) ? 'L' : 'U');
+  const tracks = keep(ROOTB) && parts !== 'S' ? [new T.VectorKeyframeTrack(`${ROOTB}.position`, times, bodyP)] : [];
   for (const [m] of MAP) if (keep(m)) tracks.push(new T.QuaternionKeyframeTrack(`${m}.quaternion`, times, qv.get(m)));
   const c = new T.AnimationClip(name, times[n - 1], tracks);
   clips.push(c);

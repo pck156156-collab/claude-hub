@@ -457,7 +457,7 @@ export class PlayerSkin {
         this.hipSmp.set(n, it);
       }
       if (!it) continue;
-      const v = it.evaluate(this.phase * this.acts.get(`${n}:L`)!.getClip().duration);
+      const v = it.evaluate(this.acts.get(`${n}:U`)?.time ?? 0);
       _pq.set(v[0], v[1], v[2], v[3]);
       tw += w;
       if (tw === w) out.copy(_pq); else out.slerp(_pq, w / tw);
@@ -659,7 +659,7 @@ export class PlayerSkin {
     this.mx6 = this.acts.has('r_f:L') && this.acts.has('s_f:L') && this.acts.has('w_f:L');
     for (const n of names) {
       const bone = this.model.getObjectByName(n);
-      if (bone) this.tracked.push({ bone, leg: this.rig.legBones.has(n), spine: /^(Abdomen|Torso|Neck)$/.test(n), restQ: bone.quaternion.clone(), procQ: new THREE.Quaternion() });
+      if (bone) this.tracked.push({ bone, leg: this.rig.legBones.has(n), spine: /^(Abdomen|Torso)$/.test(n), restQ: bone.quaternion.clone(), procQ: new THREE.Quaternion() });
     }
   }
 
@@ -959,6 +959,7 @@ export class PlayerSkin {
         for (const [n, gw] of [[wn, 1 - rw], [rn, rw]] as [string, number][]) if (gw > 1e-4) pUp.set(n, (pUp.get(n) ?? 0) + dw * gw);
       }
     }
+    else if (pLoco && this.turnT <= 0) pUp.set('p_idle', 1);
     if (moving && this.mx6) {
       // 8 방향 × 빠르기 3단(걷기 · 달리기 · 질주): 방향은 가까운 두 동작을 각도로, 빠르기는 실측 속도 사이를 속도로 섞는다
       const sp = a.speed, W = MX6_SPEED.w, R = MX6_SPEED.r, Sp = MX6_SPEED.s;
@@ -1041,7 +1042,7 @@ export class PlayerSkin {
       }
       if (this.stopT > 0) legT.set(this.stopName, 1);
       else if (this.turnT > 0) legT.set(this.turnName, 1);
-      else legT.set(this.mx6 ? (pLoco ? 'p_idle' : firing ? 'idleA' : 'idleN') : 'idle', 1);
+      else legT.set(this.mx6 ? (firing ? 'idleA' : 'idleN') : 'idle', 1);
     }
     if (firing) this.stopT = 0;
     this.stopT = Math.max(0, this.stopT - a.dt);
