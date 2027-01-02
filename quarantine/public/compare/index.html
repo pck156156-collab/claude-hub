@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QUARANTINE — 주인공 이동 동작 비교 (기존 ↔ 8방향)</title>
+<style>
+body{margin:0;background:#101214;color:#e8e8e8;font:15px/1.6 system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:20px}
+h1{font-size:20px;margin:0 0 6px}
+video{width:100%;border-radius:8px;background:#000}
+.row{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0}
+a.btn{flex:1;min-width:260px;display:block;padding:14px 16px;border-radius:8px;text-decoration:none;color:#fff;font-weight:700;text-align:center}
+.old{background:#5a3b2e}.new{background:#2e5a36}
+table{border-collapse:collapse;width:100%;margin-top:10px;font-size:14px}
+td,th{border:1px solid #333;padding:6px 8px;text-align:left}th{background:#1c1f22}
+small{color:#9aa}
+</style></head><body><main>
+<h1>주인공 이동 동작 비교 — 기존 ↔ Pro Rifle Pack 8방향</h1>
+<small>왼쪽 = 기존 (?anim6=old), 오른쪽 = 새 8방향 (기본). 조준은 화면 위쪽 고정, 질주 8방향 → 걷기 → 달리며 사격 → 정지 순서. 실제 게임 코드로 30fps 녹화</small>
+<video src="loco-8dir.mp4" controls loop muted playsinline autoplay></video>
+<div class="row">
+<a class="btn old" href="../?anim6=old">기존 동작으로 플레이</a>
+<a class="btn new" href="../">새 8방향 동작으로 플레이</a>
+</div>
+<table>
+<tr><th>항목</th><th>기존</th><th>새 8방향</th></tr>
+<tr><td>옆 · 대각 이동</td><td>앞 달리기 다리를 45° · 80° 돌려 씀 + 골반 비틀기(최대 60°)</td><td>실제 옆 · 대각 동작 (Mixamo Pro Rifle Pack), 비틀기 없음</td></tr>
+<tr><td>빠르기</td><td>달리기 한 종류를 보폭 1.18배로 늘려 씀</td><td>걷기 1.72 · 달리기 4.29 · 질주 6.44 m/s 동작을 속도로 섞음 (보폭 보정 없음)</td></tr>
+<tr><td>걸음 주기</td><td>보정된 보폭 기준</td><td>동작별 실측 이동 속도 기준</td></tr>
+<tr><td>발 미끄러짐</td><td>—</td><td>디딘 발 고정 (?footlock=off 로 끔)</td></tr>
+<tr><td>상체</td><td>상하체 다른 동작</td><td>다리와 같은 동작 세트 (골반 흔들림과 가슴이 맞물림)</td></tr>
+<tr><td>이동 속도 · 판정 · 밸런스</td><td colspan="2">변경 없음 (6.2 m/s, 가속 60 · 감속 80)</td></tr>
+</table>
+</main></body></html>

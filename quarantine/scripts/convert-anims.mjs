@@ -47,12 +47,24 @@ const CLIPS = {
   turnL: ['Rifle Turn', 'turn', 'L'], turnR: ['Rifle Turn', 'turn', 'L', true],
   runStop: ['Rifle Run To Stop', 'stop', 'LU'], backRunStop: ['Rifle Backward Run To Stop', 'stop', 'LU'], backWalkStop: ['Rifle Backward Walk To Stop', 'stop', 'LU'],
 };
+// mx6: 비주얼 개편 애니메이션 — Pro Rifle Pack 8 방향 걷기 · 달리기 · 질주 (상체 · 하체 한 세트) · 대기 · 제자리 90° 돌기
+//   사용: node scripts/convert-anims.mjs . <FBX 폴더> src/assets/models/hero.glb src/assets/models/hero-anims-mx6.glb casual mx6
+const DIR8 = (g, m) => Object.fromEntries(Object.entries(m).map(([d, f]) => [`${g}_${d}`, [f, null, 'LU']]));
+const CLIPS6 = {
+  ...DIR8('w', { f: 'walk forward', fl: 'walk forward left', fr: 'walk forward right', l: 'walk left', r: 'walk right', b: 'Walk Backward', bl: 'walk backward left', br: 'walk backward right' }),
+  ...DIR8('r', { f: 'run forward', fl: 'Run Forward Left', fr: 'run forward right', l: 'Run Left', r: 'Run Right', b: 'run backward', bl: 'Run Backward Left', br: 'Run Backward Right' }),
+  ...DIR8('s', { f: 'sprint forward', fl: 'sprint forward left', fr: 'Sprint Forward Right', l: 'sprint left', r: 'sprint right', b: 'Sprint Backward', bl: 'sprint backward left', br: 'sprint backward right' }),
+  idleA: ['idle aiming', null, 'LU'], idleN: ['idle', null, 'LU'],
+  t90L: ['turn 90 left', 'turn', 'LU'], t90R: ['turn 90 right', 'turn', 'LU'],
+};
+const SET6 = process.argv[7] === 'mx6';
+if (SET6) { for (const k of Object.keys(CLIPS)) delete CLIPS[k]; Object.assign(CLIPS, CLIPS6); }
 const LEG = RIG === 'survivor'
   ? new Set(['Hips', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase', 'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase'])
   : new Set(['Body', 'UpperLegL', 'LowerLegL', 'FootL', 'UpperLegR', 'LowerLegR', 'FootR']);
 const swapLR = (n) => n.replace(/^Left/, '\0').replace(/^Right/, 'Left').replace(/^\0/, 'Right');
 const mirQ = (q) => new T.Quaternion(q.x, -q.y, -q.z, q.w);
-const FPS = 20;
+const FPS = process.argv[7] === 'mx6' ? 30 : 20;
 
 // ── 주인공 뼈대 (휴식 자세)
 const men = await new GLTFLoader().parseAsync(buf(menGlb), '');

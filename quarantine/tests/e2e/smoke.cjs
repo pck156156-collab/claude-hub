@@ -268,7 +268,7 @@ async function navTab(p, t) {
       return { ready: M.ready, player, moving, dead, before, afterRestart, reused: M.count, pooled, reusedRag };
     });
     rec('S10', '3D 모델: 불러오기(단일 HTML 내장) · 주인공 모델(오른손 손잡이 · 소총 대기 동작) · 종류별 이동 동작(스피터는 침 뱉기) · 사망 시 래그돌(재사용 시 자세 복구) · 다시 시작 후 정리 · 풀 재사용',
-      r.ready && r.player.skinned && /^(idle|turn\w*)\/idle$/.test(r.player.anim) && r.player.gap[1] < 0.01 && r.player.gap[0] < 0.08 && r.moving.every((c, i) => /Zombie(Run|Walk)|Man_(Run|Walk)|Boss(Run|Walk)/.test(c) || (i === 2 && /ZombieBite|BossScream/.test(c))) && r.dead.join() === 'rag,rag,rag,alive,rag' && !r.reusedRag && r.before === 5 && r.afterRestart === 0 && r.reused === 1 && r.pooled >= 3 && errs.length === 0,
+      r.ready && r.player.skinned && /^(idle\w*|turn\w*|t90\w)\/idle\w*$/.test(r.player.anim) && r.player.gap[1] < 0.01 && r.player.gap[0] < 0.08 && r.moving.every((c, i) => /Zombie(Run|Walk)|Man_(Run|Walk)|Boss(Run|Walk)/.test(c) || (i === 2 && /ZombieBite|BossScream/.test(c))) && r.dead.join() === 'rag,rag,rag,alive,rag' && !r.reusedRag && r.before === 5 && r.afterRestart === 0 && r.reused === 1 && r.pooled >= 3 && errs.length === 0,
       `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
     await ctx.close();
@@ -847,7 +847,7 @@ async function navTab(p, t) {
     // 권총도 누르고 있으면 연사: 버튼을 계속 누른 채 2초 → 초당 발사 속도(3) × 2 ≈ 6발
     r.pistolHold = await p.evaluate(() => { const g = window.__game; g.weapon.ammo = g.weapon.stats.magazineSize; const a0 = g.weapon.shotsFired; window.__st(120); return { gun: g.weapons.currentId, shots: g.weapon.shotsFired - a0 }; });
     await p.mouse.up();
-    const ok = (x) => x.below > 0.05 && x.reach < 0.33;
+    const ok = (x) => x.below > 0.03 && x.reach < 0.33; // 8 방향 개편(mx6): 조준 대기 상체가 곧아 손이 목보다 4~5 cm 아래 (머리 위 들림 검사 의도는 그대로)
     rec('S22', '소총 견착: 제자리 · 옆걸음 · 달리며 사격 때 총이 머리 위로 들리지 않고(손이 목 아래) 어깨 가까이(0.33 m 이내) · 권총은 팔을 앞으로 뻗음 · 권총도 누르고 있으면 연사(2초 5~7발)',
       ok(r.stand) && ok(r.left) && ok(r.fwd) && r.pistol.reach > 0.4 && r.pistolHold.gun === 'p9' && r.pistolHold.shots >= 5 && r.pistolHold.shots <= 7 && errs.length === 0, `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);
@@ -1219,7 +1219,7 @@ async function navTab(p, t) {
       return out;
     });
     const jumpOk = Object.values(r).every((x) => x.armJump < 30);
-    const stepOk = /turn[LR]/.test(r.turn180.legs) && /turn[LR]/.test(r.sweep.legs);
+    const stepOk = /turn[LR]|t90[LR]/.test(r.turn180.legs) && /turn[LR]|t90[LR]/.test(r.sweep.legs); // t90L/R = 8 방향 개편(mx6)의 제자리 90° 돌기
     rec('S26', '주인공 동작 이어짐: 대기 · 출발/정지 · 방향 전환 · 제자리 돌기 동안 팔 뼈가 한 프레임 30° 넘게 튀지 않음 · 천천히 돌 때(디딤 동작 밖) 디딘 발 미끄러짐 0.1 m/s 미만 · 돌면 발 디딤 동작',
       jumpOk && r.sweep.slide < 0.1 && stepOk && errs.length === 0, `${JSON.stringify(r)} · 오류 ${errs.length}`);
     allErrors.push(...errs);

@@ -31,6 +31,9 @@ import heroAnimsUrl from '../assets/models/hero-anims.glb?url';
 // Higgsfield 리깅 동작을 주인공 뼈대로 옮긴 것 (scripts/convert-hero-anim-hf.mjs). 기본으로 같은 이름 동작의 다리를 대신함 (?anim=old 면 예전 동작)
 import heroAnimsHfNewUrl from '../assets/models/hero-anims-hf.glb?url';
 import heroAnimsHfChargeUrl from '../assets/models/hero-anims-hf-charge.glb?url';
+// 애니메이션 전면 개선: Mixamo Pro Rifle Pack 8 방향 걷기 · 달리기 · 질주 + 대기 · 90° 돌기 (scripts/convert-anims.mjs … casual mx6). ?anim6=old 면 예전
+import heroAnimsMx6Url from '../assets/models/hero-anims-mx6.glb?url';
+export const ANIM6 = typeof location === 'undefined' || !/[?&]anim6=old\b/.test(location.search);
 /** 앞 · 옆 달리기: Higgsfield Run_02 (?run=old 면 예전 Rifle_Charge) */
 const RUN_OLD = /[?&]run=old\b/.test(typeof location === 'undefined' ? '' : location.search);
 const heroAnimsHfUrl = RUN_OLD ? heroAnimsHfChargeUrl : heroAnimsHfNewUrl;
@@ -215,6 +218,12 @@ export class ZombieModels {
             };
             this.heroClips = [...this.heroClips.map(strip).filter((c): c is THREE.AnimationClip => !!c), ...hf.animations];
           } catch (err) { console.warn('Higgsfield 동작을 불러오지 못해 기존 동작을 씁니다:', err); }
+        }
+        if (ANIM6) {
+          try {
+            const mx = await loader.parseAsync(await readBinary(heroAnimsMx6Url), '');
+            this.heroClips = [...this.heroClips, ...mx.animations];
+          } catch (err) { console.warn('8 방향 동작을 불러오지 못해 기존 동작을 씁니다:', err); }
         }
       } catch (err) {
         console.warn('주인공 모델을 불러오지 못해 예전 모델로 표시합니다:', err);

@@ -565,7 +565,7 @@ export class PlayerModel {
   resetPose(): void {
     this.setDead(false);
     this.phase = 0; this.walkBlend = 0; this.hipTwist = 0; this.legDir = 1; this.time = 0;
-    this.aimBlend = 0; this.recoil = 0; this.reloadBlend = 0; this.lastReload = 0; this.meleeBlend = 0; this.pistolAim = 0;
+    this.aimBlend = 0; this.recoil = 0; this.reloadBlend = 0; this.lastReload = 0; this.meleeBlend = 0; this.pistolAim = 0; this.cheekK = 0;
     this.flinch = 0; this.flinchSide = 0; this.hitForce = 0; this.hitDir.set(0, 0); this.deathVel.set(0, 0, 0);
     this.lastYaw = 0;
     Object.assign(this.anim, { dt: 0, speed: 0, forward: 0, lateral: 0, yawRate: 0, aim: 0, override: 0, dead: false });
@@ -803,7 +803,7 @@ export class PlayerModel {
     const melee = s.meleeProgress >= 0;
     this.meleeBlend += ((melee ? 1 : 0) - this.meleeBlend) * damp(melee ? 30 : 10, dt);
     // 메뉴에서는 시간이 거의 흐르지 않아 판 마지막 자세(조준 · 근접 · 재장전)가 그대로 굳을 수 있으므로 바로 초기화
-    if (s.rest) { this.meleeBlend = 0; this.aimBlend = 0; this.reloadBlend = 0; this.lastReload = 0; this.recoil = 0; this.flinch = 0; this.hitForce = 0; }
+    if (s.rest) { this.cheekK = 0; this.meleeBlend = 0; this.aimBlend = 0; this.reloadBlend = 0; this.lastReload = 0; this.recoil = 0; this.flinch = 0; this.hitForce = 0; }
     if (s.meleeId !== this.shownMelee && !melee) this.setMeleeModel(s.meleeId);
     if (melee && this.shownMelee !== s.swingId) this.setMeleeModel(s.swingId);
     // 교체: 앞 절반은 이전 총을 내리고, 뒤 절반은 새 총을 올림

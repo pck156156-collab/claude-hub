@@ -29,7 +29,7 @@ function serviceWorker(): Plugin {
     name: 'quarantine-service-worker',
     apply: 'build',
     generateBundle(_opts, bundle) {
-      const files = [...Object.keys(bundle), ...publicFiles()].filter((f) => !f.endsWith('.map') && f !== 'sw.js').sort();
+      const files = [...Object.keys(bundle), ...publicFiles()].filter((f) => !f.endsWith('.map') && f !== 'sw.js' && !f.startsWith('compare/')).sort(); // compare/ = 비교 영상 페이지 (게임 오프라인 캐시에 넣지 않음)
       const hash = createHash('sha256');
       hash.update(pkg.version);
       for (const f of Object.keys(bundle).sort()) {
