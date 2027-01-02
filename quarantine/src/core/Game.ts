@@ -1261,7 +1261,7 @@ export class Game {
         this.audio.gunshot(def.id);
         this.shotsFx++;
       },
-      onReloadStart: () => this.audio.reload(this.weapon.stats.reloadTime),
+      onReloadStart: () => this.audio.reload(this.weapon.stats.reloadTime, this.weapon.stats.id),
       onDryFire: () => this.audio.click(0.7),
     });
 
@@ -2257,12 +2257,14 @@ export class Game {
     const aiming = !menu && (this.controller.fire || this.time - this.lastShotTime < 1.2);
     this.model.update(dt, {
       position: pos, aimYaw: yaw, velocity: p.velocity, aiming,
-      reloading: !menu && this.weapon.reloading, reloadProgress: menu ? 0 : this.weapon.reloadProgress,
+      reloading: !menu && this.weapon.reloading, reloadProgress: menu ? 0 : this.weapon.reloadProgress, reloadTime: this.weapon.stats.reloadTime, aimPoint: menu || !this.controller.command.hasAim ? undefined : this.controller.command.aimPoint,
       gunId: menu ? w.slots[0] : w.currentId, switchFrom: w.switchFrom, switchProgress: menu ? -1 : w.switchProgress,
       meleeId: w.meleeId, meleeProgress: menu ? -1 : m.progress, swingId: m.swingId,
       swingHitFraction: m.swingDuration > 0 ? m.swingHitTime / m.swingDuration : 0.35,
       rest: menu,
     });
+    // 총구 불꽃: 반동으로 총이 밀려도 총구에 붙어 있게
+    if (this.model.muzzleWorld(this.muzzleVis)) this.effects.followMuzzle(this.muzzleVis);
 
     if (dt > 0) {
       const strength = Math.min(1, Math.max(0, (p.aimDistance - 2) / 8));

@@ -448,6 +448,10 @@ export class PlayerSkin {
   private hipBack = false;
   /** 새 8 방향 동작(mx6)이 있음 */
   private mx6 = false;
+  private readonly recR = new THREE.Vector3();
+  private gazeW = 0; private gazeInit = false;
+  private readonly gazeCur = new THREE.Vector3(0, 0, 1);
+  private readonly recQ = new THREE.Quaternion();
   private readonly lockOn = [false, false];
   private readonly lockW = [0, 0];
   private readonly lockP = [new THREE.Vector3(), new THREE.Vector3()];
@@ -668,7 +672,7 @@ export class PlayerSkin {
     this.lastMove.set(0, 0); this.prevAim = 0; this.clipW = 0; this.moveFlat = 0; this.procTorsoW.identity();
     this.twistPrev.clear(); this.bendPrev.clear(); this.twistWind.clear(); // 팔뚝 비틀림 이어붙임 기록도 처음처럼 (남아 있으면 같은 자세가 360° 다른 쪽으로 풀려 팔뚝이 180° 꼬임)
     this.playing.legs = ''; this.playing.upper = '';
-    this.lockOn.fill(false); this.lockW.fill(0);
+    this.lockOn.fill(false); this.lockW.fill(0); this.gazeW = 0; this.gazeInit = false;
     this.model.updateMatrixWorld(true);
   }
 
@@ -744,6 +748,65 @@ export class PlayerSkin {
     _q.premultiply(_q2.setFromAxisAngle(right, pitch * k));
     _q.premultiply(_q2.setFromAxisAngle(fwd, roll * k));
     setWorld(this.head, _q, null);
+  }
+
+  /**
+   * 시선: 머리(목 30%)를 target(월드)쪽으로 돌림. 몸 앞 기준 좌우 ±65° · 위 20° · 아래 35° 안에서, 부드럽게(약 0.1초) 따라감.
+   * target 이 null 이면 서서히 원래 자세로
+   */
+  lookAt(target: THREE.Vector3 | null, w: number, dt: number): void {
+    const k = 1 - Math.exp(-14 * Math.max(dt, 1 / 240));
+    this.gazeW += ((target ? w : 0) - this.gazeW) * k;
+    if (!target || this.gazeW < 0.01) return;
+    const neck = this.head.parent as THREE.Object3D | null;
+    const hp = this.head.getWorldPosition(_lv);
+    const want = _la.subVectors(target, hp).normalize();
+    // 몸 앞(허리 기준) 좌표에서 각도 제한
+    this.holder.getWorldQuaternion(_q2);
+    const fw = _e.set(0, 0, 1).applyQuaternion(_q2).setY(0).normalize();
+    let yaw = Math.atan2(want.x * fw.z - want.z * fw.x, want.x * fw.x + want.z * fw.z);
+    let pitch = Math.asin(clampN(want.y, -1, 1));
+    yaw = clampN(yaw, -65 * DEG, 65 * DEG); pitch = clampN(pitch, -35 * DEG, 20 * DEG);
+    const dir = this.gazeCur;
+    const tx = Math.sin(yaw) * Math.cos(pitch), tz = Math.cos(yaw) * Math.cos(pitch);
+    // fw 기준 yaw 만큼 돌린 방향 (Y 축 회전) — 왼쪽(+) 기준은 atan2 부호와 같게
+    const wx = fw.x * tz + fw.z * tx, wz = fw.z * tz - fw.x * tx;
+    const goal = _f.set(wx, Math.sin(pitch), wz).normalize();
+    if (!this.gazeInit) { dir.copy(goal); this.gazeInit = true; } else dir.lerp(goal, k).normalize();
+    // 지금 머리가 보는 방향 (휴식 자세의 앞 = 머리 로컬 앞)
+    this.head.getWorldQuaternion(_q);
+    const cur = _t.set(0, 0, 1).applyQuaternion(_q2.copy(this.restHeadQ).invert()).applyQuaternion(_q).normalize();
+    _q3.setFromUnitVectors(cur, dir);
+    const full = _q4.identity().slerp(_q3, this.gazeW);
+    if (neck && neck !== this.torso && neck.name === 'Neck') {
+      neck.getWorldQuaternion(_q2);
+      const part = new THREE.Quaternion().identity().slerp(full, 0.3);
+      setWorld(neck, _q2.premultiply(part), null);
+      this.head.getWorldQuaternion(_q);
+      const cur2 = _t.set(0, 0, 1).applyQuaternion(_q2.copy(this.restHeadQ).invert()).applyQuaternion(_q).normalize();
+      _q3.setFromUnitVectors(cur2, dir);
+      _q.premultiply(_q4.identity().slerp(_q3, this.gazeW));
+    } else _q.premultiply(full);
+    setWorld(this.head, _q, null);
+  }
+
+  /**
+   * 사격 반동 몸 반응: k = 세기 (1 = 소총 한 발). 배 · 가슴이 뒤로 젖혀지고(오른쪽 어깨가 조금 더) 고개는 반쯤 덜 움직여 시선 유지.
+   * side = 어깨 비틀림 비율 (권총은 두 팔 정면이라 작게)
+   */
+  recoilBody(k: number, fwd: THREE.Vector3, side = 1): void {
+    if (k <= 0.005 || !this.abdomen) return;
+    const right = this.recR.crossVectors(fwd, _Y).normalize();
+    const hq = this.head.getWorldQuaternion(this.recQ);
+    this.abdomen.getWorldQuaternion(_q);
+    _q.premultiply(_q2.setFromAxisAngle(right, 0.035 * k)); // right = 캐릭터 오른쪽: + 가 뒤로 젖힘
+    setWorld(this.abdomen, _q, null);
+    this.torso.getWorldQuaternion(_q);
+    _q.premultiply(_q2.setFromAxisAngle(right, 0.03 * k)).premultiply(_q2.setFromAxisAngle(_Y, -0.05 * k * side)); // 오른어깨가 뒤로
+    setWorld(this.torso, _q, null);
+    // 고개: 몸이 젖혀진 만큼의 40% 만 따라감 (시선이 조준선에서 크게 벗어나지 않게)
+    this.head.getWorldQuaternion(_q);
+    setWorld(this.head, _q.slerp(hq, 0.6), null);
   }
 
   levelHead(k: number, pitch = 0): void {
@@ -1588,3 +1651,5 @@ function setWorld(bone: THREE.Object3D, worldQ: THREE.Quaternion, worldPos: THRE
   bone.quaternion.copy(q);
   bone.updateMatrixWorld(true);
 }
+
+function clampN(v: number, a: number, b: number): number { return v < a ? a : v > b ? b : v; }

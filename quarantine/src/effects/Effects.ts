@@ -134,6 +134,13 @@ export class Effects {
    * @param scale 총기별 화염 크기 (권총 0.7 ~ 샷건 1.6)
    * @param shell 샷건 = 붉은 산탄 탄피
    */
+  /** 총구 불꽃이 켜져 있는 동안 총구를 따라감 (반동으로 총이 뒤로 밀려도 불꽃이 총구에 붙어 있게) */
+  followMuzzle(pos: THREE.Vector3): void {
+    if (!this.flash.visible || this.flashTimer <= 0) return;
+    this.flash.position.copy(pos);
+    this.flashLight.position.copy(pos);
+  }
+
   muzzleFlash(pos: THREE.Vector3, yaw: number, ejectPos: THREE.Vector3, scale = 1, shell = false, flashTime = EFFECTS_CONFIG.muzzleFlashTime): void {
     this.flash.position.copy(pos);
     this.flash.rotation.set(0, yaw, Math.random() * Math.PI);

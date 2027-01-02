@@ -44,7 +44,7 @@ export class SfxSamples {
   }
 
   /** 재생. 소리가 없으면 false */
-  play(name: string, out: AudioNode, gain: number, rate = 1, when = 0, maxLen = 0): boolean {
+  play(name: string, out: AudioNode, gain: number, rate = 1, when = 0, maxLen = 0, offset = 0): boolean {
     const buf = this.buffers.get(name);
     if (!buf) return false;
     const c = this.ctx;
@@ -55,7 +55,7 @@ export class SfxSamples {
     const g = c.createGain();
     g.gain.setValueAtTime(gain, t);
     src.connect(g).connect(out);
-    src.start(t);
+    src.start(t, offset);
     if (maxLen > 0) {
       // 길이 제한: 끝을 짧게 줄여 끊김 없이 멈춤
       g.gain.setValueAtTime(gain, t + Math.max(0, maxLen - 0.06));

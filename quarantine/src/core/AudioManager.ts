@@ -1,3 +1,4 @@
+import { RLSYNC_OLD, magEvents, RELOAD_SMP, SG_SHELLS, sgInsert, SG_PUMP } from '../weapons/ReloadTiming';
 import { AUDIO_CONFIG } from '../config/GameConfig';
 import { MusicTracks, type TrackId } from './MusicTracks';
 import { SfxSamples } from './SfxSamples';
@@ -230,19 +231,51 @@ export class AudioManager {
   }
 
   /** 재장전 (총기별 장전 시간에 맞춘 소리 3단계) */
-  reload(duration = 1.8): void {
+  reload(duration = 1.8, gun = ''): void {
     const c = this.gate('reload', duration, 0.2, 1);
     if (!c) return;
     const t = c.currentTime;
-    // 녹음 소리: 삽입음(0.93초)이 장전 시간의 68% 에 오도록 늦추거나(긴 장전) 빠르게(짧은 장전)
-    const at = duration * 0.68;
-    if (this.samples && this.samples.duration('reload') > 0) {
-      const rate = at < 0.93 ? Math.min(1.5, 0.93 / Math.max(0.1, at)) : 1;
-      if (this.smp('reload', 0.3, rate, 0, t + Math.max(0, at - 0.93))) return;
+    if (RLSYNC_OLD) {
+      // 예전: 녹음 소리의 삽입음(0.93초)이 장전 시간의 68% 에 오도록 늦추거나(긴 장전) 빠르게(짧은 장전)
+      const at = duration * 0.68;
+      if (this.samples && this.samples.duration('reload') > 0) {
+        const rate = at < 0.93 ? Math.min(1.5, 0.93 / Math.max(0.1, at)) : 1;
+        if (this.smp('reload', 0.3, rate, 0, t + Math.max(0, at - 0.93))) return;
+      }
+      this.noiseBurst(t + 0.05, 0.04, 1800, 0.4, 'bandpass', 2);
+      this.noiseBurst(t + duration * 0.68, 0.05, 1500, 0.55, 'bandpass', 2);
+      this.noiseBurst(t + duration * 0.86, 0.04, 2600, 0.5, 'bandpass', 3);
+      return;
     }
-    this.noiseBurst(t + 0.05, 0.04, 1800, 0.4, 'bandpass', 2); // 탄창 분리
-    this.noiseBurst(t + duration * 0.68, 0.05, 1500, 0.55, 'bandpass', 2); // 삽입
-    this.noiseBurst(t + duration * 0.86, 0.04, 2600, 0.5, 'bandpass', 3); // 장전 손잡이
+    const hasSmp = !!this.samples && this.samples.duration('reload') > 0;
+    if (gun === 'bulldog') {
+      // 샷건: 탄 4발 넣는 소리 (손이 장전구에 닿는 순간) + 펌프 당김 · 밀기 — 손 동작과 같은 시점표
+      for (let k = 0; k < SG_SHELLS; k++) {
+        const w = t + sgInsert(k) * duration;
+        if (!this.smp('dry_click', 0.45, 0.62, 0, w)) this.noiseBurst(w, 0.03, 1400, 0.45, 'bandpass', 2);
+        this.noiseBurst(w + 0.01, 0.05, 420, 0.35, 'lowpass', 0.8);
+      }
+      const gap = (SG_PUMP.fwd - SG_PUMP.back) * duration;
+      const r = Math.min(1.6, Math.max(0.9, 0.2 / Math.max(0.05, gap)));
+      if (!this.smp('weapon_switch', 0.5, r, 0, t + SG_PUMP.back * duration - 0.19 / r)) {
+        this.noiseBurst(t + SG_PUMP.back * duration, 0.06, 900, 0.55, 'bandpass', 1.5);
+        this.noiseBurst(t + SG_PUMP.fwd * duration, 0.06, 1200, 0.6, 'bandpass', 1.5);
+      }
+      return;
+    }
+    // 탄창식: 녹음을 둘로 나눠 (걸쇠 · 빠짐 / 닿음 · 삽입) 손이 그 자리에 가는 순간에 맞춤 + 노리쇠 딸깍
+    const e = magEvents(duration);
+    const S = RELOAD_SMP;
+    if (hasSmp) {
+      this.smp('reload', 0.3, e.rate, (S.segB - 0.05) / e.rate, t + e.release * duration);
+      this.smp('reload', 0.3, e.rate, 0, t + e.insert * duration - (S.insert - S.segB) / e.rate, S.segB);
+    } else {
+      this.noiseBurst(t + e.release * duration, 0.04, 1800, 0.4, 'bandpass', 2);
+      this.noiseBurst(t + e.insert * duration, 0.05, 1500, 0.55, 'bandpass', 2);
+    }
+    const bw = t + e.bolt * duration;
+    if (!this.smp('dry_click', 0.55, 0.8, 0, bw)) this.noiseBurst(bw, 0.04, 2600, 0.5, 'bandpass', 3);
+    this.noiseBurst(bw, 0.04, 2600, 0.25, 'bandpass', 3);
   }
 
   /** 근접 휘두르기 (무기별: 나이프 짧고 높게 · 방망이 · 도끼 낮고 길게) */
@@ -746,8 +779,8 @@ export class AudioManager {
   }
 
   /** 녹음 효과음 재생 (효과음 버스로). 없으면 false → 합성음 */
-  private smp(name: string, gain: number, rate = 1, maxLen = 0, when = 0): boolean {
-    return !!this.samples && !!this.sfxBus && this.samples.play(name, this.sfxBus, gain, rate, when, maxLen);
+  private smp(name: string, gain: number, rate = 1, maxLen = 0, when = 0, offset = 0): boolean {
+    return !!this.samples && !!this.sfxBus && this.samples.play(name, this.sfxBus, gain, rate, when, maxLen, offset);
   }
 
   private noiseBurst(t: number, dur: number, freq: number, vol: number, type: BiquadFilterType, q: number, out?: AudioNode): void {
