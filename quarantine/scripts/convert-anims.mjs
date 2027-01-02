@@ -55,6 +55,9 @@ const CLIPS6 = {
   ...DIR8('r', { f: 'run forward', fl: 'Run Forward Left', fr: 'run forward right', l: 'Run Left', r: 'Run Right', b: 'run backward', bl: 'Run Backward Left', br: 'Run Backward Right' }),
   ...DIR8('s', { f: 'sprint forward', fl: 'sprint forward left', fr: 'Sprint Forward Right', l: 'sprint left', r: 'sprint right', b: 'Sprint Backward', bl: 'sprint backward left', br: 'sprint backward right' }),
   idleA: ['idle aiming', null, 'LU'], idleN: ['idle', null, 'LU'],
+  // 권총 (C3~C5): 앞 · 뒤 걷기 · 달리기, 옆걸음(왼 = strafe, 오른 = strafe (2)), 대기
+  p_idle: ['pistol idle', null, 'LU'], p_wf: ['pistol walk', null, 'LU'], p_wb: ['pistol walk backward', null, 'LU'],
+  p_rf: ['pistol run', null, 'LU'], p_rb: ['pistol run backward', null, 'LU'], p_sl: ['pistol strafe', null, 'LU'], p_sr: ['pistol strafe (2)', null, 'LU'],
   t90L: ['turn 90 left', 'turn', 'LU'], t90R: ['turn 90 right', 'turn', 'LU'],
 };
 const SET6 = process.argv[7] === 'mx6';

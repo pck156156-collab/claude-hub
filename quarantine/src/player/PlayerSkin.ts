@@ -48,6 +48,8 @@ export interface AnimInput {
   aim: number;
   /** 재장전 · 근접 · 교체 · 권총 등 직접 만든 상체 동작을 써야 하는 정도 0~1 */
   override: number;
+  /** 권총: 팔은 직접 만든 자세 그대로, 배 · 가슴 · 목만 권총 이동 동작을 따르는 정도 (0~1) */
+  spine?: number;
   dead: boolean;
   /** 제자리에서 조준을 돌릴 때 발을 땅에 고정할지 (전투 중만. 메뉴 · 상점은 false) */
   plant?: boolean;
@@ -93,6 +95,10 @@ const STRIDE: Record<string, [gain: number, rate: number]> = STRIDE_OFF ? {} : R
  */
 const MX6_SPEED: Record<string, number> = { w: 1.718, r: 4.29, s: 6.44 };
 const MX6_DIRS = ['b', 'br', 'r', 'fr', 'f', 'fl', 'l', 'bl', 'b'];
+/** 권총 이동 (Mixamo Pistol 팩 C3~C5): 앞 · 뒤는 걷기/달리기, 옆은 옆걸음 하나. 동작별 실측 속도(주인공 m/s) */
+const PISTOL_OLD = typeof location !== 'undefined' && /[?&]ploco=old\b/.test(location.search);
+const P_SPEED: Record<string, number> = { p_wf: 2.378, p_wb: 1.307, p_rf: 4.42, p_rb: 3.072, p_sl: 2.004, p_sr: 2.25 };
+const P_DIRS = [['p_wb', 'p_rb'], ['p_sr', 'p_sr'], ['p_wf', 'p_rf'], ['p_sl', 'p_sl'], ['p_wb', 'p_rb']];
 /** mx6: 낮은 발 땅 맞춤으로 몸 높이를 얼마나 따라갈지 (1 = 늘 낮은 발을 땅에, 0 = 동작 원본 출렁임 그대로) */
 const MX6_BOB = 0.5;
 /** mx6 자세 다듬기: 질주 동작의 깊은 앞숙임을 세움 [배, 가슴] rad · 서 있을 때 골반 올림(m, 무릎 폄) · 배를 뒤로 세움(rad) */
@@ -427,7 +433,7 @@ export class PlayerSkin {
   private readonly velLag = new THREE.Vector3();
   private readonly leanW = new THREE.Vector3();
   private readonly leanWV = new THREE.Vector3();
-  private tracked: { bone: THREE.Object3D; leg: boolean; restQ: THREE.Quaternion; procQ: THREE.Quaternion }[] = [];
+  private tracked: { bone: THREE.Object3D; leg: boolean; spine?: boolean; restQ: THREE.Quaternion; procQ: THREE.Quaternion }[] = [];
   private readonly restBodyP = new THREE.Vector3();
   private readonly procBodyP = new THREE.Vector3();
   private restFootY = 0;
@@ -436,6 +442,28 @@ export class PlayerSkin {
   /** 메뉴 서 있는 자세 다듬기 정도 (0~1) */
   private stance = 0;
   private upW = 0;
+  private spW = 0;
+  private readonly pUp = new Map<string, number>();
+  private readonly hipSmp = new Map<string, THREE.Interpolant | null>();
+  /** 권총 동작 원본의 엉덩이 회전 (다리는 소총 세트라 상체 자세가 원본대로 보이게 엉덩이 차이를 배에서 되돌린다) */
+  private pistolHip(out: THREE.Quaternion): boolean {
+    let tw = 0;
+    for (const [n, w] of this.pUp) {
+      if (w <= 1e-3) continue;
+      let it = this.hipSmp.get(n);
+      if (it === undefined) {
+        const tr = this.acts.get(`${n}:L`)?.getClip().tracks.find((t) => t.name === `${this.rig.root}.quaternion`);
+        it = tr ? tr.createInterpolant() : null;
+        this.hipSmp.set(n, it);
+      }
+      if (!it) continue;
+      const v = it.evaluate(this.phase * this.acts.get(`${n}:L`)!.getClip().duration);
+      _pq.set(v[0], v[1], v[2], v[3]);
+      tw += w;
+      if (tw === w) out.copy(_pq); else out.slerp(_pq, w / tw);
+    }
+    return tw > 0;
+  }
   private readonly procTorsoW = new THREE.Quaternion();
   /** 걷다 멈춤 · 총 올리기 동작 남은 시간 */
   private stopT = 0;
@@ -631,7 +659,7 @@ export class PlayerSkin {
     this.mx6 = this.acts.has('r_f:L') && this.acts.has('s_f:L') && this.acts.has('w_f:L');
     for (const n of names) {
       const bone = this.model.getObjectByName(n);
-      if (bone) this.tracked.push({ bone, leg: this.rig.legBones.has(n), restQ: bone.quaternion.clone(), procQ: new THREE.Quaternion() });
+      if (bone) this.tracked.push({ bone, leg: this.rig.legBones.has(n), spine: /^(Abdomen|Torso|Neck)$/.test(n), restQ: bone.quaternion.clone(), procQ: new THREE.Quaternion() });
     }
   }
 
@@ -667,7 +695,7 @@ export class PlayerSkin {
     for (const r of this.restAll) { r.o.position.copy(r.p); r.o.quaternion.copy(r.q); }
     for (const [name, a] of this.acts) { a.reset(); a.setEffectiveWeight(0); a.play(); this.weights.set(name, 0); this.weightV.set(name, 0); }
     this.mixer?.setTime(0);
-    this.legW = 0; this.upW = 0; this.stopT = 0; this.raiseT = 0; this.movedT = 0; this.phase = 0;
+    this.legW = 0; this.upW = 0; this.spW = 0; this.stopT = 0; this.raiseT = 0; this.movedT = 0; this.phase = 0;
     this.hipYaw = 0; this.hipBack = false; this.turnT = 0; this.plantYaw = 0; this.stillT = 0; this.turnDir = 0; this.turnName = 'turnL'; this.stopName = '';
     this.lastMove.set(0, 0); this.prevAim = 0; this.clipW = 0; this.moveFlat = 0; this.procTorsoW.identity();
     this.twistPrev.clear(); this.bendPrev.clear(); this.twistWind.clear(); // 팔뚝 비틀림 이어붙임 기록도 처음처럼 (남아 있으면 같은 자세가 360° 다른 쪽으로 풀려 팔뚝이 180° 꼬임)
@@ -913,7 +941,24 @@ export class PlayerSkin {
     const ang = ang0 - this.hipYaw;
     this.legW += ((a.dead ? 0 : 1) - this.legW) * k;
     this.upW += ((a.dead ? 0 : 1 - a.override) - this.upW) * (1 - Math.exp(-14 * a.dt));
+    this.spW += ((a.dead || !this.mx6 || !p.pistol || PISTOL_OLD || !this.acts.has('p_wf:L') ? 0 : a.spine ?? 0) - this.spW) * (1 - Math.exp(-10 * a.dt));
     const legT = new Map<string, number>();
+    const pLoco = this.mx6 && p.pistol && !PISTOL_OLD && this.acts.has('p_wf:L');
+    // 권총: 다리는 소총과 같은 8 방향 세트(실측 속도가 질주 6.4 m/s 까지라 걸음이 빨라지지 않음),
+    // 상체만 권총 동작 (앞 · 왼 · 뒤 · 오른 4 방향 × 걷기/달리기를 각도 · 속도로 섞고 같은 걸음 주기로)
+    const pUp = this.pUp; pUp.clear();
+    if (moving && pLoco) {
+      const x = (ang + Math.PI) / (Math.PI / 2);
+      const i = Math.min(3, Math.floor(x));
+      const t = x - i;
+      for (const [j, dw] of [[i, 1 - t], [i + 1, t]] as [number, number][]) {
+        if (dw <= 1e-4) continue;
+        const [wn, rn] = P_DIRS[j];
+        const W = P_SPEED[wn], R = P_SPEED[rn];
+        const rw = wn === rn ? 0 : Math.min(1, Math.max(0, (a.speed - W) / (R - W)));
+        for (const [n, gw] of [[wn, 1 - rw], [rn, rw]] as [string, number][]) if (gw > 1e-4) pUp.set(n, (pUp.get(n) ?? 0) + dw * gw);
+      }
+    }
     if (moving && this.mx6) {
       // 8 방향 × 빠르기 3단(걷기 · 달리기 · 질주): 방향은 가까운 두 동작을 각도로, 빠르기는 실측 속도 사이를 속도로 섞는다
       const sp = a.speed, W = MX6_SPEED.w, R = MX6_SPEED.r, Sp = MX6_SPEED.s;
@@ -996,7 +1041,7 @@ export class PlayerSkin {
       }
       if (this.stopT > 0) legT.set(this.stopName, 1);
       else if (this.turnT > 0) legT.set(this.turnName, 1);
-      else legT.set(this.mx6 ? (firing ? 'idleA' : 'idleN') : 'idle', 1);
+      else legT.set(this.mx6 ? (pLoco ? 'p_idle' : firing ? 'idleA' : 'idleN') : 'idle', 1);
     }
     if (firing) this.stopT = 0;
     this.stopT = Math.max(0, this.stopT - a.dt);
@@ -1012,7 +1057,7 @@ export class PlayerSkin {
     else if (moving) upper = back ? (a.speed < 2.6 ? 'bWalk' : 'bRun') : 'run';
     else if (this.stopT > 0 && this.acts.has(`${this.stopName}:U`)) upper = this.stopName;
     // mx6: 상체도 다리와 같은 8 방향 동작 (한 세트라 골반 흔들림과 가슴이 맞물림). 서 있으면 조준 대기 / 대기, 제자리 돌기는 돌기 동작 상체
-    const upT = this.mx6 ? (moving ? legT : new Map([[this.turnT > 0 ? this.turnName : firing ? 'idleA' : 'idleN', 1]])) : null;
+    const upT = this.mx6 ? (moving ? (pUp.size ? pUp : legT) : new Map([[this.turnT > 0 ? this.turnName : pLoco ? 'p_idle' : firing ? 'idleA' : 'idleN', 1]])) : null;
     if (upT) upper = [...upT.entries()].sort((p, q) => q[1] - p[1])[0][0];
     let main = '', mw = 0, gain = 0, gw = 0;
     for (const [n, w] of legT) { if (w > mw) { mw = w; main = n; } gain += w * (STRIDE[n]?.[0] ?? 1); gw += w; }
@@ -1033,7 +1078,7 @@ export class PlayerSkin {
       this.weightV.set(name, nv);
       act.setEffectiveWeight(w);
       // 이동 동작: 모두 같은 걸음 주기 위치로 (발이 미끄러지지 않고 방향이 바뀌어도 걸음이 이어짐)
-      if ((grp === 'L' || this.mx6) && (CLIP_SPEED[base] || (this.mx6 && /^[wrs]_/.test(base)))) { act.setEffectiveTimeScale(0); act.time = this.phase * act.getClip().duration; }
+      if ((grp === 'L' || this.mx6) && (CLIP_SPEED[base] || (this.mx6 && /^([wrs]|p)_(?!idle)/.test(base)))) { act.setEffectiveTimeScale(0); act.time = this.phase * act.getClip().duration; }
     }
     if (this.legW < 1e-3 && this.upW < 1e-3) return;
     for (const t of this.tracked) t.procQ.copy(t.bone.quaternion);
@@ -1046,7 +1091,13 @@ export class PlayerSkin {
     for (const t of this.tracked) {
       _q.copy(t.bone.quaternion);
       if (t.leg && this.strideGain > 1.001 && STRIDE_BONES.test(t.bone.name)) { _q3.copy(_q); _q.copy(t.restQ).slerp(_q3, this.strideGain); }
-      t.bone.quaternion.copy(t.procQ).slerp(_q, t.leg ? this.legW : this.upW);
+      t.bone.quaternion.copy(t.procQ).slerp(_q, t.leg ? this.legW : t.spine ? Math.max(this.upW, this.spW) : this.upW);
+    }
+    // 권총 상체: 권총 동작의 엉덩이와 지금 엉덩이(소총 다리 동작)의 차이를 배에서 되돌려 가슴 · 목이 원본 자세 그대로
+    if (this.spW > 0.01 && this.abdomen && this.pUp.size && this.pistolHip(_q3)) {
+      _q2.copy(this.root.quaternion).invert().multiply(_q3);
+      _q.identity().slerp(_q2, this.spW);
+      this.abdomen.quaternion.premultiply(_q);
     }
     _a.copy(this.root.position);
     this.root.position.copy(this.procBodyP).lerp(_a, this.legW);
@@ -1156,7 +1207,7 @@ export class PlayerSkin {
     const wantStance = a.plant === false && a.speed < 0.6 && !a.dead ? 1 : 0;
     this.stance += (wantStance - this.stance) * (1 - Math.exp(-6 * a.dt));
     if (this.stance > 0.01 && this.legW > 0.5) this.applyStance(this.stance);
-    const kp = (1 - this.upW) * this.legW;
+    const kp = (1 - Math.max(this.upW, this.spW)) * this.legW;
     if (kp > 0.01) {
       this.torso.getWorldQuaternion(_q2).slerp(this.procTorsoW, kp);
       setWorld(this.torso, _q2, null);

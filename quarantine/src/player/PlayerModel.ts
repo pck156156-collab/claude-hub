@@ -972,6 +972,7 @@ export class PlayerModel {
       // 재장전 · 근접 · 교체 · 권총은 직접 만든 팔 동작. 재장전은 rwMix 로 섞어
       // 시작 · 끝에서 Mixamo 대기 자세와 재장전 자세가 바로 이어지게 한다
       A.override = Math.min(1, Math.max(rwMix * 1.3, this.meleeBlend, dip, GUNS[this.shownGun].pistol ? 1 : 0));
+      A.spine = GUNS[this.shownGun].pistol && !s.rest ? 0.85 * (1 - 0.6 * this.aimBlend) * (1 - Math.min(1, rwMix * 1.3)) * (1 - this.meleeBlend) * (1 - dip) : 0;
       this.driveSkin();
       // 근접 무기 거는 자리: 모델 몸(허벅지 · 허리 · 등)에 붙은 자리로
       const spot = this.holstered ? this.skin.holster(this.shownMelee) : null;
